@@ -148,7 +148,7 @@ Every step must contain the actual decisions an implementer needs. These are **p
 
 ## Independence Analysis (Critical for Parallel Dispatch)
 
-After defining all tasks, analyze which ones can run in parallel:
+After defining all tasks, analyze which ones can run in parallel via the `subagent` tool (`agent: "general"`):
 
 **Independent tasks (can dispatch together):**
 - Modify completely different files with no shared mutable state
@@ -211,7 +211,7 @@ After saving the plan:
 
 > "Plan complete and saved to `docs/plans/<filename>.md`. Ready for parallel dispatch via skills/coder."
 
-The plan is now ready for the orchestrating agent to execute — it will dispatch coders in batches per the independence analysis. No further handoff needed from this skill.
+The plan is now ready for the orchestrating agent to execute — it will dispatch coders in batches via the `subagent` tool (`agent: "general"`) per the independence analysis. No further handoff needed from this skill.
 
 ## Key Principles
 

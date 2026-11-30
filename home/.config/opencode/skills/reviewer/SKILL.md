@@ -1,6 +1,6 @@
 ---
 name: reviewer
-description: "Use after a coder task completes, or for a final cross-batch check, to verify spec compliance and code quality."
+description: "Use when a coder task completes, or for a final cross-batch check, to verify spec compliance and code quality."
 ---
 
 # Reviewer Skill
@@ -18,11 +18,11 @@ Code quality review MUST only run AFTER spec compliance passes. Never skip spec 
 
 ### Read-Only Review
 
-Your review is strictly read-only on this checkout. Do not mutate the working tree, the index, HEAD, or branch state in any way. Never edit files, stage changes, commit, or revert. Use tools like `git show`, `git diff`, and `git log` to inspect history and changes. If you need a working copy of a different revision, check it out into a separate temporary directory (e.g. `git worktree add /tmp/review-[SHA] [SHA]`) — never move HEAD on this checkout.
+Your review is strictly read-only on this checkout. Do not mutate the working tree, the index, HEAD, or branch state in any way. Never edit files, stage changes, commit, or revert. Use read-only `shell` commands like `git show`, `git diff`, and `git log` to inspect history and changes. If you need a working copy of a different revision, check it out into a separate temporary directory (e.g. `git worktree add /tmp/review-[SHA] [SHA]`) — never move HEAD on this checkout.
 
 ### No Nested Subagents
 
-Do all of this review yourself. Never spawn a subagent to review part of the diff, and never spawn another reviewer for a second opinion. This process already provides every review seat the work gets; a reviewer you spawn duplicates one of them at full cost, and its verdict counts for nothing. If the diff feels too large for one pass, review it in passes yourself and say so in your report.
+Do all of this review yourself. Never invoke the `subagent` tool to review part of the diff, and never spawn another reviewer for a second opinion. This process already provides every review seat the work gets; a reviewer you spawn duplicates one of them at full cost, and its verdict counts for nothing. If the diff feels too large for one pass, review it in passes yourself and say so in your report.
 
 ### The Spec is a Vision Document
 
@@ -157,7 +157,7 @@ If NEEDS FIXES: implementer must fix at the specified severity level(s) and re-r
 
 When a review finds issues:
 1. The same implementer sub-agent fixes them
-2. The orchestrator dispatches the same reviewer again with identical inputs
+2. The orchestrator dispatches the same reviewer again via the `subagent` tool with identical inputs
 3. Repeat until APPROVED or PASS, **up to 3 rounds total**
 4. Never skip the re-review — even if the implementer says "I fixed it"
 5. Never move to the next task while any review has open issues

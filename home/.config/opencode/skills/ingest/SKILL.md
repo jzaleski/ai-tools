@@ -86,7 +86,7 @@ Don't over-engineer trivial extractions.**
 | **Single file** | Inline | Just extract it. No parallelism. |
 | **2–5 files, same format** | In-process concurrency | One script, a thread/process pool (e.g. `concurrent.futures.ThreadPoolExecutor`) iterating the files. |
 | **2–5 files, mixed formats** | Shell fan-out | One script per format, run concurrently: `python extract_pdfs.py & python extract_xlsx.py & wait`. |
-| **Many files, or slow/heavy processing** | Sub-agent fan-out | Dispatch one worker per file (or per batch) so each gets isolated context and its own format tooling. |
+| **Many files, or slow/heavy processing** | Sub-agent fan-out | Dispatch one worker per file (or per batch) via the `subagent` tool (`agent: "general"`) so each gets isolated context and its own format tooling. |
 
 **Climb only as high as the work justifies.** A single CSV needs no pool. Three
 PDFs do not need sub-agents. Reserve sub-agent fan-out for genuinely heavy or
@@ -94,9 +94,10 @@ numerous inputs where isolated context actually helps.
 
 ### Note for orchestrating agents
 
-If an orchestrator is driving this skill, it may dispatch the per-file
-extraction unit (Step 1) as parallel sub-agents instead of running the in-process
-pool — that's the top rung above. Either way the *output contract* is identical:
+If an orchestrator (such as the `analyst` agent) is driving this skill, it may
+dispatch the per-file extraction unit (Step 1) as parallel sub-agents via the
+`subagent` tool (`agent: "general"`) instead of running the in-process pool —
+that's the top rung above. Either way the *output contract* is identical:
 extracted artifacts land in `.pipeline-cache/extracted/`, and Step 3 converges
 them. Whoever fans out owns waiting for all units to finish before Step 3.
 
@@ -189,7 +190,7 @@ Concerns:
 - [anything worth flagging, or "none"]
 ```
 
-Hand off to the **analyze** skill (or back to the orchestrating agent) once the
+Hand off to the **analyze** skill (`skill` tool with `id: "analyze"`, or back to the orchestrating `analyst` agent) once the
 normalized dataset exists.
 
 ## Red Flags

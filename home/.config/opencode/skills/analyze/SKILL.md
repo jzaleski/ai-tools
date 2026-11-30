@@ -1,6 +1,6 @@
 ---
 name: analyze
-description: "Use after data has been ingested and normalized, when you need aggregations, groupings, comparisons, trends, outliers, distributions, or joins — insight rather than just extraction."
+description: "Use when data has been ingested and normalized and you need aggregations, groupings, comparisons, trends, outliers, distributions, or joins — insight rather than just extraction."
 ---
 
 # Analyze Skill
@@ -156,7 +156,7 @@ Concerns / caveats:
 - [data limitations, assumptions, or "none"]
 ```
 
-Hand off to the **report** skill (or back to the orchestrating agent) to deliver
+Hand off to the **report** skill (`skill` tool with `id: "report"`, or back to the orchestrating `analyst` agent) to deliver
 the findings in the format the user wants.
 
 ## Red Flags

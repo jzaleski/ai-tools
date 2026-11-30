@@ -16,8 +16,9 @@ typically in `.pipeline-cache/analysis/`).
 
 ## Step 1: Confirm the Output Format
 
-**If the user has not specified a format, ask before producing anything.** Never
-generate a large artifact the user didn't ask for.
+**When working directly with the user and no format was specified, ask before producing anything.** Never generate a large artifact the user didn't ask for.
+
+**Subagent fallback (non-interactive):** When the `analyst` agent is invoked non-interactively via the `subagent` tool without a specified output format, do **not** stall waiting for interactive input — deliver a structured Markdown report inline plus a saved `.md` artifact (and note the default choice in `Format(s):` in your return status). If the parent prompt explicitly specified a format, follow it strictly.
 
 | Format | Good for |
 |---|---|
@@ -73,7 +74,7 @@ Before delivering the report, verify the following three gates:
 2. **Deliverable Format Verification:**
    - **Format match:** Confirm the deliverable strictly matches the user's requested format(s) (Markdown, CSV, XLSX, JSON, plain text, or inline).
    - **Deliverable packaging:** If the user requested dual deliverables (e.g., Markdown narrative + CSV result table), verify that all requested files are written to their target paths.
-   - **No unrequested formats:** Do not generate extra unsolicited formats (e.g. generating an unwanted XLSX when only a markdown summary was asked for). If format is unspecified, ask first.
+   - **No unrequested formats:** Do not generate extra unsolicited formats (e.g. generating an unwanted XLSX when only a markdown summary was asked for). If format is unspecified in interactive mode, ask first (in non-interactive `subagent` mode, apply the Step 1 Markdown fallback).
 
 3. **Empirical Narrative Grounding:**
    - **Reflect empirical truth:** Narrative conclusions, takeaways, and recommendations must strictly derive from observed analysis evidence.
@@ -115,7 +116,7 @@ how it was computed, and what decisions shaped it.
 
 ## Hard Constraints
 
-- **Ask before reporting if format is unspecified.** Never assume.
+- **Ask before reporting if format is unspecified in interactive mode.** Never assume (when running non-interactively via `subagent`, use the Step 1 Markdown fallback rather than stalling).
 - **Never produce an unrequested output format.**
 - **The Artifacts & Scripts section is mandatory** in every report.
 - **Enforce metric provenance and empirical grounding.** Never state numbers that cannot be tied to analysis artifacts, and never assert causal claims unsupported by data.
@@ -163,5 +164,5 @@ work is complete.
 | "The user asked for insights, so I should hypothesize on business causes" | Clearly distinguish verified empirical data from speculative hypotheses. Label hypotheses as speculative. |
 | "A quick summary doesn't need to check back against analysis files" | Even a 2-line summary can misquote an aggregation or swap columns. Always cross-check numbers against artifacts. |
 | "The difference between 12.3% and 12% doesn't matter" | Casual rounding leads to reconciliation errors when readers check supporting tables. Maintain precision. |
-| "The user didn't specify a format, so Markdown is always fine" | Never assume. Always ask before producing deliverables if format was unspecified. |
+| "The user didn't specify a format, so Markdown is always fine" | In interactive sessions, never assume — always ask before producing deliverables if format was unspecified. (Only non-interactive `subagent` invocations use the Step 1 Markdown fallback.) |
 | "The analysis script produced it, so I don't need to check the text" | Extraction errors and typos happen when transferring numbers to narrative. Audit every figure. |

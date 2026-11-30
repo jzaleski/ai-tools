@@ -1,6 +1,6 @@
 ---
 name: researcher
-description: "Use before writing any implementation plan or code — when requirements need clarifying, approaches need exploring, or a design needs approval."
+description: "Use when requirements need clarifying, approaches need exploring, or a design needs approval before writing any implementation plan or code."
 ---
 
 # Researcher — Design & Discovery Skill
@@ -116,7 +116,7 @@ The terminal state is invoking the **planner** skill. Do NOT invoke any other sk
 
 > "Design approved. Switching to planning — I'll decompose this into executable tasks next."
 
-Load: `skills/planner`
+Load: `skills/planner` (invoke the `skill` tool with `id: "planner"`).
 
 ## Red Flags
 

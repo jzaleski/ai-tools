@@ -7,6 +7,8 @@ description: "Use when encountering a bug, test failure, or unexpected behavior,
 
 Find the root cause before touching any code. A fix that addresses a symptom instead of its cause tends to resurface later, often in a harder-to-diagnose form. Symptom fixes are failure.
 
+This skill is shared across `engineer` (root-cause debugging and fixes), `qa` (live bug repros and boundary diagnostics without modifying production app code), and `support` (read-only root-cause investigation and evidence packets, stopping before code changes to hand off).
+
 <HARD-GATE>
 Do NOT propose or apply a fix until you can state the root cause and point to evidence for it (an error message, a reproduction, a traced data flow). "It's probably X" is not evidence — reproduce it or trace it first.
 </HARD-GATE>
@@ -207,6 +209,8 @@ Three consecutive failed fixes is a clear signal that the problem is not a simpl
 
 ## Related
 
-- **`coder`** — sub-agents invoke this skill first when a task is a bugfix.
+- **`engineer` agent & `coder` skill** — invoke this skill first when a task is a bugfix before editing production code.
+- **`qa` agent & `qa-verify` skill** — reuse for live bug repros and boundary diagnostics without modifying production application code.
+- **`support` agent** — reuse in read-only mode for root-cause investigation and evidence packets, stopping before Step 5 to hand off to `product` or `engineer` without modifying production application code.
 - **`test-driven-development`** — create failing regression tests before applying fixes.
-- **`verification-before-completion`** — verify fixes with fresh evidence before claiming resolution.
+- **`verification-before-completion`** — verify fixes or reproduction findings with fresh evidence before claiming resolution.

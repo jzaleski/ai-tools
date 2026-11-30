@@ -1,7 +1,6 @@
 ---
 name: finisher
 description: "Use when implementation is complete and every task has passed review, before deciding how to merge, publish, or otherwise integrate the work."
-mode: required
 ---
 
 # Finisher Skill
