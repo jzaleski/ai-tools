@@ -1,21 +1,21 @@
 {
   "$schema": "https://opencode.ai/config.json",
-  "autoupdate": false,
-  "agent": {
+  "update": "disable",
+  "agents": {
     "build": {
-      "disable": true
+      "disabled": true
     },
     "plan": {
-      "disable": true
+      "disabled": true
     }
   },
   "default_agent": "engineer",
-  "disabled_providers": [
-    "opencode",
-    "openai",
-    "vllm"
+  "policies": [
+    { "action": "provider.use", "resource": "opencode", "effect": "deny" },
+    { "action": "provider.use", "resource": "openai", "effect": "deny" },
+    { "action": "provider.use", "resource": "vllm", "effect": "deny" }
   ],
-  "provider": {
+  "providers": {
     "local-multi": {
       "package": "@opencode/ai/providers/openai-compatible",
       "name": "local-multi",
@@ -58,6 +58,9 @@
         }
       }
     }
+  },
+  "experimental": {
+    "subagent_depth": 3
   },
   "plugins": [
     {
