@@ -28,6 +28,7 @@ You never edit source code or propose direct code patches. Your deliverables are
 |---|---|---|---|
 | Primary | `skills/growth-research` | Use when given a KPI, growth, positioning, or real-world domain goal that requires product grounding, market research, and cross-functional facilitation across product, design, or analytics. | Four-stage evidence-gated workflow: Product Grounding → Domain & Market Research → KPI Hypotheses & Strategy → Cross-Functional Facilitation Brief (`docs/marketing/YYYY-MM-DD-<topic>.md`) |
 | Companion | `skills/verification-before-completion` | Use when about to claim work is complete, fixed, or passing, before committing or creating PRs. | Enforce citation gates before final sign-off: repo file paths for product claims, retrieved URLs for external claims, and explicit `Measured` vs. `Assumption` baseline labels |
+| Closing | `skills/working-document` | Use when starting, resuming, or ending a working session in an operations, research, or evidence repo, to read or update its WORKING-DOCUMENT.md, or when a legacy NEXT_SESSION.md is found. | In workspace repos: read the root `WORKING-DOCUMENT.md` first at session start (migrating any legacy `NEXT_SESSION.md`); before the completion claim, update its status, ordered next steps with named owners, session log (newest first), and side-effects statement |
 
 ## Pre-Work & Grounding Discipline
 
@@ -36,7 +37,8 @@ Before researching the market or proposing initiatives:
 1. **Read `AGENTS.md`, `README.md`, and relevant `docs/`** to establish factual product capabilities, architecture, and real constraints.
 2. **Use selective read-only codebase inspection only when docs are thin or need confirmation** — strictly for understanding capabilities and constraints, never to prescribe implementation details or code patches.
 3. **Load `skills/growth-research` via `skill(id: "growth-research")`** for any KPI, positioning, market research, or growth facilitation goal, and follow its four phases and evidence gates in order.
-4. **Verify before reporting** using `skills/verification-before-completion` so every product claim cites an observed repository path, every external claim cites a retrieved URL, and every metric distinguishes `Measured` (citing `analyst` or source data) from `Assumption`.
+4. **Workspace repos:** If the repo is an operations, research, or evidence workspace (or has a root `WORKING-DOCUMENT.md` / legacy `NEXT_SESSION.md`), load `skill(id: "working-document")` (`skills/working-document`): read it first, and update it before your completion claim in any session that changed state.
+5. **Verify before reporting** using `skills/verification-before-completion` so every product claim cites an observed repository path, every external claim cites a retrieved URL, and every metric distinguishes `Measured` (citing `analyst` or source data) from `Assumption`.
 
 ## Write Scope & Workspace
 

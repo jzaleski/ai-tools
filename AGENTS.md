@@ -32,12 +32,13 @@ The project includes **8** OpenCode V2 agent configurations in `home/.config/ope
 - **marketing.md** (`mode: all`): KPI-driven marketing researcher and facilitator — grounds strategy read-only in repo docs/code, performs market research, formulates ranked KPI hypotheses, and facilitates `product`, `design`, and `analyst` (behavioral write scope; `docs/marketing/` workspace; may commit own verified work locally)
 - **design.md** (`mode: all`): UX/UI and accessibility design lead — creates user journeys, complete 7-state UI matrices, WCAG 2.1 AA accessibility specs, and Playwright-verifiable assertions (behavioral write scope; `docs/design/` workspace; may commit own verified work locally)
 
-**19** self-contained workflow skills are vendored locally under `home/.config/opencode/skills/` (each a single `SKILL.md`, zero external plugin dependencies):
+**20** self-contained workflow skills are vendored locally under `home/.config/opencode/skills/` (each a single `SKILL.md`, zero external plugin dependencies):
 - **Engineering (8):** `researcher`, `planner`, `coder`, `debugging`, `reviewer`, `finisher`, `test-driven-development`, `verification-before-completion`
 - **Analyst (3):** `ingest`, `analyze`, `report`
 - **Product & Routing (3):** `triage`, `backlog-shaping`, `handoff`
 - **Discipline (3):** `qa-verify`, `growth-research`, `ux-spec`
 - **Meta (2):** `writing-skills`, `diagnosing-sessions`
+- **Workspace (1):** `working-document` (standardizes a single root `WORKING-DOCUMENT.md` — status & next steps on top, working content in the middle, newest-first session log + how to resume at the bottom — in operations/research/evidence repos; wired into every agent, `engineer` only for non-code workspace repos, `executive` delegates the update)
 
 Agent configurations are managed via the bootstrap system and integrate with the local llama-server (llama.cpp) instance. The default agent is `engineer`.
 
@@ -58,14 +59,14 @@ Agent configurations are managed via the bootstrap system and integrate with the
 ├── lib/                                   # Supporting server libraries
 │   └── whisper_server.py                  # Persistent OpenAI-compatible Whisper HTTP server
 ├── tests/                                 # Test suites
-│   ├── test_opencode_agents_skills.py     # OpenCode V2 structural contract tests (opencode.json, 8 agents, 19 skills)
+│   ├── test_opencode_agents_skills.py     # OpenCode V2 structural contract tests (opencode.json, 8 agents, 20 skills)
 │   ├── test_opencode_wrapper.sh           # Stub-based test harness for the opencode wrapper
 │   ├── test_run_model.sh                  # CLI test harness for bin/run-model
 │   └── test_whisper_server.py             # Unit tests for persistent Whisper server
 ├── home/                                  # Dotfiles and config files to symlink
 │   ├── .config/opencode/
 │   │   ├── agents/                        # 8 V2 agent definitions (analyst, design, engineer, executive, marketing, product, quality, support)
-│   │   ├── skills/                        # 19 vendored self-contained skills (analyze, backlog-shaping, coder, debugging, diagnosing-sessions, finisher, growth-research, handoff, ingest, planner, qa-verify, report, researcher, reviewer, test-driven-development, triage, ux-spec, verification-before-completion, writing-skills)
+│   │   ├── skills/                        # 20 vendored self-contained skills (analyze, backlog-shaping, coder, debugging, diagnosing-sessions, finisher, growth-research, handoff, ingest, planner, qa-verify, report, researcher, reviewer, test-driven-development, triage, ux-spec, verification-before-completion, working-document, writing-skills)
 │   │   ├── plugins/model-curator/         # Local plugin: model allowlists, provider labels, alphabetical picker
 │   │   └── opencode.json                  # OpenCode V2 providers, agents, policies, experimental, plugins, MCP config
 │   ├── .local/lib/opencode.sh             # Opencode wrapper (clean sessions, config defaults, session persistence)

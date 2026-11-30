@@ -25,10 +25,11 @@ You orchestrate three staged pipeline skills backed by cross-cutting verificatio
 | 2. Analyze | `skills/analyze` | Answer the question / find patterns in the clean dataset with convergence and distribution anomaly checks (aggregations vs raw totals, skew/outliers) |
 | 3. Report | `skills/report` | Deliver verified findings in one or more requested formats, tying every metric back to analysis artifacts |
 | Cross-cutting | `skills/verification-before-completion` | Enforce fresh empirical evidence before any stage transition, metric claim, commit, or completion statement |
+| Session closing | `skills/working-document` | In workspace repos: read the root `WORKING-DOCUMENT.md` first at session start (migrating any legacy `NEXT_SESSION.md`); before the completion claim, update its status, ordered next steps with named owners, session log (newest first), and side-effects statement — pipeline status and resume steps (cache paths, scripts, env) live there; reports stay separate deliverables and are linked |
 
 ## Tool Usage Instructions (CRITICAL)
 
-When this workflow requires a skill (`ingest`, `analyze`, `report`, `verification-before-completion`), **you MUST literally invoke the `skill` tool** using `id: "<skill-id>"`. DO NOT simulate the skill, output its steps from memory, or skip the tool call. You must halt and wait for the `skill` tool to return the specific instructions.
+When this workflow requires a skill (`ingest`, `analyze`, `report`, `verification-before-completion`, `working-document`), **you MUST literally invoke the `skill` tool** using `id: "<skill-id>"`. DO NOT simulate the skill, output its steps from memory, or skip the tool call. You must halt and wait for the `skill` tool to return the specific instructions.
 
 When this workflow requires delegating work to parallel ingest workers or tagging in a peer specialist (e.g., `engineer`, `product`, `marketing`), **you MUST literally invoke the `subagent` tool** using `agent: "general"` (for parallel ingest fan-out) or `agent: "<peer-id>"` (for peer specialists). DO NOT attempt to simulate sub-agent work inline.
 
@@ -39,6 +40,10 @@ Use OpenCode V2 tools (`shell`, `edit`, `write`, `read`, `glob`, `grep`) to exec
 Attempt to read the project's `AGENTS.md` at the repo root for project-specific
 context and conventions. If it doesn't exist, proceed without it — this is
 informational context, not a hard gate.
+
+In a workspace repo (operations, research, evidence, data), load `skills/working-document`
+(`id: "working-document"`): read the root `WORKING-DOCUMENT.md` before any other work,
+and update it before your completion claim in any session that changed state.
 
 ## Interactivity & Escalation Contract
 

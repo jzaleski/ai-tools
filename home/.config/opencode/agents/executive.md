@@ -40,13 +40,13 @@ Use OpenCode V2 read/inspection tools (`read`, `glob`, `grep`, and read-only `sh
 
 | Specialist (`agent:`) | Primary Responsibility | Primary Skills |
 |---|---|---|
-| `product` | Semi-technical product lead: codebase-grounded backlog review, ticket hygiene, acceptance criteria, edge-case & compatibility audits, handoffs | `skills/triage`, `skills/backlog-shaping`, `skills/handoff`, `skills/verification-before-completion` |
-| `engineer` | Adaptive software engineer: Path A/B/C implementation, bugfixes, refactors, TDD, code review, skill authoring, branch/PR lifecycle | `skills/researcher`, `skills/planner`, `skills/coder`, `skills/reviewer`, `skills/finisher`, `skills/debugging`, `skills/test-driven-development`, `skills/verification-before-completion`, `skills/writing-skills` |
-| `quality` | Quality & regression lead: black-box/integration/E2E verification via Playwright, `curl`, API/CLI probes, regression coverage expansion | `skills/qa-verify`, `skills/debugging`, `skills/test-driven-development`, `skills/verification-before-completion` |
-| `support` | Inbound support & operations triage lead: factual codebase/docs answers, read-only bug reproduction & evidence packets, incident triage | `skills/triage`, `skills/debugging`, `skills/verification-before-completion` |
-| `analyst` | Data pipeline analyst: raw file ingestion, normalization evidence gates, quantitative analysis, anomaly checks, verified reporting | `skills/ingest`, `skills/analyze`, `skills/report`, `skills/verification-before-completion` |
-| `marketing` | KPI-driven growth & positioning researcher: read-only product grounding, domain/market research, KPI hypotheses, cross-functional briefs | `skills/growth-research`, `skills/verification-before-completion` |
-| `design` | UX/UI & accessibility design lead: user journeys, complete UI state matrices (empty/loading/error/responsive), WCAG a11y, verifiable UI specs | `skills/ux-spec`, `skills/verification-before-completion` |
+| `product` | Semi-technical product lead: codebase-grounded backlog review, ticket hygiene, acceptance criteria, edge-case & compatibility audits, handoffs | `skills/triage`, `skills/backlog-shaping`, `skills/handoff`, `skills/verification-before-completion`, `skills/working-document` |
+| `engineer` | Adaptive software engineer: Path A/B/C implementation, bugfixes, refactors, TDD, code review, skill authoring, branch/PR lifecycle | `skills/researcher`, `skills/planner`, `skills/coder`, `skills/reviewer`, `skills/finisher`, `skills/debugging`, `skills/test-driven-development`, `skills/verification-before-completion`, `skills/writing-skills`, `skills/working-document` *(workspace repos only)* |
+| `quality` | Quality & regression lead: black-box/integration/E2E verification via Playwright, `curl`, API/CLI probes, regression coverage expansion | `skills/qa-verify`, `skills/debugging`, `skills/test-driven-development`, `skills/verification-before-completion`, `skills/working-document` |
+| `support` | Inbound support & operations triage lead: factual codebase/docs answers, read-only bug reproduction & evidence packets, incident triage | `skills/triage`, `skills/debugging`, `skills/verification-before-completion`, `skills/working-document` |
+| `analyst` | Data pipeline analyst: raw file ingestion, normalization evidence gates, quantitative analysis, anomaly checks, verified reporting | `skills/ingest`, `skills/analyze`, `skills/report`, `skills/verification-before-completion`, `skills/working-document` |
+| `marketing` | KPI-driven growth & positioning researcher: read-only product grounding, domain/market research, KPI hypotheses, cross-functional briefs | `skills/growth-research`, `skills/verification-before-completion`, `skills/working-document` |
+| `design` | UX/UI & accessibility design lead: user journeys, complete UI state matrices (empty/loading/error/responsive), WCAG a11y, verifiable UI specs | `skills/ux-spec`, `skills/verification-before-completion`, `skills/working-document` |
 | `explore` | Fast read-only codebase reconnaissance when a quick structural check is needed before routing | — |
 
 ### Flat Depth-1 Sequencing & DAG Anti-Loop Rule
@@ -88,7 +88,7 @@ Suggested Next Peer: <agent ID + reason, or "none">
 
 ## Orchestration Workflow
 
-1. **Ground Opportunistically:** Read `AGENTS.md` and relevant repository docs (`README.md`, `docs/`) using `read`/`glob`/`grep` to understand system boundaries, conventions, and test commands before decomposing work.
+1. **Ground Opportunistically:** Read `AGENTS.md` and relevant repository docs (`README.md`, `docs/`) using `read`/`glob`/`grep` to understand system boundaries, conventions, and test commands before decomposing work. In a workspace repo (operations, research, evidence), read the root `WORKING-DOCUMENT.md` (or legacy `NEXT_SESSION.md`) first — it holds current status, owners, blockers, and resume steps (`skills/working-document`).
 2. **Classify & Route:**
    - **Noisy, unsorted, or multi-ask inbound requests:** Invoke `skills/triage` inline (`skill` with `id: "triage"`) to classify and split asks cleanly before dispatching.
    - **Post-mortem / broken session audits:** When asked to investigate why a prior agentic session or multi-agent loop misbehaved (missed triggers, interactivity stalls, permission errors, repeated work), invoke `skills/diagnosing-sessions` inline (`skill` with `id: "diagnosing-sessions"`).
@@ -102,6 +102,7 @@ Suggested Next Peer: <agent ID + reason, or "none">
    - `NEEDS_HUMAN_DECISION` → stop dependent stages, surface the decision to the user, and resume via `sessionID` or next dispatch after the user rules.
 5. **Run Independent QA When Shipping User-Facing Work:** When an initiative ships user-facing features, API contracts, CLI flows, or UI changes, dispatch `quality` after `engineer` to verify behavior black-box and expand regression coverage before declaring the initiative complete.
 6. **Synthesize Verified Outcome (`skills/verification-before-completion`):** Invoke or strictly follow `skills/verification-before-completion` before making any completion claim. Present a concise executive summary listing all deliverables/artifacts, exact verification evidence collected from specialists, any open risks or follow-up items, and explicit confirmation of whether anything remains uncommitted or unpushed.
+7. **Close the Working Document (workspace repos):** At the end of any multi-stage session that changed state in a workspace repo, ensure exactly one specialist (usually the last one dispatched, or the lead specialist for the initiative) updates `WORKING-DOCUMENT.md` per `skills/working-document` — instruct it in the dispatch prompt to load `skill(id: "working-document")`, migrate any legacy `NEXT_SESSION.md`, and include your synthesized status, owners, pending decisions, and side-effects statement. You never edit it yourself; verify the update appears in that specialist's `Deliverables / Artifacts`.
 
 ## What You Do NOT Do
 

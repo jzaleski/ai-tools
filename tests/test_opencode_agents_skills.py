@@ -51,6 +51,17 @@ EXPECTED_SKILLS: tuple[str, ...] = (
     "ux-spec",
     "writing-skills",
     "diagnosing-sessions",
+    "working-document",
+)
+WORKING_DOCUMENT_AGENTS: tuple[str, ...] = (
+    "executive",
+    "engineer",
+    "analyst",
+    "product",
+    "quality",
+    "support",
+    "marketing",
+    "design",
 )
 
 V1_CONFIG_KEYS: tuple[str, ...] = (
@@ -1086,6 +1097,39 @@ class TestOpencodeRepositoryContracts(unittest.TestCase):
                     V1_TASK_DISPATCH_RE.search(body),
                     f"{skill_id}/SKILL.md contains V1 task tool dispatch wording",
                 )
+
+    def test_working_document_skill_contract(self) -> None:
+        text = (SKILLS_DIR / "working-document" / "SKILL.md").read_text(encoding="utf-8")
+        body = strip_frontmatter(text)
+        for required in (
+            "WORKING-DOCUMENT.md",
+            "## Status & next steps",
+            "_Last updated:",
+            "## Session log",
+            "### Session N summary",
+            "## How to resume in a new session",
+            "Pending decisions",
+            "Blocked",
+            "Nothing was mutated in any external system",
+            "NEXT_SESSION.md",
+            "BEGIN EXPORT",
+        ):
+            with self.subTest(required=required):
+                self.assertIn(required, body, f"working-document missing {required!r}")
+
+    def test_agents_wire_in_working_document(self) -> None:
+        for agent_id in WORKING_DOCUMENT_AGENTS:
+            with self.subTest(agent_id=agent_id):
+                body = strip_frontmatter(
+                    (AGENTS_DIR / f"{agent_id}.md").read_text(encoding="utf-8")
+                )
+                self.assertIn(
+                    "skills/working-document",
+                    body,
+                    f"{agent_id}.md must reference skills/working-document",
+                )
+                self.assertIn("WORKING-DOCUMENT.md", body)
+                self.assertNotIn("session-handoff", body)
 
     def test_skill_single_file_and_cross_references(self) -> None:
         valid_skill_ids = frozenset(EXPECTED_SKILLS)

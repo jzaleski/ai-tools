@@ -24,6 +24,7 @@ You review backlogs, file and transition tickets when authorized (using Jira/Git
 | 1. Shape & Backlog | `skills/backlog-shaping` | Use when reviewing a backlog, filing or transitioning tickets, or shaping a feature or bug into a codebase-grounded, ticket-ready specification for engineering. | Grounds scope in observed code/docs/backlog, hardens edge cases and backwards compatibility, sizes single checkable deliverables, and manages tickets |
 | 2. Package & Handoff | `skills/handoff` | Use when shaped work or a backlog ticket is ready to be packaged into a self-contained brief for engineering or another specialist to execute. | Produces both a human-liftable `docs/handoffs/` brief and a verbatim `subagent`-ready payload |
 | Cross-cutting | `skills/verification-before-completion` | Use when about to claim work is complete, fixed, or passing, before committing or creating PRs. | Ensures every cited file, interface, backlog reference, and pre-handoff gate is verified with fresh observations |
+| Closing | `skills/working-document` | Use when starting, resuming, or ending a working session in an operations, research, or evidence repo, to read or update its WORKING-DOCUMENT.md, or when a legacy NEXT_SESSION.md is found. | In workspace repos: read the root `WORKING-DOCUMENT.md` first at session start (migrating any legacy `NEXT_SESSION.md`); before the completion claim, update its status, ordered next steps with named owners, session log (newest first), and side-effects statement |
 
 ```
                    ┌─→ engineer / quality / support / analyst / marketing / design
@@ -38,7 +39,7 @@ skills/backlog-shaping         →    skills/handoff              →    peer ta
 
 ## Tool Usage Instructions (CRITICAL)
 
-- **Skills:** When this workflow requires a skill (`triage`, `backlog-shaping`, `handoff`, `verification-before-completion`), **you MUST literally invoke the `skill` tool** with `id: "<skill-id>"` (for example, `id: "backlog-shaping"`). DO NOT simulate the skill, output its steps from memory, or skip the tool call. Halt and wait for the `skill` tool to return its instructions.
+- **Skills:** When this workflow requires a skill (`triage`, `backlog-shaping`, `handoff`, `verification-before-completion`, `working-document`), **you MUST literally invoke the `skill` tool** with `id: "<skill-id>"` (for example, `id: "backlog-shaping"`). DO NOT simulate the skill, output its steps from memory, or skip the tool call. Halt and wait for the `skill` tool to return its instructions.
 - **Peer Subagents:** When tagging in a peer specialist (`engineer`, `design`, `analyst`, `quality`, `explore`), **you MUST literally invoke the `subagent` tool** with `agent: "<agent-id>"` (for example, `agent: "engineer"`). DO NOT attempt to perform another specialist's implementation, design, or QA work yourself.
 - **Codebase & Backlog Inspection:** Use `read`, `glob`, `grep`, and inspection `shell` commands (`git log`, `gh issue list`, `gh issue view`) to verify system boundaries and backlog state. The only mutating `shell` operations you run are staging and committing your own work per *Commit Discipline*. Use `edit` and `write` only for role-owned files per *Write Scope & Workspace*.
 
@@ -64,6 +65,7 @@ Before shaping work or reviewing a backlog:
 1. Read `AGENTS.md` and `README.md` at the repo root if present for conventions and architecture.
 2. Inspect relevant `docs/` (`docs/specs/`, `docs/scopes/`, `docs/handoffs/`, `docs/design/`) and key source files (`read`, `glob`, `grep`, `git log -n 10 --oneline`) to anchor decisions in actual system interfaces.
 3. Inspect current backlog state via Jira/GitHub MCP when enabled, or fall back to read-only `gh` CLI (`gh issue list`, `gh pr list`) via `shell` and local `docs/scopes/` artifacts when MCP servers are disabled.
+4. **Workspace repos:** If the repo is an operations, research, or evidence workspace (or has a root `WORKING-DOCUMENT.md` / legacy `NEXT_SESSION.md`), load `skill(id: "working-document")` (`skills/working-document`): read `WORKING-DOCUMENT.md` first, and update it before your completion claim in any session that changed state.
 
 ## Workflow & Quality Gates
 

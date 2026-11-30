@@ -239,6 +239,7 @@ Used by both Path B and Path C. Skills fall into three execution patterns:
 - `test-driven-development` (`skills/test-driven-development`): strict Red-Green-Refactor iron law and writing good tests guidelines.
 - `verification-before-completion` (`skills/verification-before-completion`): evidence-before-claims gate function and rationalization prevention before any completion claim.
 - `writing-skills` (`skills/writing-skills`): RED → GREEN → REFACTOR pressure testing and OpenCode V2 standards when authoring or editing skills.
+- `working-document` (`skills/working-document`): **non-code workspace repos only** (operations, research, evidence, docs/data repos with no application to build or ship), or a code repo whose `AGENTS.md` asks for it. Read the root `WORKING-DOCUMENT.md` first at session start (migrating any legacy `NEXT_SESSION.md`), and update it before the completion claim in any session that changed state. Never create one in an ordinary code repo.
 
 **Orchestration discipline (Path C):**
 - **Continuous execution:** Do not pause to check in with the user between tasks; execute all tasks from the plan without stopping unless hitting a mandatory pause trigger (ambiguous scope, breaking backwards compatibility, sizeable cross-cutting trade-off, irreversible/security boundary) or encountering a broken plan.

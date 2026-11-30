@@ -19,19 +19,19 @@ working identically.
   Skills run either *inline* or inside a dispatched *subagent* via
   `subagent(agent: "general")` or `subagent(agent: "<peer-id>")`.
 
-There are **8 agents** and **19 skills**, organized into a cohesive OpenCode V2
+There are **8 agents** and **20 skills**, organized into a cohesive OpenCode V2
 agentic organization:
 
 | Agent | V2 Mode | Mechanical `permissions` | Peer Tag-In Targets | Skills |
 |---|---|---|---|---|
-| `executive` | `primary` | Deny `edit: *`; deny `subagent: executive` | `product`, `engineer`, `quality`, `support`, `analyst`, `marketing`, `design`, `explore` | `triage`, `verification-before-completion`, `diagnosing-sessions` |
-| `engineer` *(default)* | `all` | Open `edit`; deny `subagent: executive`, `engineer` | `quality`, `product`, `design`, `analyst`, `general` | `researcher`, `planner`, `coder`, `debugging`, `reviewer`, `finisher`, `test-driven-development`, `verification-before-completion`, `writing-skills` |
-| `analyst` | `all` | Open `edit` *(read-only raw inputs & app code by hard constraint; `docs/analyst/` workspace)*; deny `subagent: executive`, `analyst` | `engineer`, `product`, `marketing`, `general` | `ingest`, `analyze`, `report`, `verification-before-completion` |
-| `product` | `all` | Open `edit` *(behavioral scope: never app code/tests/CI/manifests/migrations/secrets; `docs/product/` workspace; local commits of own verified work)*; deny `subagent: executive`, `product` | `engineer`, `design`, `analyst`, `quality`, `explore` | `triage`, `backlog-shaping`, `handoff`, `verification-before-completion` |
-| `quality` | `all` | Open `edit` *(tests/reports only; never production app code by hard constraint; `docs/quality/` workspace; local commits of own verified work)*; deny `subagent: executive`, `quality` | `engineer`, `product`, `design`, `explore` | `qa-verify`, `debugging`, `test-driven-development`, `verification-before-completion` |
-| `support` | `all` | Open `edit` *(behavioral scope; `docs/support/` workspace; local commits of own verified work)*; deny `subagent: executive`, `support` | `product`, `analyst`, `quality`, `engineer`, `explore` | `triage`, `debugging`, `verification-before-completion` |
-| `marketing` | `all` | Open `edit` *(behavioral scope; `docs/marketing/` workspace; local commits of own verified work)*; deny `subagent: executive`, `marketing` | `product`, `design`, `analyst`, `explore` | `growth-research`, `verification-before-completion` |
-| `design` | `all` | Open `edit` *(behavioral scope; `docs/design/` workspace; local commits of own verified work)*; deny `subagent: executive`, `design` | `product`, `marketing`, `engineer`, `quality`, `explore` | `ux-spec`, `verification-before-completion` |
+| `executive` | `primary` | Deny `edit: *`; deny `subagent: executive` | `product`, `engineer`, `quality`, `support`, `analyst`, `marketing`, `design`, `explore` | `triage`, `verification-before-completion`, `diagnosing-sessions`, `working-document` *(delegates the update)* |
+| `engineer` *(default)* | `all` | Open `edit`; deny `subagent: executive`, `engineer` | `quality`, `product`, `design`, `analyst`, `general` | `researcher`, `planner`, `coder`, `debugging`, `reviewer`, `finisher`, `test-driven-development`, `verification-before-completion`, `writing-skills`, `working-document` *(workspace repos only)* |
+| `analyst` | `all` | Open `edit` *(read-only raw inputs & app code by hard constraint; `docs/analyst/` workspace)*; deny `subagent: executive`, `analyst` | `engineer`, `product`, `marketing`, `general` | `ingest`, `analyze`, `report`, `verification-before-completion`, `working-document` |
+| `product` | `all` | Open `edit` *(behavioral scope: never app code/tests/CI/manifests/migrations/secrets; `docs/product/` workspace; local commits of own verified work)*; deny `subagent: executive`, `product` | `engineer`, `design`, `analyst`, `quality`, `explore` | `triage`, `backlog-shaping`, `handoff`, `verification-before-completion`, `working-document` |
+| `quality` | `all` | Open `edit` *(tests/reports only; never production app code by hard constraint; `docs/quality/` workspace; local commits of own verified work)*; deny `subagent: executive`, `quality` | `engineer`, `product`, `design`, `explore` | `qa-verify`, `debugging`, `test-driven-development`, `verification-before-completion`, `working-document` |
+| `support` | `all` | Open `edit` *(behavioral scope; `docs/support/` workspace; local commits of own verified work)*; deny `subagent: executive`, `support` | `product`, `analyst`, `quality`, `engineer`, `explore` | `triage`, `debugging`, `verification-before-completion`, `working-document` |
+| `marketing` | `all` | Open `edit` *(behavioral scope; `docs/marketing/` workspace; local commits of own verified work)*; deny `subagent: executive`, `marketing` | `product`, `design`, `analyst`, `explore` | `growth-research`, `verification-before-completion`, `working-document` |
+| `design` | `all` | Open `edit` *(behavioral scope; `docs/design/` workspace; local commits of own verified work)*; deny `subagent: executive`, `design` | `product`, `marketing`, `engineer`, `quality`, `explore` | `ux-spec`, `verification-before-completion`, `working-document` |
 
 ---
 
@@ -70,6 +70,8 @@ agentic organization:
 - [Meta Skills (2)](#meta-skills)
   - [writing-skills](#skill-writing-skills)
   - [diagnosing-sessions](#skill-diagnosing-sessions)
+- [Workspace Skills (1)](#workspace-skills)
+  - [working-document](#skill-working-document)
 - [How Agents and Skills Fit Together](#how-agents-and-skills-fit-together)
 
 ---
@@ -814,6 +816,38 @@ permission errors, repeated work, plan drift, or runaway delegation loops).
 
 ---
 
+## Workspace Skills
+
+<a id="skill-working-document"></a>
+### `working-document` — Single Root Working Document for Workspace Repos
+
+**File:** `skills/working-document/SKILL.md` · **Execution:** inline at session
+start and end (all specialists; `engineer` only in non-code workspace repos or
+when a code repo's `AGENTS.md` asks; `executive` ensures one specialist updates
+it at the end of multi-stage sessions and never edits it itself)
+
+Standardizes one root `WORKING-DOCUMENT.md` per operations, research, or
+evidence repo. `README.md` stays the stable purpose/layout/rules file; there is
+no separate `NEXT_SESSION.md`.
+
+- **Layout:** *Status & next steps* on top (`_Last updated: <date> (session N) —
+  <state>_`, where things stand, ordered next steps with named owners, pending
+  decisions, blockers with unblock conditions); working content or deliverable
+  pointers in the middle; *Session log* (newest-first `### Session N summary`
+  entries with ask, done, open human items, side-effects statement) and *How to
+  resume in a new session* at the bottom.
+- **Hard gate:** a session that changed state updates the file before its
+  completion claim — dated `_Last updated_` line, new summary on top, and a
+  side-effects statement (`Nothing was mutated in any external system this
+  session.` or the list).
+- **Rules:** facts cite evidence and assumptions are labelled; every item has a
+  named owner; no secrets; deliverables stored elsewhere are linked, not
+  copied; legacy `NEXT_SESSION.md` content is migrated in and the old file
+  removed; externally sent content lives in
+  `<!-- BEGIN EXPORT: <name> -->` / `<!-- END EXPORT: <name> -->` blocks.
+
+---
+
 ## How Agents and Skills Fit Together
 
 ### 1. Direct Specialist Entrypoints vs. `executive` Flat Orchestration
@@ -905,7 +939,7 @@ the same interactivity contract:
   `Status: NEEDS_HUMAN_DECISION` with options, tradeoffs, recommendation, and
   completed work when running inside a non-interactive `subagent`.
 
-### 4. Execution Patterns at a Glance (All 19 Skills)
+### 4. Execution Patterns at a Glance (All 20 Skills)
 
 | Skill | Group | Execution Model | Primary Persisted Output |
 |---|---|---|---|
@@ -928,8 +962,9 @@ the same interactivity contract:
 | `ux-spec` | Discipline (`design`) | Inline (4-stage; `design`) | `docs/design/` |
 | `writing-skills` | Meta | Inline + `subagent(agent: "general")` pressure tests | `home/.config/opencode/skills/<id>/SKILL.md` |
 | `diagnosing-sessions` | Meta | Inline or parallel read-only `subagent(agent: "general")` | Cited 6-dimension diagnosis report (inline) |
+| `working-document` | Workspace | Inline (session start & end; all specialists, `engineer` only in non-code workspace repos; `executive` delegates) | Root `WORKING-DOCUMENT.md` |
 
-**Zero external dependencies.** All 8 agents and 19 single-file skills live
+**Zero external dependencies.** All 8 agents and 20 single-file skills live
 locally under `home/.config/opencode/`. Optional MCP integrations (`aws`,
 `gcloud`, `github`, `jira`, `playwright`, `vercel`) remain disabled by default
 with clean fallbacks to local CLI tools and repository `docs/` artifacts.

@@ -30,12 +30,12 @@ Models are loaded from HuggingFace and quantized for efficient local inference.
 ├── lib/                            # Supporting server libraries
 │   └── whisper_server.py           # Persistent OpenAI-compatible Whisper HTTP server
 ├── tests/                          # Test suites
-│   ├── test_opencode_agents_skills.py # OpenCode V2 structural contract tests (opencode.json, 8 agents, 19 skills)
+│   ├── test_opencode_agents_skills.py # OpenCode V2 structural contract tests (opencode.json, 8 agents, 20 skills)
 │   ├── test_opencode_wrapper.sh    # Stub-based test harness for the opencode wrapper
 │   ├── test_run_model.sh           # CLI test harness for bin/run-model
 │   └── test_whisper_server.py      # Unit tests for persistent Whisper server
 ├── home/                           # Dotfiles and config files to symlink
-│   ├── .config/opencode/           # Opencode V2 configuration, 8 agents, and 19 skills
+│   ├── .config/opencode/           # Opencode V2 configuration, 8 agents, and 20 skills
 │   │   ├── agents/
 │   │   │   ├── analyst.md          # Data pipeline analyst (ingest → analyze → report)
 │   │   │   ├── design.md           # UX/UI and WCAG 2.1 AA accessibility design lead
@@ -45,7 +45,7 @@ Models are loaded from HuggingFace and quantized for efficient local inference.
 │   │   │   ├── product.md          # Semi-technical product lead (triage → backlog-shaping → handoff)
 │   │   │   ├── quality.md          # Quality assurance and regression bar-keeper
 │   │   │   └── support.md          # Inbound support and operations triage lead
-│   │   ├── skills/                 # 19 vendored self-contained skills (no external plugins)
+│   │   ├── skills/                 # 20 vendored self-contained skills (no external plugins)
 │   │   │   ├── analyze/            # Quantitative findings + convergence/anomaly checks (analyst stage 2)
 │   │   │   ├── backlog-shaping/    # Codebase-grounded backlog & ticket shaping (product)
 │   │   │   ├── coder/              # Sub-agent implementer (TDD, self-review)
@@ -64,6 +64,7 @@ Models are loaded from HuggingFace and quantized for efficient local inference.
 │   │   │   ├── triage/             # Fast 9-bucket classification & peer routing front door
 │   │   │   ├── ux-spec/            # Flows, 7-state UI matrix, WCAG 2.1 AA & Playwright assertions (design)
 │   │   │   ├── verification-before-completion/ # Evidence-before-claims gate function
+│   │   │   ├── working-document/   # Single root WORKING-DOCUMENT.md: status, content, session log (workspace repos)
 │   │   │   └── writing-skills/     # TDD pressure testing & OpenCode V2 skill standards (meta)
 │   │   ├── plugins/
 │   │   │   └── model-curator/      # Local plugin: model allowlists, provider labels, alphabetical picker
@@ -152,7 +153,7 @@ rm -rf ~/.config/opencode/agents/data.md ~/.config/opencode/skills/scope ~/.conf
 
 ### Local Skills
 
-Workflow skills are vendored locally under `home/.config/opencode/skills/` (**19** total, each a single self-contained `SKILL.md` — no external plugin dependencies):
+Workflow skills are vendored locally under `home/.config/opencode/skills/` (**20** total, each a single self-contained `SKILL.md` — no external plugin dependencies):
 
 **Engineering** (8 skills, orchestrated primarily by `engineer`; `debugging`, `test-driven-development`, and `verification-before-completion` are shared across specialists):
 
@@ -197,6 +198,12 @@ Workflow skills are vendored locally under `home/.config/opencode/skills/` (**19
 |-------|---------|
 | `writing-skills` | TDD (`RED → GREEN → REFACTOR`) pressure testing via `subagent(agent: "general")`, form-to-failure matching, cross-model micro-testing, and OpenCode V2 SDO skill standards |
 | `diagnosing-sessions` | Strictly read-only forensic investigation of misbehaving OpenCode sessions and multi-agent loops across 6 cited evidence dimensions (`opencode session list`, `opencode export`, `opencode.log`) |
+
+**Workspace** (1 skill, shared by all agents; `engineer` only in non-code workspace repos; `executive` delegates the update):
+
+| Skill | Purpose |
+|-------|---------|
+| `working-document` | Standardizes one root `WORKING-DOCUMENT.md` per operations/research/evidence repo — status & next steps (named owners, pending decisions, blockers) on top, working content or deliverable pointers in the middle, newest-first session log + how to resume at the bottom; read first at session start, updated before the completion claim, legacy `NEXT_SESSION.md` migrated in, marker-delimited export blocks for externally sent content (`README.md` stays the stable layout/rules file) |
 
 ## Environment Variables
 
@@ -450,7 +457,7 @@ The built-in `build` and `plan` agents that ship with OpenCode are disabled in `
 
 ### Plugins
 
-No external plugin dependencies. All 19 workflow skills are vendored locally under `home/.config/opencode/skills/`, and the only enabled plugin is the local `./plugins/model-curator` plugin inside this repository. If any third-party project disappears tomorrow, the agents and skills continue working identically.
+No external plugin dependencies. All 20 workflow skills are vendored locally under `home/.config/opencode/skills/`, and the only enabled plugin is the local `./plugins/model-curator` plugin inside this repository. If any third-party project disappears tomorrow, the agents and skills continue working identically.
 
 ### MCP Integrations
 

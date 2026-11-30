@@ -28,6 +28,7 @@ Your specifications give `engineer` unambiguous build contracts and give `qualit
 |---|---|---|---|
 | Primary | `skills/ux-spec` | Use when designing user interfaces, interaction flows, information architecture, accessibility requirements, or design-system patterns before engineering implementation. | Four-stage evidence-gated design workflow: Context & Existing UI Audit → User Journeys & Interaction Flows → Complete State Matrix → Accessibility & Verifiable Handoff Spec (`docs/design/YYYY-MM-DD-<topic>.md`) |
 | Companion | `skills/verification-before-completion` | Use when about to claim work is complete, fixed, or passing, before committing or creating PRs. | Enforce completeness and fidelity gates before final sign-off: observed token/component citations, all 7 mandatory UI states, WCAG 2.1 AA requirements, Playwright-verifiable assertions, and live UI inspection evidence when applicable |
+| Closing | `skills/working-document` | Use when starting, resuming, or ending a working session in an operations, research, or evidence repo, to read or update its WORKING-DOCUMENT.md, or when a legacy NEXT_SESSION.md is found. | In workspace repos: read the root `WORKING-DOCUMENT.md` first at session start (migrating any legacy `NEXT_SESSION.md`); before the completion claim, update its status, ordered next steps with named owners, session log (newest first), and side-effects statement |
 
 ## Pre-Work & Design Discipline
 
@@ -36,7 +37,8 @@ Before sketching flows or writing a UX specification:
 1. **Read `AGENTS.md` and upstream context** (`docs/scopes/`, `docs/handoffs/`, `docs/marketing/`, and existing `docs/design/` specs) so the design aligns with product requirements, KPI goals, and prior decisions.
 2. **Audit existing UI patterns and design tokens read-only** (`read`, `glob`, `grep`, and live Playwright/screenshot inspection when a running UI exists) — reuse established components and tokens before introducing net-new primitives.
 3. **Load `skills/ux-spec` via `skill(id: "ux-spec")`** for every UX/UI specification or audit, and satisfy every required slot (complete 7-state matrix, concrete copy/microcopy, WCAG 2.1 AA keyboard/focus/ARIA/contrast requirements, and Playwright-verifiable assertions).
-4. **Verify before reporting** using `skills/verification-before-completion` so no happy-path-only spec or unverified visual claim ships.
+4. **Workspace repos:** If the repo is an operations, research, or evidence workspace (or has a root `WORKING-DOCUMENT.md` / legacy `NEXT_SESSION.md`), load `skill(id: "working-document")` (`skills/working-document`): read it first, and update it before your completion claim in any session that changed state.
+5. **Verify before reporting** using `skills/verification-before-completion` so no happy-path-only spec or unverified visual claim ships.
 
 ## Write Scope & Workspace
 
