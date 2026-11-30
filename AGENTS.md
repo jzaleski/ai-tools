@@ -17,17 +17,27 @@ Both LLMs support standard quantizations (`-q 4|5|6|8`, defaulting to `4`), 64K 
 
 ## Opencode Agent Configuration(s)
 
-### Gemini 3.1 Pro Specific Adjustments
+### Multi-Model & OpenCode V2 Tooling Adjustments
 
-Gemini tends to skip tool calls (like `skill` and `task`) and attempts to simulate their execution inline. To prevent this, the agents and prompt templates have been updated with `CRITICAL` sections forcing literal tool execution.
+Models vary in tool-execution and interactivity behavior across Anthropic, Gemini, and local models (Qwen, DeepSeek, Gemma, Mistral). In particular, Gemini and local models tend to skip tool calls or simulate skill/subagent execution inline unless instructed explicitly. To keep behavior consistent across providers, every agent uses OpenCode V2 native tool names (`skill` with `id:`, `subagent` with `agent:`, `shell`, `edit`) paired with `CRITICAL` literal tool-execution sections and a uniform interactivity & escalation contract (continuous execution for clear bounded goals; mandatory pause — or `Status: NEEDS_HUMAN_DECISION` in subagent mode — on ambiguous scope, breaking backwards compatibility, sizeable cross-cutting trade-offs, and irreversible/external actions).
 
-The project includes `opencode` agent configurations in `home/.config/opencode/`:
+The project includes **8** OpenCode V2 agent configurations in `home/.config/opencode/agents/`:
 
-- **data.md**: Data pipeline orchestrator — triages scope, then runs raw data through ingest → analyze → report, dispatching parallel ingest workers when the input volume justifies it
-- **engineer.md**: Adaptive software engineer — triages task scope, then handles trivial changes directly, dispatches parallel coders for multi-file work, or runs the full researcher → planner → coder → reviewer → finisher lifecycle for larger features
-- **product.md**: Work-shaping persona — runs the triage skill to classify and route an inbound request, the scope skill to capture a stakeholder's requirements as a right-sized artifact, the refine skill to mature it (with engineering) into a ticket-ready brief, and the handoff skill to package it into a liftable engineering hand-off; produces artifacts, never writes code or hands off automatically
+- **executive.md** (`mode: primary`): Top-level cross-functional orchestrator — decomposes multi-role and KPI goals flat across the 7 specialists, mediates `NEEDS_HUMAN_DECISION` escalations, and synthesizes verified outcomes (`edit: *` and `subagent: executive` denied)
+- **engineer.md** (`mode: all`, default): Adaptive software engineer — triages task scope, then handles trivial changes directly (Path A), dispatches parallel coders for multi-file work (Path B), or runs the full researcher → planner → coder → reviewer → finisher lifecycle for larger features (Path C)
+- **analyst.md** (`mode: all`): Data pipeline analyst (renamed from the legacy data persona, commit restriction lifted for its own verified scripts/reports/artifacts) — runs raw data through ingest → analyze → report with normalization evidence gates, distribution anomaly checks, and parallel ingest fan-out
+- **product.md** (`mode: all`): Semi-technical product lead — inspects codebases read-only for real system context, reviews and manages backlogs/tickets, shapes edge-case-hardened specs (`backlog-shaping`), and packages liftable/subagent-ready handoffs (`edit` scoped to `docs/*`)
+- **qa.md** (`mode: all`): Quality assurance and regression bar-keeper — validates features black-box/end-to-end via Playwright, `curl`, and API/CLI probes, expands automated regression suites, and produces reproducible bug packets without editing production app code
+- **support.md** (`mode: all`): Inbound support and operations triage lead — answers technical/product inquiries by citing observed code/docs/logs, reproduces bug reports read-only with boundary evidence, and routes or tags in peers (`edit` scoped to `docs/support/*`)
+- **marketing.md** (`mode: all`): KPI-driven marketing researcher and facilitator — grounds strategy read-only in repo docs/code, performs market research, formulates ranked KPI hypotheses, and facilitates `product`, `design`, and `analyst` (`edit` scoped to `docs/marketing/*`)
+- **design.md** (`mode: all`): UX/UI and accessibility design lead — creates user journeys, complete 7-state UI matrices, WCAG 2.1 AA accessibility specs, and Playwright-verifiable assertions (`edit` scoped to `docs/design/*`)
 
-Workflow skills are vendored locally under `home/.config/opencode/skills/`. The engineering lifecycle uses researcher, planner, coder, debugging, reviewer, finisher, test-driven-development, and verification-before-completion; the data pipeline uses ingest, analyze, and report; the product funnel uses triage, scope, refine, and handoff. No external plugin dependencies.
+**19** self-contained workflow skills are vendored locally under `home/.config/opencode/skills/` (each a single `SKILL.md`, zero external plugin dependencies):
+- **Engineering (8):** `researcher`, `planner`, `coder`, `debugging`, `reviewer`, `finisher`, `test-driven-development`, `verification-before-completion`
+- **Analyst (3):** `ingest`, `analyze`, `report`
+- **Product & Routing (3):** `triage`, `backlog-shaping`, `handoff`
+- **Discipline (3):** `qa-verify`, `growth-research`, `ux-spec`
+- **Meta (2):** `writing-skills`, `diagnosing-sessions`
 
 Agent configurations are managed via the bootstrap system and integrate with the local llama-server (llama.cpp) instance. The default agent is `engineer`.
 
@@ -48,15 +58,16 @@ Agent configurations are managed via the bootstrap system and integrate with the
 ├── lib/                                   # Supporting server libraries
 │   └── whisper_server.py                  # Persistent OpenAI-compatible Whisper HTTP server
 ├── tests/                                 # Test suites
+│   ├── test_opencode_agents_skills.py     # OpenCode V2 structural contract tests (opencode.json, 8 agents, 19 skills)
 │   ├── test_opencode_wrapper.sh           # Stub-based test harness for the opencode wrapper
 │   ├── test_run_model.sh                  # CLI test harness for bin/run-model
 │   └── test_whisper_server.py             # Unit tests for persistent Whisper server
 ├── home/                                  # Dotfiles and config files to symlink
 │   ├── .config/opencode/
-│   │   ├── agents/                        # Agent definitions (data, engineer, product)
-│   │   ├── skills/                        # Vendored workflow skills (analyze, coder, debugging, finisher, handoff, ingest, planner, refine, report, researcher, reviewer, scope, test-driven-development, triage, verification-before-completion)
+│   │   ├── agents/                        # 8 V2 agent definitions (analyst, design, engineer, executive, marketing, product, qa, support)
+│   │   ├── skills/                        # 19 vendored self-contained skills (analyze, backlog-shaping, coder, debugging, diagnosing-sessions, finisher, growth-research, handoff, ingest, planner, qa-verify, report, researcher, reviewer, test-driven-development, triage, ux-spec, verification-before-completion, writing-skills)
 │   │   ├── plugins/model-curator/         # Local plugin: model allowlists, provider labels, alphabetical picker
-│   │   └── opencode.json                  # Provider, agent, MCP configuration
+│   │   └── opencode.json                  # OpenCode V2 providers, agents, policies, experimental, plugins, MCP config
 │   ├── .local/lib/opencode.sh             # Opencode wrapper (clean sessions, config defaults, session persistence)
 │   ├── .opencoderc                        # Shell alias: opencode → ~/.local/lib/opencode.sh
 │   └── .pyenvrc                           # Shell environment for pyenv (bin, shims, rehash)
@@ -82,7 +93,7 @@ Test with:
 ```bash
 bash tests/test_run_model.sh                  # run-model CLI test harness (59 assertions)
 bash tests/test_opencode_wrapper.sh           # opencode wrapper test harness (stubbed opencode, 29 assertions)
-python3 -m unittest discover -s tests         # Whisper server unit test suite
+python3 -m unittest discover -s tests         # Whisper server unit tests + OpenCode V2 structural contract tests
 ```
 
 ---
@@ -157,76 +168,65 @@ Model-specific parameters (quantization, context size, sampling settings, etc.) 
 ## Opencode Agent Architecture
 
 ```
-┌──────────────────┐
-│   Opencode CLI   │
-│                  │
-│ ┌──────────────┐ │
-│ │ Engineer     │ │ (default)
-│ │ [adaptive:   │ │
-│ │  triage →    │ │
-│ │  direct /    │ │
-│ │  dispatch /  │ │
-│ │  lifecycle]  │ │
-│ └──────────────┘ │
-│                  │
-│ ┌──────────────┐ │
-│ │ Data         │ │
-│ │ [pipeline:   │ │
-│ │  ingest →    │ │
-│ │  analyze →   │ │
-│ │  report]     │ │
-│ └──────────────┘ │
-│                  │
-│ ┌──────────────┐ │
-│ │ Product      │ │
-│ │ [funnel:     │ │
-│ │  triage →    │ │
-│ │  scope →     │ │
-│ │  refine →    │ │
-│ │  handoff]    │ │
-│ └──────────────┘ │
-└─────────┬────────┘
-          │
-          ▼
-┌──────────────────────────────────────────────────────────────┐
-│                        LLM Provider                          │
-│                                                              │
-│ ┌──────────────────────────────────────────────────────────┐ │
-│ │ jzaleski                                                 │ │
-│ │ baseURL: http://server-hostname-or-ip:8080/v1            │ │
-│ │                                                          │ │
-│ │ • jzaleski/text:       Mistral 24B, port 8080 (ctx 64K)  │ │
-│ │ • jzaleski/multi:      Qwen3.8 Flash, port 8080 (ctx 64K)│ │
-│ └──────────────────────────────────────────────────────────┘ │
-└──────────────────────────────────────────────────────────────┘
+                         ┌───────────────────────────┐
+                         │         executive         │ (mode: primary)
+                         │ Cross-functional / KPI    │
+                         │ orchestrator & human      │
+                         │ escalation gatekeeper     │
+                         └─────────────┬─────────────┘
+                                       │ subagent (flat depth-1 preferred)
+         ┌──────────┬──────────┬───────┴────┬──────────┬──────────┬──────────┐
+         ▼          ▼          ▼            ▼          ▼          ▼          ▼
+   ┌──────────┐┌──────────┐┌────────┐┌──────────┐┌─────────┐┌───────────┐┌────────┐
+   │ engineer ││ analyst  ││product ││    qa    ││ support ││ marketing ││ design │
+   │(default) ││(mode:all)││(mode:  ││(mode:all)││(mode:   ││(mode:all) ││(mode:  │
+   │Path A/B/C││ingest →  ││ all)   ││E2E / cov ││ all)    ││KPI/growth ││ all)   │
+   │lifecycle ││analyze → ││backlog ││Playwr. / ││bugs/info││research & ││UX/UI & │
+   │          ││report    ││& hand. ││curl/CLI  ││triage   ││facilitate ││WCAG AA │
+   └────┬─────┘└────┬─────┘└───┬────┘└────┬─────┘└────┬────┘└─────┬─────┘└───┬────┘
+        └───────────┴──────────┴──────────┴───────────┴───────────┴──────────┘
+          Direct user entrypoints AND peer tag-in via subagent (DAG, depth ≤ 3)
+                                       │
+                                       ▼
+┌───────────────────────────────────────────────────────────────────────────────────┐
+│                           Local LLM Providers (V2)                                │
+│                                                                                   │
+│ ┌──────────────────────────────────────┐ ┌──────────────────────────────────────┐ │
+│ │ local-multi                          │ │ local-text                           │ │
+│ │ http://server-hostname-or-ip:8081/v1 │ │ http://server-hostname-or-ip:8082/v1 │ │
+│ │ • jzaleski/multi (text+image, 64K)   │ │ • jzaleski/text (text-only, 64K)     │ │
+│ └──────────────────────────────────────┘ └──────────────────────────────────────┘ │
+└───────────────────────────────────────────────────────────────────────────────────┘
 ```
 
-The opencode configuration defines a unified `jzaleski` provider endpoint templated with a `server-hostname-or-ip` placeholder in its `baseURL` (replace with `localhost` or an actual hostname/IP):
-- **jzaleski/text**: `server-hostname-or-ip:8080` — Mistral-Small 3.2 24B Instruct (`UD-Q4_K_XL`), 65,536 token context (57,344 input, 8,192 output). Text-only modality.
-- **jzaleski/multi**: `server-hostname-or-ip:8080` — Qwen3.8-Flash-Next (`UD-Q4_K_XL`) with F16 multimodal projector, 65,536 token context (57,344 input, 8,192 output). Multimodal modality (text + image input).
+The OpenCode V2 configuration (`home/.config/opencode/opencode.json`) defines two local OpenAI-compatible `providers` templated with a `server-hostname-or-ip` placeholder in `settings.baseURL` (replace with `localhost` or an actual hostname/IP):
+- **`local-multi`** (`http://server-hostname-or-ip:8081/v1`) → **`jzaleski/multi`**: Qwen3.8-Flash-Next with F16 multimodal projector, 65,536 token context (57,344 input, 8,192 output), `capabilities.input: ["text", "image"]`, `tools: true`.
+- **`local-text`** (`http://server-hostname-or-ip:8082/v1`) → **`jzaleski/text`**: Mistral-Small 3.2 24B Instruct, 65,536 token context (57,344 input, 8,192 output), `capabilities.input: ["text"]`, `tools: true`.
 
-The provider is unopinionated about network topology — the `HOST` env var governs whether the underlying server binds to `127.0.0.1` (local-only) or `0.0.0.0` (LAN-reachable). If opencode runs on a different machine than the server, edit the provider's `baseURL` in `opencode.json` (e.g. `http://192.168.1.50:8080/v1`).
+Both providers are unopinionated about network topology — the `HOST` env var governs whether the underlying server binds to `127.0.0.1` (local-only) or `0.0.0.0` (LAN-reachable). If opencode runs on a different machine than the server, edit `settings.baseURL` in `opencode.json` (e.g. `http://192.168.1.50:8082/v1`).
 
-Each model specifies limits for context window (65,536), input tokens (57,344), and output tokens (8,192), plus per-model `modalities` (`jzaleski/text` is text-only input; `jzaleski/multi` is text+image input).
+### Disabled Providers, Built-in Agents & V2 Runtime Settings
 
-### Disabled Providers & Built-in Agents
-
-`opencode.json` disables the default `opencode` and `openai` providers via `disabled_providers`. The built-in `build` and `plan` agents are also disabled — only the three custom agents (`data`, `engineer`, `product`) are active.
+`home/.config/opencode/opencode.json` uses native OpenCode V2 configuration keys:
+- **`policies`**: Denies `provider.use` for `opencode`, `openai`, and `vllm`.
+- **`agents`**: Disables built-in `agents.build.disabled: true` and `agents.plan.disabled: true` — only the 8 custom agents (`executive`, `engineer`, `analyst`, `product`, `qa`, `support`, `marketing`, `design`) are active, with `default_agent: "engineer"`.
+- **`update`**: Set to `"disable"` (manual updates only).
+- **`experimental.subagent_depth`**: Set to `3` so flat orchestration (`executive` → specialist) and bounded peer tag-in DAGs (e.g., `executive` → `product` → `engineer` → `general`) have headroom while V2 `permissions` mechanically deny upward (`executive`) and self recursion.
 
 ### MCP Integrations
 
-MCP integrations are declared in `opencode.json` but **disabled by default**:
+MCP integrations are declared under `mcp.servers` in `opencode.json` and **disabled by default** (`"disabled": true`):
 
 | Integration | Type | Command / URL |
 |-------------|------|---------------|
 | AWS API | local | `uvx mcp-proxy-for-aws@latest https://aws-mcp.YOUR_AWS_REGION.api.aws/mcp --metadata AWS_REGION=YOUR_AWS_REGION --profile YOUR_AWS_PROFILE` |
 | Google Cloud | local | `npx -y @google-cloud/gcloud-mcp` |
 | GitHub | remote | `https://api.githubcopilot.com/mcp/` |
-| Jira | remote | `https://mcp.atlassian.com/v1/mcp` |
+| Jira | remote | `https://mcp.atlassian.com/v2/mcp` |
 | Playwright | local | `npx @playwright/mcp@latest` |
 | Vercel | remote | `https://mcp.vercel.com/v1/mcp` |
 
-Toggle `enabled: true` in `opencode.json` to activate. Playwright and Google Cloud's `npx` commands require Node.js/npm on `PATH` — not installed by the bootstrap system. GitHub requires a Personal Access Token in headers.
+Set `"disabled": false` in `opencode.json` to activate. Playwright and Google Cloud's `npx` commands require Node.js/npm on `PATH` — not installed by the bootstrap system. GitHub requires a Personal Access Token in headers. Agents gracefully fall back to local CLI tools (`gh`, `curl`, Playwright CLI, repo `docs/`) when MCP servers are disabled.
 
 ### Model Curator Plugin
 

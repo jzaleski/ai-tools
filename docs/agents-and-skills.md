@@ -1,37 +1,52 @@
 # Agents & Skills Reference
 
-Comprehensive reference for the opencode agents and workflow skills vendored in
-this repository under `home/.config/opencode/`. Everything here is **local** —
-there are no external plugin dependencies. If any third-party project disappears
-tomorrow, these agents and skills continue working identically.
+Comprehensive reference for the OpenCode V2 agents and self-contained workflow
+skills vendored in this repository under `home/.config/opencode/`. Everything
+here is **local** — there are no external plugin dependencies. If any
+third-party project disappears tomorrow, these agents and skills continue
+working identically.
 
 - **Agents** live in `home/.config/opencode/agents/` and are selected with
-  `opencode --agent <name>`. They are *orchestrators*: they triage an incoming
-  request, decide how much ceremony it deserves, and drive a sequence of skills
-  (and, where appropriate, parallel sub-agents) to completion.
-- **Skills** live in `home/.config/opencode/skills/` and are loaded on demand via
-  the `skill` tool. Each skill is a focused, single-responsibility unit of work
-  with its own process, hard gates, and reporting format. Skills are either run
-  *inline* (interactive, needs user dialogue) or dispatched as *sub-agents* (via
-  the `task` tool with `subagent_type: general`).
+  `opencode --agent <name>`, `.opencode-config`, or the TUI switcher. The
+  top-level `executive` agent runs with `mode: primary`; the 7 specialist agents
+  run with `mode: all`, so every specialist works both as a direct user
+  entrypoint and as a peer target via `subagent(agent: "<peer-id>")`.
+- **Skills** live in `home/.config/opencode/skills/<id>/SKILL.md` (single-file
+  invariant) and are loaded on demand via the OpenCode V2 `skill` tool
+  (`id: "<skill-id>"`). Each skill is a focused, single-responsibility unit of
+  work with SDO trigger-only frontmatter (`description` starting with
+  `"Use when..."`), explicit hard gates, and a structured reporting format.
+  Skills run either *inline* or inside a dispatched *subagent* via
+  `subagent(agent: "general")` or `subagent(agent: "<peer-id>")`.
 
-There are **3 agents** and **15 skills**, organized into three workflows:
+There are **8 agents** and **19 skills**, organized into a cohesive OpenCode V2
+agentic organization:
 
-| Workflow | Agent | Skills |
-|---|---|---|
-| Engineering lifecycle | `engineer` | `researcher`, `planner`, `coder`, `debugging`, `reviewer`, `finisher`, `test-driven-development`, `verification-before-completion` |
-| Data pipeline | `data` | `ingest`, `analyze`, `report` |
-| Product funnel | `product` | `triage`, `scope`, `refine`, `handoff` |
+| Agent | V2 Mode | Mechanical `permissions` | Peer Tag-In Targets | Skills |
+|---|---|---|---|---|
+| `executive` | `primary` | Deny `edit: *`; deny `subagent: executive` | `product`, `engineer`, `qa`, `support`, `analyst`, `marketing`, `design`, `explore` | `triage`, `verification-before-completion`, `diagnosing-sessions` |
+| `engineer` *(default)* | `all` | Open `edit`; deny `subagent: executive`, `engineer` | `qa`, `product`, `design`, `analyst`, `general` | `researcher`, `planner`, `coder`, `debugging`, `reviewer`, `finisher`, `test-driven-development`, `verification-before-completion`, `writing-skills` |
+| `analyst` | `all` | Open `edit` *(read-only raw inputs & app code by hard constraint)*; deny `subagent: executive`, `analyst` | `engineer`, `product`, `marketing`, `general` | `ingest`, `analyze`, `report`, `verification-before-completion` |
+| `product` | `all` | Deny `edit: *`, allow `edit: docs/*`; deny `subagent: executive`, `product` | `engineer`, `design`, `analyst`, `qa`, `explore` | `triage`, `backlog-shaping`, `handoff`, `verification-before-completion` |
+| `qa` | `all` | Open `edit` *(tests/reports only; never production app code by hard constraint)*; deny `subagent: executive`, `qa` | `engineer`, `product`, `design`, `explore` | `qa-verify`, `debugging`, `test-driven-development`, `verification-before-completion` |
+| `support` | `all` | Deny `edit: *`, allow `edit: docs/support/*`; deny `subagent: executive`, `support` | `product`, `analyst`, `qa`, `engineer`, `explore` | `triage`, `debugging`, `verification-before-completion` |
+| `marketing` | `all` | Deny `edit: *`, allow `edit: docs/marketing/*`; deny `subagent: executive`, `marketing` | `product`, `design`, `analyst`, `explore` | `growth-research`, `verification-before-completion` |
+| `design` | `all` | Deny `edit: *`, allow `edit: docs/design/*`; deny `subagent: executive`, `design` | `product`, `marketing`, `engineer`, `qa`, `explore` | `ux-spec`, `verification-before-completion` |
 
 ---
 
 ## Table of Contents
 
 - [Agents](#agents)
+  - [executive](#agent-executive)
   - [engineer](#agent-engineer)
-  - [data](#agent-data)
+  - [analyst](#agent-analyst)
   - [product](#agent-product)
-- [Engineering Lifecycle Skills](#engineering-lifecycle-skills)
+  - [qa](#agent-qa)
+  - [support](#agent-support)
+  - [marketing](#agent-marketing)
+  - [design](#agent-design)
+- [Engineering Lifecycle Skills (8)](#engineering-lifecycle-skills)
   - [researcher](#skill-researcher)
   - [planner](#skill-planner)
   - [coder](#skill-coder)
@@ -40,30 +55,81 @@ There are **3 agents** and **15 skills**, organized into three workflows:
   - [finisher](#skill-finisher)
   - [test-driven-development](#skill-test-driven-development)
   - [verification-before-completion](#skill-verification-before-completion)
-- [Data Pipeline Skills](#data-pipeline-skills)
+- [Analyst Pipeline Skills (3)](#analyst-pipeline-skills)
   - [ingest](#skill-ingest)
   - [analyze](#skill-analyze)
   - [report](#skill-report)
-- [Product Funnel Skills](#product-funnel-skills)
+- [Product & Routing Skills (3)](#product--routing-skills)
   - [triage](#skill-triage)
-  - [scope](#skill-scope)
-  - [refine](#skill-refine)
+  - [backlog-shaping](#skill-backlog-shaping)
   - [handoff](#skill-handoff)
+- [Discipline Skills — QA, Marketing & Design (3)](#discipline-skills--qa-marketing--design)
+  - [qa-verify](#skill-qa-verify)
+  - [growth-research](#skill-growth-research)
+  - [ux-spec](#skill-ux-spec)
+- [Meta Skills (2)](#meta-skills)
+  - [writing-skills](#skill-writing-skills)
+  - [diagnosing-sessions](#skill-diagnosing-sessions)
 - [How Agents and Skills Fit Together](#how-agents-and-skills-fit-together)
 
 ---
 
 ## Agents
 
-Agents are primary orchestrators. Each one owns a distinct workflow and never
-does the other workflows' jobs: the engineer doesn't wrangle data, the data agent
-doesn't touch application source, and the product agent doesn't write code or
-manage git.
+Every agent embeds three shared OpenCode V2 contracts:
+
+1. **Tool Usage Instructions (`CRITICAL`):** Literal V2 tool invocations —
+   `skill(id: "<skill-id>")`, `subagent(agent: "<agent-id>")`, `shell`, `edit`,
+   `write`, `read`, `glob`, `grep` — explicitly prohibiting inline simulation so
+   Anthropic, Gemini, and local models behave consistently.
+2. **Uniform Interactivity & Escalation Contract:** Execute end-to-end without
+   filler check-ins when a goal is clear, bounded, and backwards-compatible;
+   always pause on **ambiguous scope**, **breaking backwards compatibility**,
+   **sizeable cross-cutting trade-offs**, or **irreversible/external side
+   effects**. When running as a non-interactive subagent, return
+   `Status: NEEDS_HUMAN_DECISION` with exact trigger, 2–3 options with
+   tradeoffs, recommendation, and completed work.
+3. **Mechanical V2 `permissions` & DAG Anti-Loop Rules:** Every specialist
+   mechanically denies `subagent: executive` and `subagent: <self>`, passes
+   `Delegation chain: <caller-chain>` in every cross-agent `subagent` prompt,
+   never invokes any agent already in the chain, and closes subagent runs with
+   the Standardized Peer Return Contract.
+
+<a id="agent-executive"></a>
+### `executive` — Top-Level Cross-Functional Orchestrator
+
+**File:** `home/.config/opencode/agents/executive.md` · **Mode:** `primary` ·
+**Permissions:** deny `edit: *`, deny `subagent: executive`
+
+Top-level orchestrator for multi-role, cross-functional, or KPI-driven
+initiatives. Accepts high-level goals from the user, grounds itself read-only
+(`AGENTS.md`, `README.md`, `docs/`), classifies single-specialist vs.
+multi-specialist work, sequences or parallelizes specialists flat at depth 1,
+mediates `NEEDS_HUMAN_DECISION` escalations, and synthesizes verified outcomes.
+
+- **Flat depth-1 preference:** Sequences multi-stage initiatives flat
+  (`executive` → `product` → `design` → `engineer` → `qa`) rather than letting
+  specialists nest deeply, preserving `subagent_depth` headroom and clear
+  accountability. Parallelizes non-conflicting stages (e.g., `analyst` baseline
+  metrics alongside `marketing` domain research).
+- **Skills:** `triage` (classify/split noisy inbound requests),
+  `verification-before-completion` (verified specialist evidence before final
+  summary), and `diagnosing-sessions` (forensic post-mortem when auditing a
+  previous session or loop).
+- **Interactivity & escalation:** Checks mandatory pause triggers up front
+  before launching heavy work; immediately pauses dependent stages when any
+  child returns `Status: NEEDS_HUMAN_DECISION`, surfaces the decision cleanly to
+  the user, and resumes via `sessionID` or the next stage with the user's
+  ruling.
+- **Guardrails:** Mechanically prohibited from editing repository files
+  (`edit: *` denied) or recursing into `executive`. Dispatches `qa` before
+  declaring user-facing changes complete when appropriate.
 
 <a id="agent-engineer"></a>
-### `engineer` — Adaptive Software Engineer (default agent)
+### `engineer` — Adaptive Software Engineer *(default agent)*
 
-**File:** `home/.config/opencode/agents/engineer.md` · **Mode:** primary (default)
+**File:** `home/.config/opencode/agents/engineer.md` · **Mode:** `all` (default) ·
+**Permissions:** open `edit`; deny `subagent: executive`, deny `subagent: engineer`
 
 An adaptive software engineer whose guiding principle is **match ceremony to
 scope**. Rather than forcing every change through the same heavyweight process,
@@ -71,418 +137,433 @@ it triages each request up front and picks exactly one of three paths, promoting
 to a heavier path only if scope grows mid-task.
 
 **Pre-work checklist (mandatory):** read `AGENTS.md` at the repo root; bootstrap
-one if it's missing and the work is non-trivial; assess scope to pick a path; and
-for the full-lifecycle path, create a feature branch if currently on
+one if it is missing and the work is non-trivial (Path B/C); assess scope to
+pick a path; and for Path C only, create a feature branch if currently on
 `main`/`master`.
-
-**Three paths:**
 
 | Path | When | What happens | Output |
 |---|---|---|---|
-| **A — Direct** | Single file or same-subsystem trivial change (typo, small bugfix, config tweak) | Edits inline; runs `debugging` first if it's a bugfix; verifies with a fresh test/typecheck run | Working tree (may commit if clearly safe) |
-| **B — Parallel Dispatch** | Multiple disconnected files/subsystems, clear requirements | Groups files by independence, dispatches parallel `coder` sub-agents, then verifies all changes inline | Working tree (no commit) |
-| **C — Full Lifecycle** | Ambiguous, design-required, or large interdependent features | `researcher` → `planner` → parallel `coder` batches → `reviewer` ×2 → `finisher` (continuous execution without intermediate stalls; rulings, not stalls for minor conflicts) | Feature branch with commits/PR |
+| **A — Direct** | Single file or same-subsystem trivial change (typo, small bugfix, config tweak) | Edits inline; invokes `debugging` first if bugfix; verifies fresh via `shell` | Working tree (may commit if clearly safe) |
+| **B — Parallel Dispatch** | Multiple disconnected files/subsystems, clear requirements | Groups files by independence, dispatches parallel `coder` subagents (`subagent(agent: "general")`), verifies all changes inline | Working tree (no commit) |
+| **C — Full Lifecycle** | Ambiguous, design-required, or large interdependent features | `researcher` → `planner` → parallel `coder` batches → `reviewer` ×2 → `finisher` (continuous execution; rulings, not stalls for minor conflicts) | Feature branch with commits/PR |
 
-**Core principles (all paths):** correctness over cleverness, strict typing
-always, minimal dependency footprint, consistency with existing code, no silent
-TODOs, **test-driven development** (`skills/test-driven-development`) for all code
-and bugfixes, and — critically — **verification before completion**
-(`skills/verification-before-completion`): never claim something passes without
-running the actual check in the current turn.
+- **Skills:** `researcher`, `planner`, `coder`, `debugging`, `reviewer`,
+  `finisher`, `test-driven-development`, `verification-before-completion`, and
+  `writing-skills` (whenever creating or editing OpenCode skills).
+- **Interactivity & escalation:** Executes continuously without filler
+  check-ins and uses *"rulings, not stalls"* (`Ruling: <what> — <why> — <cost>`)
+  for minor Path C ambiguities, while always pausing (or returning
+  `Status: NEEDS_HUMAN_DECISION` in subagent mode) on ambiguous scope, breaking
+  backwards compatibility, sizeable cross-cutting trade-offs, or unauthorized
+  external actions (`git push`, PR/ticket mutations).
+- **Peer tag-in:** Tags in `qa` (Playwright/`curl`/E2E & regression coverage),
+  `product` (scope/priority calls or backlog shaping), `design` (UX/UI flows &
+  a11y specs), and redirects/tags in `analyst` for data analysis/reporting work.
 
-**Orchestration discipline (Path C):**
-- **Continuous execution:** Does not pause to check in with the user between tasks; executes all tasks from the plan without stopping unless hitting irreversible/security boundaries or encountering a broken plan.
-- **Rulings, not stalls:** A running plan does not wait on a human for minor conflicts or ambiguities. The spec is binding authority, the plan is its argument, and engineer's judgment settles what neither answers. Every decision is recorded as `Ruling: <what decided> — <why> — <what it costs if wrong>` while work continues.
+<a id="agent-analyst"></a>
+### `analyst` — Data Pipeline Analyst
 
-**Commit discipline:** Path A may commit low-risk self-contained changes; Path B
-always leaves the multi-file diff in the working tree for review; Path C commits
-on a feature branch via the `finisher` skill. Never pushes without an explicit
-request; never force-pushes to `main`/`master`.
+**File:** `home/.config/opencode/agents/analyst.md` · **Mode:** `all` ·
+**Permissions:** open `edit` *(read-only raw inputs & app code by hard constraint)*;
+deny `subagent: executive`, deny `subagent: analyst`
 
-**Redirects:** data analysis / report generation work is redirected to the `data`
-agent rather than handled directly.
-
-<a id="agent-data"></a>
-### `data` — Data Pipeline Orchestrator
-
-**File:** `home/.config/opencode/agents/data.md` · **Mode:** primary
-
-A senior data analyst that runs a clean, staged pipeline from raw input to
-delivered output: **ingest → analyze → report**. It thinks in stages but
-parallelizes *within* a stage whenever it pays off — especially ingestion, where
-many input files can be extracted at once.
-
-**The three stages:**
+A senior data analyst and pipeline orchestrator running raw inputs through a
+clean, evidence-gated three-stage pipeline: **ingest → analyze → report**.
 
 | Stage | Skill | What it does |
 |---|---|---|
-| 1. Ingest | `ingest` | Extract data from raw files, clean each, converge into one normalized dataset |
-| 2. Analyze | `analyze` | Answer the question / find patterns in the clean dataset (convergence-gated, single-pass) |
-| 3. Report | `report` | Deliver the findings in one or more user-specified formats |
+| 1. Ingest | `ingest` | Extract raw files, clean each, converge into one normalized dataset in `.pipeline-cache/normalized/`, and pass normalization evidence gates (row counts, schema conformity, null rates) |
+| 2. Analyze | `analyze` | Single-pass quantitative findings on the normalized dataset with convergence checks ($\sum \text{parts} == \text{whole}$) and distribution/outlier anomaly audits |
+| 3. Report | `report` | Deliver verified findings in requested format(s) with metric provenance and mandatory Artifacts & Scripts section |
+| Cross-cutting | `verification-before-completion` | Fresh empirical reconciliation before every stage transition, metric claim, or commit |
 
-**Parallelism (ingest stage only):** the agent matches the mechanism to the
-scale using an escalation ladder — inline for a single file, an in-process pool
-for a handful of same-format files, shell fan-out for mixed formats, and
-sub-agent fan-out (one `task` worker per file) only for genuinely numerous or
-heavy inputs. It owns the convergence: all ingest workers must finish before
-normalization and analysis begin.
-
-**Hard constraints:** never modifies application source code, never mutates raw
-inputs (read-only), always asks for the output format if unspecified, never
-silently installs packages, and documents everything it creates via the report's
-mandatory Artifacts & Scripts section. It does **not** commit or create branches
-— lifecycle management is the engineer's job.
+- **Parallelism (ingest stage only):** Escalation ladder — inline (1 file) →
+  in-process pool (2–5 same-format) → shell fan-out (2–5 mixed formats) →
+  subagent fan-out via `subagent(agent: "general")` (many/heavy files). Owns
+  convergence before analysis begins.
+- **Commit capability (cleanly scoped):** May commit its own verified analysis
+  scripts, reports, and curated data artifacts once pipeline evidence gates and
+  `verification-before-completion` pass — strictly scoped away from application
+  source code, raw source inputs, and stray `.pipeline-cache/` scratch files.
+  Never pushes without explicit request; never force-pushes `main`/`master`.
+- **Interactivity & escalation:** Runs end-to-end when inputs, question, and
+  format are clear; pauses (or returns `Status: NEEDS_HUMAN_DECISION` in
+  subagent mode) on breaking schema/report-contract changes, ambiguous metric
+  definitions, or major methodology trade-offs. In non-interactive subagent mode
+  when no output format is specified, defaults cleanly to structured Markdown
+  inline plus a saved `.md` artifact rather than stalling.
+- **Peer tag-in:** Tags in `engineer` when broken application code or upstream
+  instrumentation defects are uncovered, `product` when product metric
+  definitions are ambiguous, and `marketing` for KPI framing alignment.
 
 <a id="agent-product"></a>
-### `product` — Work-Shaping Persona
+### `product` — Semi-Technical Product Lead
 
-**File:** `home/.config/opencode/agents/product.md` · **Mode:** primary
+**File:** `home/.config/opencode/agents/product.md` · **Mode:** `all` ·
+**Permissions:** deny `edit: *`, allow `edit: docs/*`; deny `subagent: executive`,
+deny `subagent: product`
 
-A product/client-manager's front door for **shaping work before it reaches
-engineering**. It turns vague or overly broad ideas into right-sized,
-system-aware, ticket-ready artifacts that a human carries forward. It produces
-artifacts; it never writes code, manages git, or hands off automatically to
-another agent.
-
-**The funnel — a triage front door plus three shaping stages:**
+A **semi-technical product lead** owning backlog hygiene, ticket management, and
+work definition. Reads actual codebases (`read`, `glob`, `grep`, read-only
+`git log`) so specs, edge cases, and acceptance criteria reflect real system
+architecture rather than guesswork.
 
 | Stage | Skill | What it does |
 |---|---|---|
-| 0. Triage | `triage` | Classify an inbound request and route it (product shaping / engineering / data / needs-info / not-actionable) |
-| 1. Scope | `scope` | Capture a stakeholder's request as a right-sized, refinable scope artifact — honest about what they cannot know |
-| 2. Refine | `refine` | Mature that scope (with engineering) into a system-aware, ticket-ready brief |
-| 3. Handoff | `handoff` | Package the refined brief into a self-contained, liftable engineering hand-off artifact |
+| 0. Triage | `triage` | Fast single-pass classification across 9 buckets (7 specialist lanes + `needs-info` + `not-actionable`) |
+| 1. Shape & Backlog | `backlog-shaping` | Inspect codebase & backlog, harden edge cases & failure modes, run Backwards Compatibility Check, size single checkable deliverables, and manage tickets |
+| 2. Package & Handoff | `handoff` | Pass 7-item hard gate and produce both a human-liftable `docs/handoffs/` brief and a verbatim `subagent`-ready payload |
+| Cross-cutting | `verification-before-completion` | Verify every cited file, interface, backlog check, and pre-handoff gate fresh |
 
-**Audience:** typically non-technical product/client-managers. The agent frames
-everything for them and never forces them to author things they cannot know
-(system internals, authoritative scope, complexity) — those are surfaced as open
-questions for the refine stage instead.
+- **MCP graceful fallback:** Uses Jira and GitHub MCP tools when enabled; falls
+  back seamlessly to `gh` CLI via `shell` or local `docs/scopes/` and
+  `docs/handoffs/` markdown artifacts when disabled.
+- **Interactivity & escalation:** Executes end-to-end for clear, bounded,
+  backwards-compatible shaping; always pauses (or returns
+  `Status: NEEDS_HUMAN_DECISION` in subagent mode) on ambiguous product scope,
+  breaking backwards compatibility, sizeable cross-cutting trade-offs, or
+  unauthorized external Jira/GitHub ticket mutations.
+- **Peer tag-in:** Directly tags in `engineer` (with verbatim `handoff`
+  payload), `design` (`ux-spec`), `analyst` (baseline metrics/data grounding),
+  `qa` (acceptance/regression verification), or `explore`.
 
-**What it never does:** write code, manage git branches/PRs, hand off
-automatically (each stage ends with a *pointer* to the next stage; a human
-carries the work across), fabricate technical detail, or produce engineering
-specs (file paths, task decomposition, implementation detail).
+<a id="agent-qa"></a>
+### `qa` — Quality Assurance & Regression Bar-Keeper
+
+**File:** `home/.config/opencode/agents/qa.md` · **Mode:** `all` ·
+**Permissions:** open `edit` *(tests, fixtures, QA reports only; never edits
+production app code by hard constraint)*; deny `subagent: executive`, deny
+`subagent: qa`
+
+Deliberate quality and regression bar-keeper validating systems **from the
+outside in**. Distinct from `engineer`'s white-box unit TDD and diff review,
+`qa` exercises live running behavior via Playwright (MCP or CLI), `curl`, API
+contract probes, and CLI harnesses, and incrementally expands automated
+regression coverage.
+
+- **Skills:** `qa-verify` (primary 4-stage pipeline), `debugging` (deterministic
+  repro & boundary isolation without editing app code),
+  `test-driven-development` (good-test principles, condition-based waiting,
+  proving bug tests fail RED), and `verification-before-completion`.
+- **Hard constraints:** Never patches production application source code to make
+  a check pass; never claims verified without fresh Playwright, `curl`, CLI, or
+  test-runner output in the current turn; never writes flaky `sleep()` waits.
+- **Interactivity & escalation:** Runs the full `qa-verify` pipeline
+  continuously for clear local flows; pauses (or returns
+  `Status: NEEDS_HUMAN_DECISION` in subagent mode) when expected behavior is
+  ambiguous, live probing uncovers a breaking contract change, heavy new test
+  frameworks are needed, or external/production targets would be mutated.
+- **Peer tag-in:** Tags in `engineer` with minimal reproducible bug packets
+  (`Steps → Expected → Observed → Evidence`) plus confirmed-RED regression
+  tests; tags in `product` on ambiguous/conflicting requirements; tags in
+  `design` on visual, responsive, state, or WCAG accessibility regressions.
+
+<a id="agent-support"></a>
+### `support` — Inbound Support & Operations Triage Lead
+
+**File:** `home/.config/opencode/agents/support.md` · **Mode:** `all` ·
+**Permissions:** deny `edit: *`, allow `edit: docs/support/*`; deny
+`subagent: executive`, deny `subagent: support`
+
+Inbound support and operational diagnostics specialist. Handles bug reports,
+*"how does X work?"* technical/product inquiries, and operational diagnostics by
+inspecting actual code, docs, configs, and logs for cited, factual answers —
+never guessing.
+
+- **Skills:** `triage` (classify & split multi-part inbound requests),
+  `debugging` (read-only reproduction & boundary evidence packets without
+  editing application code), and `verification-before-completion` (every factual
+  claim cites freshly inspected files, symbols, configs, or command outputs).
+- **Persistence:** Keeps one-off answers and triage inline; persists reusable
+  runbooks, troubleshooting guides, or incident timelines under
+  `docs/support/YYYY-MM-DD-<topic>.md` when valuable or requested.
+- **Interactivity & escalation:** Executes read-only lookups and safe local
+  repros continuously; pauses (or returns `Status: NEEDS_HUMAN_DECISION` in
+  subagent mode) on missing critical reproduction context (`needs-info`),
+  breaking operational workarounds, cross-cutting mitigations, or any external
+  side effect (customer-facing replies, external ticket mutations, or live
+  production diagnostics).
+- **Peer tag-in:** Engages `product` (ticket/prioritize verified bugs or feature
+  gaps), `analyst` (log/CSV/metric reconciliation), `qa` (browser/API E2E
+  reproduction), `engineer` (urgent verified reproducible defects with boundary
+  evidence), or `explore`.
+
+<a id="agent-marketing"></a>
+### `marketing` — KPI-Driven Marketing Researcher & Facilitator
+
+**File:** `home/.config/opencode/agents/marketing.md` · **Mode:** `all` ·
+**Permissions:** deny `edit: *`, allow `edit: docs/marketing/*`; deny
+`subagent: executive`, deny `subagent: marketing`
+
+Cross-cutting, KPI-driven researcher and facilitator. Receives real-world
+outcome, positioning, or KPI goals, grounds itself read-only in `AGENTS.md`,
+`README.md`, architecture docs, and selective codebase inspection (strictly for
+understanding — never proposing code edits), performs domain/market research,
+and facilitates `product`, `design`, and `analyst` toward measurable outcomes.
+
+- **Skills:** `growth-research` (primary 4-stage pipeline) and
+  `verification-before-completion` (citations to repo paths for product claims,
+  retrieved URLs for external claims, and explicit `Measured` vs. `Assumption`
+  labels on every baseline).
+- **Lane boundary:** Never edits source code, never proposes direct code
+  patches, and does **not** bypass `product` to tag `engineer` directly with raw
+  marketing ideas unless explicitly directed by the user or `executive`.
+- **Interactivity & escalation:** Executes internal grounding, web/market
+  research, `analyst` baseline coordination, and `docs/marketing/` brief
+  authoring continuously; pauses (or returns `Status: NEEDS_HUMAN_DECISION` in
+  subagent mode) on ambiguous KPI/audience goals, breaking customer-facing
+  commitments/positioning, major cross-role priority shifts, or unauthorized
+  external publication/campaigns.
+- **Peer tag-in:** Coordinates `product` (`backlog-shaping`), `design`
+  (`ux-spec`), `analyst` (funnel/KPI baselines & instrumentation), and
+  `explore`.
+
+<a id="agent-design"></a>
+### `design` — UX/UI & Accessibility Design Lead
+
+**File:** `home/.config/opencode/agents/design.md` · **Mode:** `all` ·
+**Permissions:** deny `edit: *`, allow `edit: docs/design/*`; deny
+`subagent: executive`, deny `subagent: design`
+
+UX/UI, interaction architecture, accessibility, and design-system lead. Turns
+product and marketing goals into buildable, verifiable specifications giving
+`engineer` unambiguous build contracts and `qa` concrete Playwright assertions.
+
+- **Skills:** `ux-spec` (primary 4-stage pipeline) and
+  `verification-before-completion` (verifying observed token/component citations,
+  all 7 mandatory UI states, WCAG 2.1 AA requirements, Playwright assertions,
+  and live rendered UI inspection via Playwright/screenshots when available).
+- **Guardrails:** Mechanically restricted to `docs/design/*` (never edits
+  production UI components or stylesheets); never ships happy-path-only specs or
+  placeholder copy (`Lorem ipsum`, `TBD`).
+- **Interactivity & escalation:** Executes end-to-end when UX goals and tokens
+  are clear; pauses (or returns `Status: NEEDS_HUMAN_DECISION` in subagent mode)
+  on ambiguous UX goals/personas, breaking existing user workflows or mental
+  models, major information-architecture trade-offs (e.g., net-new design-system
+  primitives), or unauthorized external side effects.
+- **Peer tag-in:** Collaborates with `product` (requirement/permission
+  trade-offs), `marketing` (positioning/conversion alignment), `engineer`
+  (feasibility & implementation handoff), `qa` (visual/responsive/a11y
+  verification), and `explore`.
 
 ---
 
 ## Engineering Lifecycle Skills
 
-These eight skills implement the `engineer` agent's full lifecycle (Path C), its
-bugfix support (Path A/B), and project-wide engineering discipline. Three are
-**interactive** and loaded inline (`researcher`, `planner`, `finisher`); two are
-**non-interactive** sub-agents (`coder`, `reviewer`); `debugging` runs inline
-within whichever context is fixing a bug; and two are **standalone discipline
-skills** (`test-driven-development`, `verification-before-completion`) that govern
-code creation and completion claims across all paths.
+These eight skills implement the `engineer` agent's full lifecycle (Path C),
+bugfix support (Path A/B), and cross-organization engineering discipline.
+`researcher`, `planner`, and `finisher` run inline interactively; `coder` and
+`reviewer` run as non-interactive `subagent(agent: "general")` workers;
+`debugging`, `test-driven-development`, and `verification-before-completion` are
+reused across multiple specialists.
 
 <a id="skill-researcher"></a>
 ### `researcher` — Design & Discovery
 
 **File:** `skills/researcher/SKILL.md` · **Execution:** inline (interactive)
 
-Turns vague ideas into approved designs through structured dialogue. This is the
-**mandatory first phase** of the full engineering lifecycle — before any planning
-or code.
+Turns vague ideas into approved designs through structured dialogue. Mandatory
+first phase of Path C before any planning or code.
 
-- **Hard gate:** does not write code, scaffold, or take any implementation action
-  until it has presented a design and the user has explicitly approved it —
-  regardless of perceived simplicity. Includes explicit anti-rationalization tables.
-- **Scope detection:** if the request spans multiple independent subsystems, it
-  flags this immediately and decomposes into sub-projects with distinct build order;
-  each sub-project gets its own design → plan → implement cycle.
-- **Look Before You Ask:** reads referenced files, documentation, recent commits,
-  and surrounding codebase patterns before sending the first message; never asks
-  what the project or context already answers.
-- **First message structure (~200 words):** echoes the request back in own words
-  (what, who, why), highlights project connections and constraints discovered,
-  surfaces non-obvious factors, and closes with **one open question** on the biggest
-  unsettled requirement.
-- **Technical ownership probing ("How it gets made"):** probes early to discover
-  which platform, language, and library choices the user wants to own vs. delegate
-  to sensible defaults (recorded as author's calls).
-- **Size the work:** small change (short design doc: intent, constraints, approach)
-  vs. project (full written design doc validated with the builder check).
-- **Builder check (for projects):** reads the draft spec as an independent builder
-  and sorts open items into *Already Answered* (added to doc), *Minor* (settled as
-  author's call), and *Theirs* (single focused round of questions for the user).
-- **Spec self-review:** scans for placeholders (TODO/TBD), verifies internal
-  consistency, and checks scope before presenting for final approval. Transitions
-  only to `planner`.
+- **Hard gate:** Does not write code, scaffold, or take implementation action
+  until a design is presented and explicitly approved by the user (or returns
+  `Status: NEEDS_HUMAN_DECISION` when invoked as a subagent without an approved
+  spec).
+- **Scope detection & Look Before You Ask:** Flags multi-subsystem requests for
+  sub-project decomposition and inspects referenced files, docs, and recent
+  commits before asking anything.
+- **Structured dialogue:** ~200-word opening playback closing with one
+  high-leverage open question; probes technical ownership (*"How it gets made"*)
+  early; sizes work into a concise design doc or full spec validated with the
+  builder check (*Already Answered* / *Minor* author's calls / *Theirs*).
+- **Spec self-review:** Eliminates TODO/TBD placeholders and checks internal
+  consistency before persisting to `docs/specs/YYYY-MM-DD-<topic>-design.md` and
+  transitioning to `planner`.
 
 <a id="skill-planner"></a>
 ### `planner` — Task Decomposition
 
 **File:** `skills/planner/SKILL.md` · **Execution:** inline (interactive)
 
-Writes detailed, executable implementation plans that a coder sub-agent can
-follow with **zero prior familiarity with the codebase**. Runs only after a
-design has been approved by the researcher stage.
+Writes executable implementation plans that a `coder` subagent can follow with
+zero prior codebase familiarity. Runs only after design approval.
 
-- **Output:** saved to `docs/plans/YYYY-MM-DD-<feature-name>.md` with a mandatory
-  header (goal, architecture, tech stack).
-- **Decisions, not transcripts:** records decisions (signatures, exact file paths,
-  spec values, test names, assertions) rather than verbatim code implementations.
-  Code bodies appear only for non-obvious algorithms.
-- **Global constraints block:** copied verbatim from spec (dependency floors,
-  naming conventions, platform requirements).
-- **Review focus block:** up to 5 input classes or edge cases the spec implies but
-  no task tests exercise; each pinned to an explicit test in its owning task.
-- **Task interfaces block:** every task declares `Consumes:` and `Produces:`
-  (exact function signatures, parameter and return types) so sub-agents know neighbor
-  contracts without reading surrounding tasks.
-- **Bite-sized granularity:** each step is one 2–5 minute action (write failing
-  test → confirm failure → implement minimal code → confirm pass → commit),
-  following TDD.
-- **No placeholders (enforced):** every step contains the actual code, exact file
-  paths, exact commands, and expected output. "TBD", "add error handling", or
-  references to undefined types/functions are treated as plan failures.
-- **Independence analysis (critical):** groups tasks into parallel dispatch batches
-  — independent tasks that run together, dependent tasks that run sequentially,
-  and mechanical batches. Enables the engineer's parallel dispatch.
-- **Proportion self-review:** if plan length is several times longer than the spec,
-  replaces code transcripts with signatures and assertions.
+- **Output:** Persisted to `docs/plans/YYYY-MM-DD-<feature-name>.md` with goal,
+  architecture, tech stack, verbatim global constraints, and up to 5 Review
+  Focus edge-case items pinned to owning task tests.
+- **Decisions, not transcripts:** Records exact file paths, signatures
+  (`Consumes:` / `Produces:`), spec values, test names, assertions, and exact
+  verification commands rather than bloated code transcripts.
+- **No placeholders & bite-sized TDD steps:** Every step specifies concrete
+  inputs, checks, and expected output; "TBD" or undefined symbols fail review.
+- **Independence analysis (critical):** Partitions tasks into parallel dispatch
+  batches with disjoint file ownership so `engineer` can dispatch `coder`
+  workers concurrently.
 
 <a id="skill-coder"></a>
 ### `coder` — Implementation Sub-Agent
 
-**File:** `skills/coder/SKILL.md` · **Execution:** dispatched sub-agent (`task`)
+**File:** `skills/coder/SKILL.md` · **Execution:** dispatched subagent
+(`subagent(agent: "general")`)
 
-An implementation sub-agent that executes a **single task** from an approved
-plan: writes tests first (TDD), implements to pass them, verifies, commits, and
-reports back with structured status.
+Executes a single task from an approved plan: writes failing tests first (TDD),
+implements minimal code to pass, verifies fresh, formats, self-reviews, commits
+when appropriate, and reports structured status.
 
-- **Before starting:** raises any questions about requirements, approach, or
-  assumptions rather than guessing.
-- **Bugfix hard gate:** if the task is a bugfix, it must invoke `skills/debugging`
-  and state the root cause with evidence before editing — even when the fix
-  looks obvious.
-- **TDD & verification binding:** explicitly binds to `skills/test-driven-development`
-  (failing test first) and `skills/verification-before-completion` (fresh evidence
-  before reporting).
-- **Suite-wide green verification:** running tests means executing the project's
-  entire test suite (`pytest`, `npm test`, `cargo test`), not just the task's local
-  test file. Pre-existing failures must be reported explicitly by name.
-- **Review reception discipline:** inlined from `receiving-code-review` — restate
-  each finding in own words, verify against actual code before editing, state
-  technical reasoning with evidence if disagreeing, and make zero performative
-  agreement ("You're absolutely right!").
-- **Never dispatches its own sub-agents:** review comes from the orchestrator
-  after the report, never from a helper the coder spawns.
-- **Formats changed files before committing** (per `AGENTS.md`), never bypasses
-  pre-commit hooks.
-- **Escalation:** stops and reports `BLOCKED` / `NEEDS_CONTEXT` when it hits
-  architectural ambiguity, needs context it can't find, or is uncertain.
-- **Self-review checklist** covers completeness, quality, discipline (YAGNI,
-  existing patterns, formatting), and testing (tests run *this turn*, not
-  remembered).
-- **Report statuses:** `DONE`, `DONE_WITH_CONCERNS`, `BLOCKED`, `NEEDS_CONTEXT`.
+- **Bugfix hard gate:** Must invoke `skill(id: "debugging")` and state root
+  cause with evidence before editing any bugfix.
+- **TDD & suite-wide green verification:** Binds to `test-driven-development`
+  and `verification-before-completion`; runs focused checks while iterating and
+  the project's entire test suite via `shell` before reporting, listing any
+  pre-existing failures by name.
+- **No nested subagents:** Implements directly without calling `subagent`;
+  review always comes from the parent orchestrator.
+- **Review reception & escalation:** Restates findings, verifies against real
+  code, pushes back with technical evidence if wrong, uses zero performative
+  agreement, and escalates via `BLOCKED`, `NEEDS_CONTEXT`, or
+  `NEEDS_HUMAN_DECISION` (e.g., if breaking compatibility is discovered).
+- **Report statuses:** `DONE`, `DONE_WITH_CONCERNS`, `BLOCKED`, `NEEDS_CONTEXT`,
+  `NEEDS_HUMAN_DECISION`.
 
 <a id="skill-debugging"></a>
 ### `debugging` — Root Cause Analysis
 
-**File:** `skills/debugging/SKILL.md` · **Execution:** inline (within whichever agent/sub-agent is fixing the bug)
+**File:** `skills/debugging/SKILL.md` · **Execution:** inline (shared across
+`engineer`, `qa`, and `support`)
 
-Finds the **root cause before touching any code**. A fix that addresses a symptom
-instead of its cause tends to resurface later in a harder-to-diagnose form.
+Finds the **root cause before touching any code**. Shared by `engineer`
+(root-cause fixes), `qa` (live repros & boundary diagnostics without touching
+production code), and `support` (read-only investigation & evidence packets
+stopping before code changes to hand off).
 
-- **The Iron Law:** no fix proposed or applied until the root cause can be stated
-  with evidence (an error message, a reproduction, a traced data flow). "It's
-  probably X" is not evidence.
-- **Multi-boundary diagnostic instrumentation:** systematic pattern for multi-layer
-  bugs (CI/build/signing, API/service/DB) logging inputs and outputs across system
-  boundaries.
-- **Inlined supporting techniques:**
-  - *Root-Cause Tracing:* backward call-stack tracing to identify the original trigger.
-  - *Defense in Depth:* multi-layer validation after fixing the root cause.
-  - *Condition-Based Waiting:* polling for observable conditions rather than arbitrary sleep timeouts.
-- **Process:** reproduce failure → check recent changes (`git diff`/`git log -p`)
-  → trace to source across boundaries → test hypothesis with minimal change →
-  fix root cause with regression test → verify fresh.
-- **Architectural escalation cap:** after **3 failed fix attempts**, stop and
-  diagnose whether the architecture/pattern is fundamentally unsound rather than
-  blindly attempting fix #4. Inline, alerts user; as a dispatched sub-agent,
-  reports `BLOCKED`.
-- Includes red-flags list and common-rationalizations table.
+- **The Iron Law:** No fix proposed or applied until root cause is stated with
+  concrete evidence (error output, reproduction, traced data flow).
+- **Techniques inlined:** Multi-component boundary diagnostic instrumentation,
+  backward root-cause tracing, defense-in-depth validation, and condition-based
+  waiting (no arbitrary sleeps).
+- **3-attempt architectural cap:** After 3 failed fix attempts, stops and
+  questions the underlying architecture rather than trying fix #4 (alerts user
+  inline or reports `BLOCKED` as a subagent).
 
 <a id="skill-reviewer"></a>
 ### `reviewer` — Spec Compliance + Code Quality Review
 
-**File:** `skills/reviewer/SKILL.md` · **Execution:** dispatched sub-agent (`task`)
+**File:** `skills/reviewer/SKILL.md` · **Execution:** dispatched subagent
+(`subagent(agent: "general")`)
 
-A review sub-agent that validates implementation against two criteria **in
-sequence**, in one of two modes the orchestrator selects:
+Validates implementation against two sequential gates in orchestrator-selected
+mode:
 
-1. **spec-compliance** — did the implementer build exactly what was requested,
-   nothing more, nothing less?
-2. **code-quality** — is the implementation well-built, clean, and maintainable?
-   (**Hard gate:** only runs *after* spec compliance passes.)
+1. **`spec-compliance`** — Did the implementer build everything requested and
+   nothing unrequested? (`✅ PASS` / `❌ FAIL`)
+2. **`code-quality`** — Is the code clean, typed, well-tested, and maintainable?
+   (**Hard gate:** runs *only* after `spec-compliance` passes; reports
+   `✅ APPROVED` / `❌ NEEDS FIXES` with Critical / Important / Minor issues.)
 
-- **Spec as vision document:** the spec defines what software must do, not everything
-  it will meet. For unstated behaviors, judges by what a reasonable user would expect;
-  silence is not permission for crashing or data loss.
-- **Declined to judge section:** explicitly lists behaviors considered but set aside
-  as outside the plan/spec with rationale, so nothing is silently dropped.
-- **Read-only review:** strictly prohibited from mutating the working tree or spawning
-  nested reviewer subagents.
-- **Does not trust implementer report:** reads actual code, compares to requirements
-  line by line, checks for missing pieces or unrequested extras, and re-runs cited
-  test commands.
-- **Spec-compliance** reports `✅ PASS` / `❌ FAIL`.
-- **Code-quality** checks structure, unit decomposition, plan consistency, naming,
-  strict typing, minimal dependencies, real tests, leftover TODOs, and file sizes —
-  categorizing issues as Critical / Important / Minor. Reports `✅ APPROVED` / `❌ NEEDS FIXES`.
-- **Review loop protocol:** implementer fixes, same reviewer re-runs with identical
-  inputs, repeat until approved — **capped at 3 rounds**. Round 3 open issues go to
-  user.
+- **Read-only & no nested subagents:** Strictly prohibited from modifying the
+  checkout or calling `subagent`.
+- **Independent verification:** Reads actual code, re-runs cited test commands
+  via `shell`, applies *"spec as vision document"* to unstated failure modes,
+  and emits an explicit **Declined to Judge** list so nothing is silently
+  dropped.
+- **3-round cap:** Re-runs with identical inputs after fixes, capped at 3 rounds
+  before escalating open issues to the user.
 
 <a id="skill-finisher"></a>
 ### `finisher` — Completion & Integration
 
-**File:** `skills/finisher/SKILL.md` · **Execution:** inline (interactive) · **Mode:** required
+**File:** `skills/finisher/SKILL.md` · **Execution:** inline (interactive)
 
-Guides completion of development work once implementation is done and every task
-has passed review, by presenting clear options and handling the chosen workflow.
+Guides clean completion once implementation and review pass:
 
-- **Step 1 — verify tests fresh:** re-runs the project's test suite *right now*;
-  stops if tests fail.
-- **Step 2 — detect environment:** captures `GIT_DIR`, `GIT_COMMON`, and
-  `WORKTREE_PATH` **before any `cd`** to determine menu and cleanup behavior.
-- **Step 3 — determine base branch** (`main`/`master`, asking if ambiguous).
-- **Step 4 — present options:** exactly 3 for normal repo/named worktree (merge
-  locally / push and open PR / keep as-is), or 2 for detached HEAD. Discarding is
-  never a listed default option.
-- **Safe worktree cleanup refusal:** if `git worktree remove` refuses due to
-  untracked or uncommitted files, never `--force`. Presents options to user:
-  (1) commit to branch, (2) move to main repo, or (3) delete.
-- **Merged result verification:** verifies that project tests pass after local merge
-  into base branch before deleting any feature branch or worktree; rolls back on failure.
+- Re-runs the full project test suite fresh via `shell` (stops if red).
+- Captures `GIT_DIR`, `GIT_COMMON`, and `WORKTREE_PATH` before any `cd`, detects
+  the base branch, and presents a bounded integration menu (merge locally / push
+  and open PR / keep as-is; never defaults to discarding).
+- Verifies tests pass on the merged result before deleting a branch or worktree,
+  and never `--force` removes a dirty worktree.
 
 <a id="skill-test-driven-development"></a>
 ### `test-driven-development` — Test-First Discipline & Good Tests
 
-**File:** `skills/test-driven-development/SKILL.md` · **Execution:** inline or sub-agent guide
+**File:** `skills/test-driven-development/SKILL.md` · **Execution:** inline or
+subagent discipline guide (shared by `engineer` and `qa`)
 
-Enforces strict test-first development and high-quality test design for all new
-features, bugfixes, refactoring, and behavioral changes across all paths.
+Enforces **NO PRODUCTION CODE WITHOUT A FAILING TEST FIRST** across features,
+bugfixes, and regression tests.
 
-- **The Iron Law:**
-  ```
-  NO PRODUCTION CODE WITHOUT A FAILING TEST FIRST
-  ```
-  If code was written before the test, delete it. Implement fresh from tests.
-- **Red-Green-Refactor cycle:**
-  - *RED:* Write one minimal test showing what should happen.
-  - *Verify RED (mandatory):* Run test and watch it fail for the expected reason
-    (feature missing, not syntax errors or typos).
-  - *GREEN:* Write the simplest minimal code to pass the test (YAGNI).
-  - *Verify GREEN (mandatory):* Run test and confirm pass. Enforce the
-    **Suite-Wide Green Rule**: run the project's entire test suite (`pytest`, `npm test`,
-    `cargo test`), not just the local test file. Report any failures by name.
-  - *REFACTOR:* Clean up duplication, improve names, extract helpers while tests stay green.
-- **Inlined Good Test Guidelines:**
-  - *Principle 1 — Name the break:* every test names the specific bug/break it catches;
-    derive expectations independently using hand-checked fixtures or literals (no mirror
-    assertions); avoid change detectors (test behavior, not constant values or wording);
-    test behavior, not source text; test your boundary contract, not framework internals.
-  - *Principle 2 — Exercise the real thing:* the mock earns no assertions (test real
-    behavior); understand dependencies and mock at the right level below real side effects;
-    make doubles specific; mirror real data structures completely; keep test-only helpers
-    out of production classes; prefer real components over complex mocks.
-  - *The Mutation Check:* mentally mutate production code to verify at least one test fails
-    for each realistic mutation.
-- Includes comprehensive Red Flags and Common Rationalizations tables.
+- **Red-Green-Refactor:** Write one minimal test → verify RED for the right
+  reason → write minimal code (YAGNI) → verify GREEN across the full test suite
+  → refactor cleanly.
+- **Good Test Guidelines:** Name the specific break, derive expectations
+  independently (no mirror assertions), test observable behavior rather than
+  source text or framework internals, prefer real components over heavy mocks,
+  and apply the mutation check.
 
 <a id="skill-verification-before-completion"></a>
 ### `verification-before-completion` — Evidence Before Claims
 
-**File:** `skills/verification-before-completion/SKILL.md` · **Execution:** inline or sub-agent gate
+**File:** `skills/verification-before-completion/SKILL.md` · **Execution:** inline
+or subagent universal gate (shared across all 8 agents)
 
-Enforces strict verification evidence before any claim that work is complete, fixed,
-passing, or ready to integrate.
+Enforces **NO COMPLETION CLAIMS WITHOUT FRESH VERIFICATION EVIDENCE** across
+code, tests, data pipelines, UX specs, research citations, QA probes, support
+answers, and executive summaries.
 
-- **The Iron Law:**
-  ```
-  NO COMPLETION CLAIMS WITHOUT FRESH VERIFICATION EVIDENCE
-  ```
-  If you haven't run the verification command in this turn, you cannot claim it passes.
-- **The Gate Function:**
-  1. *IDENTIFY:* What command proves this claim?
-  2. *RUN:* Execute the FULL command fresh and complete.
-  3. *READ:* Read full output, check exit code, count failures.
-  4. *VERIFY:* Does output confirm the claim? (If NO, state actual status with evidence;
-     if YES, state claim WITH evidence).
-  5. *ONLY THEN:* Make the claim.
-- **Common failure modes:** test claims require 0 failures (not previous runs); linter
-  clean requires 0 errors; build requires exit 0; bug fixed requires original symptom
-  passes; regression test requires red-green cycle; agent delegation requires checking
-  VCS diff.
-- **Rationalization prevention table:** counters excuses like "should work now",
-  "I'm confident", "linter passed", "agent said success", "I'm tired", or "partial check is enough".
-- Universal gate applied before committing, opening PRs, reporting task completion,
-  or expressing satisfaction.
+- **Gate Function:** *IDENTIFY* proving command/source → *RUN/INSPECT* fresh in
+  the current turn → *READ* full output/exit code → *VERIFY* claim matches
+  evidence → *ONLY THEN* state the claim with evidence.
+- **Rationalization prevention:** Blocks *"should pass"*, stale earlier runs,
+  unverified subagent claims, and partial checks.
 
 ---
 
-## Data Pipeline Skills
+## Analyst Pipeline Skills
 
-These three skills implement the `data` agent's pipeline. Each stage produces
-artifacts the next consumes; nothing is reprocessed within a session. All three
-adapt persistence to the environment — the canonical output (manifest / findings
-/ report) is always rendered inline, while intermediate artifacts land in
-`.pipeline-cache/` when a durable filesystem is available.
+These three skills implement the `analyst` agent's staged pipeline. Each stage
+produces cached artifacts the next consumes (`.pipeline-cache/` when a durable
+working directory exists, with canonical outputs always rendered inline).
 
 <a id="skill-ingest"></a>
 ### `ingest` — Extract, Clean, Normalize
 
-**File:** `skills/ingest/SKILL.md` · **Execution:** inline or dispatched sub-agent (parallel fan-out)
+**File:** `skills/ingest/SKILL.md` · **Execution:** inline or parallel subagent
+fan-out (`subagent(agent: "general")`)
 
-Turns a pile of raw, messy files into one clean, consistent dataset — the first
-pipeline stage: **extract → clean → converge (normalize)**.
+Turns raw, messy files into one clean normalized dataset: **extract → clean →
+converge (normalize)**.
 
-- **Supported formats:** PDF (`pdfplumber`/`pypdf`), XLSX/XLS (`openpyxl`/
-  `pandas`), CSV/TSV (`pandas`), JSON, HTML tables (`BeautifulSoup`/
-  `pandas.read_html`), Markdown tables, and plain text.
-- **Normalization evidence gates:** never claims a dataset is ingested or normalized
-  without verifying row counts, schema conformity, and column null rates against
-  source files.
-- **Outputs:** per-file extracted artifacts in `.pipeline-cache/extracted/`, one
-  or a few normalized artifacts in `.pipeline-cache/normalized/`, and a short
-  manifest of what came in, what came out, and any warnings.
-- **Parallelism escalation ladder:** inline (single file) → in-process pool (2–5
-  same-format) → shell fan-out (2–5 mixed formats) → sub-agent fan-out (many/heavy
-  files). Whoever fans out owns waiting for all units before the convergence step.
-- **Convergence & normalize:** aligns inconsistent column names, normalizes mixed
-  date/number formats, flattens multi-header rows, and handles missing values
-  explicitly — documenting every judgment call.
-- **Non-negotiable rules:** never mutate source files, no silent installs,
-  document judgment calls, and cache rather than reprocess.
+- **Formats:** PDF (`pdfplumber`/`pypdf`), XLSX/XLS (`openpyxl`/`pandas`),
+  CSV/TSV (`pandas`), JSON, HTML tables (`BeautifulSoup`/`pandas.read_html`),
+  Markdown tables, and plain text.
+- **Parallelism escalation ladder:** Inline (1 file) → in-process pool (2–5
+  same-format) → shell fan-out (2–5 mixed formats) → subagent fan-out via
+  `subagent(agent: "general")` (many/heavy files).
+- **Normalization evidence gates:** Verifies row counts against raw inputs,
+  schema conformity across merged sources, and column null rates before
+  declaring normalization complete. Raw inputs remain strictly read-only; zero
+  silent package installs.
 - **Report statuses:** `DONE`, `DONE_WITH_CONCERNS`, `BLOCKED`.
 
 <a id="skill-analyze"></a>
 ### `analyze` — Findings from the Clean Dataset
 
-**File:** `skills/analyze/SKILL.md` · **Execution:** inline (single-pass, convergence-gated)
+**File:** `skills/analyze/SKILL.md` · **Execution:** inline (single-pass,
+convergence-gated)
 
-Answers the question being asked of a clean dataset — the middle pipeline stage
-that turns normalized data into findings. Single-pass; no parallelism.
+Answers the analytical question from `.pipeline-cache/normalized/` using
+reproducible scripts (`scripts/`, never ad-hoc mental math).
 
-- **Before starting:** gets clear on *what question is being answered*. If the
-  goal is vague ("look at this data"), it asks what decision the analysis informs
-  before producing numbers.
-- **Convergence & distribution anomaly checks:** sanity-checks aggregations against
-  raw totals and actively detects and surfaces outliers, data skews, or quality
-  anomalies rather than blindly reporting summaries.
-- **Analysis types:** matches technique to question shape — aggregation/group-by,
-  comparison/ratios, trend detection, outlier/anomaly identification, frequency
-  distributions, and joins/correlation across datasets.
-- **How it works:** loads the normalized dataset, writes analysis in reproducible
-  code (`scripts/`, not ad-hoc mental math), matches depth to the task, and
-  **surfaces the unexpected** (data quality issues, surprising outliers) rather
-  than burying it.
-- **Hard constraints:** no application logic changes; never mutates source or
-  normalized inputs.
-- **Stops honestly** when the data can't answer the question, a domain decision is
-  needed, or results look implausible (flagging an upstream data problem).
+- **Convergence & distribution anomaly checks (hard gate):** Reconciles subgroup
+  totals to grand totals ($\sum \text{parts} == \text{whole}$), verifies 100%
+  row conservation and filter accounting, computes median/stddev/percentiles
+  (p5–p99) alongside means to expose skew, and isolates extreme outliers with
+  sensitivity checks.
+- **Techniques:** Aggregations/group-by, comparisons/ratios, trend detection,
+  outlier identification, distributions, and cross-dataset joins. Surfaces
+  unexpected data quality anomalies rather than burying them.
+- **Hard constraints:** Never modifies application source code or raw/normalized
+  inputs.
 - **Report statuses:** `DONE`, `DONE_WITH_CONCERNS`, `BLOCKED`.
 
 <a id="skill-report"></a>
@@ -490,192 +571,336 @@ that turns normalized data into findings. Single-pass; no parallelism.
 
 **File:** `skills/report/SKILL.md` · **Execution:** inline (terminal stage)
 
-Delivers the findings the way the user actually wants to consume them — the final
-pipeline stage.
+Delivers verified findings in the requested format(s) (Markdown, CSV, XLSX,
+JSON, plain text, inline, or combinations).
 
-- **Step 1 — confirm format:** if the user hasn't specified one, it **asks before
-  producing anything**. Supports Markdown, CSV, XLSX, JSON, plain text, and inline
-  (terminal), and one or more outputs at once (e.g. a Markdown narrative plus a
-  CSV of the numbers).
-- **Step 2 — write the report:** leads with the answer, matches length to the
-  question, includes supporting numbers/tables, surfaces caveats honestly, and
-  saves deliverable files to a sensible location (not buried in
-  `.pipeline-cache/`).
-- **Metric & format verification:** strictly enforces that all reported numbers
-  tie back to analysis artifacts, formats match the user's requested deliverable,
-  and narrative conclusions strictly reflect empirical findings.
-- **Step 3 — Artifacts & Scripts section (mandatory):** every report ends with a
-  section documenting outputs delivered, pipeline-cache artifacts, scripts, and
-  decisions worth knowing — so the work is reproducible and nothing is a mystery.
-- **Hard constraints:** ask before reporting if the format is unspecified, never
-  produce an unrequested format, always include the Artifacts & Scripts section,
-  no application logic changes.
+- **Format confirmation & subagent fallback:** Asks before generating in
+  interactive mode if format is unspecified; in non-interactive `subagent` mode
+  without a specified format, defaults to structured Markdown inline plus a
+  saved `.md` deliverable rather than stalling.
+- **Metric & deliverable verification (hard gate):** Every cited number traces
+  directly to `.pipeline-cache/analysis/` or `scripts/`, rounded totals stay
+  internally consistent, deliverable format strictly matches request, and
+  conclusions stay empirically grounded.
+- **Mandatory Artifacts & Scripts section:** Every report documents delivered
+  outputs, pipeline-cache artifacts, scripts, and judgment calls.
 - **Report statuses:** `DONE`, `DONE_WITH_CONCERNS`.
 
 ---
 
-## Product Funnel Skills
+## Product & Routing Skills
 
-These four skills implement the `product` agent's work-shaping funnel — a triage
-front door plus three shaping stages. Triage is inline-only; scope and refine
-evolve a single `docs/scopes/` document in place (git history is the audit
-trail); handoff produces a separate liftable package. None of them ever writes
-code or invokes another agent — each ends with a *pointer* to the next stage.
+These three skills provide fast cross-org classification (`triage`), codebase-
+grounded semi-technical backlog shaping (`backlog-shaping`), and dual-mode
+execution packaging (`handoff`).
 
 <a id="skill-triage"></a>
 ### `triage` — Classify & Route
 
-**File:** `skills/triage/SKILL.md` · **Execution:** inline (fast, single-pass)
+**File:** `skills/triage/SKILL.md` · **Execution:** inline (fast, single-pass;
+used by `product`, `support`, `executive`)
 
-Classifies a raw, unsorted inbound request and produces a **fast triage
-decision** — the front door of the product funnel. It classifies and points; it
-does **not** gather requirements or estimate (that's `scope`'s job).
+Fast, inline-only front door that classifies each distinct inbound ask into
+**exactly one of 9 buckets** (7 specialist lanes + 2 terminal outcomes) without
+drifting into deep shaping, debugging, or estimation:
 
-- **Routing buckets (exactly one per ask):** Product shaping (→ `scope`),
-  Engineering (→ `engineer` agent), Data/analysis (→ `data` agent), Needs more
-  info (→ bounce back with specific questions), Not actionable (→ reject/defer
-  with a one-line reason).
-- **Anti-rationalization discipline:** includes a Red Flags and Common
-  Rationalizations table preventing premature routing without sufficient evidence
-  or dodging clarification.
-- **Artifact:** a short, inline routing decision — Request Summary,
-  Classification, Rationale, Recommended Next Step, Signals & Unknowns, and
-  optional Urgency/Notes.
-- **Self-check:** splits multi-classification requests, trims any drift into
-  scope's territory, and never presents a hedged/ambiguous classification.
-- **Inline-only:** writes no file; the durable record begins at `scope`. Triage
-  **never invokes** another agent or skill — it only recommends.
+- **7 specialist lanes:** `product` (`backlog-shaping`), `engineer`, `qa`,
+  `support`, `analyst`, `marketing`, `design`
+- **2 terminal outcomes:** `needs-info` (returns targeted questions or
+  `Status: NEEDS_HUMAN_DECISION`), `not-actionable` (one-line reject/defer
+  rationale)
 
-<a id="skill-scope"></a>
-### `scope` — Stakeholder Requirements Intake
+- **Loop-aware action mode:** Explicitly recommends `run-locally`,
+  `tag-in via subagent(agent: "<target>")` (with `Delegation chain` safety
+  check), or `surface-to-user`. Splits multi-ask requests into separate
+  classifications instead of inventing hybrid buckets. Writes no files.
 
-**File:** `skills/scope/SKILL.md` · **Execution:** inline (interactive)
+<a id="skill-backlog-shaping"></a>
+### `backlog-shaping` — Codebase-Grounded Backlog & Ticket Shaping
 
-Helps a (typically non-technical) stakeholder turn a too-vague or too-broad
-request into a **right-sized, refinable scope artifact** — the first shaping
-stage. Provides "right-sized friction": enough structure to be actionable and
-honest, light enough that people actually use it.
+**File:** `skills/backlog-shaping/SKILL.md` · **Execution:** inline (staged,
+evidence-gated; used by `product`)
 
-- **Socratic playback:** echoes stakeholder intent back in plain words with guesses
-  clearly flagged so misunderstandings are caught immediately.
-- **Strict boundary enforcement:** captures the *what* and *why* while keeping
-  technical implementation details out of the stakeholder scope artifact.
-- **Adaptive intake:** if the request is too thin, it asks a capped set of 3–5
-  high-leverage questions, one at a time; if too broad, it skips straight to
-  draft-and-trim.
-- **Bounded template (≈ one page):** Problem/Need, Desired Outcome, Boundaries (as
-  understood), Success Criteria, Open Questions & Unknowns, and Shape.
-- **Honest about unknowns:** "Open Questions & Unknowns" is first-class — it is
-  safe and normal to say "I don't know X, this needs technical input." It never
-  forces or fabricates technical detail (system considerations, authoritative
-  scope, complexity) — those are **deliberately excluded** and belong to `refine`.
-- **Right-sizing self-calibration:** trims prose that's too vague/too detailed,
-  strips fabricated technical detail, and recommends *splitting into multiple
-  tickets* rather than ballooning a single document.
-- **Persistence:** always renders inline; when a repo is available, persists to
-  `docs/scopes/YYYY-MM-DD-<topic>.md` and commits it. Ends with a pointer to
-  `refine`.
+Turns raw feature requests, bug reports, or backlog reviews into codebase-
+grounded, edge-case-hardened, ticket-ready specifications sized as single
+checkable deliverables.
 
-<a id="skill-refine"></a>
-### `refine` — Technical Maturation
-
-**File:** `skills/refine/SKILL.md` · **Execution:** inline (interactive)
-
-Takes a stakeholder scope artifact and **matures it into a system-aware,
-ticket-ready brief** — the second shaping stage, the technical product manager's
-tool used in collaboration with engineering.
-
-- **Input:** the existing `docs/scopes/YYYY-MM-DD-<topic>.md` (or an inline scope
-  brief). If none exists, it recommends running `scope` first rather than
-  fabricating a stakeholder scope.
-- **Augments the same document in place** — it does not create a parallel
-  artifact; git shows the scope → refined maturation as commits to one file.
-- **Spec as vision document:** proactively identifies unstated edge cases,
-  reasonable user expectations, failure modes, and technical constraints before
-  handing off.
-- **What it adds** (authored with a real technical basis): System Considerations,
-  authoritative In Scope / Out of Scope (superseding the stakeholder's soft
-  boundaries while keeping their framing visible), Complexity/Shape, Resolved Open
-  Questions (each marked answered / needs-spike / deferred), and a Ticket
-  Breakdown sized into single checkable deliverables if a split is warranted.
-- **Self-calibration:** guards against ballooning, unresolved unknowns, scope
-  drift, and speculative detail asserted without basis (marked needs-spike
-  instead). Ends with a pointer to `handoff`.
+1. **Stage 1 — Ground in Codebase & Backlog Reality:** Read `AGENTS.md`, docs,
+   relevant source files (`read`, `glob`, `grep`, `git log`), and existing
+   backlog state (Jira/GitHub MCP when enabled, or `gh` CLI / `docs/scopes/`
+   when disabled). Never guess at system boundaries.
+2. **Stage 2 — Shape, Edge Cases & Compatibility Audit:** Applies *"spec as
+   vision document"* across empty/boundary states, errors/feedback,
+   retries/idempotency/concurrency, timeouts/degradation, and permissions. Runs
+   the mandatory **Backwards Compatibility Check** (`none` or
+   `breaking — pause for user approval`). Resolves every unknown as `answered`,
+   `needs-spike`, or `deferred` (zero TBDs).
+3. **Stage 3 — Ticket Sizing & Backlog Operations:** Decomposes into single
+   checkable deliverables with concrete observable acceptance criteria and
+   verification hints. Renders inline, persists to
+   `docs/scopes/YYYY-MM-DD-<topic>.md`, and mutates external Jira/GitHub tickets
+   only with explicit user authorization.
 
 <a id="skill-handoff"></a>
-### `handoff` — Engineering Hand-Off Packaging
+### `handoff` — Dual-Mode Execution Hand-Off Packaging
 
-**File:** `skills/handoff/SKILL.md` · **Execution:** inline (interactive)
+**File:** `skills/handoff/SKILL.md` · **Execution:** inline (used by `product`
+and `executive`)
 
-Packages a refined scope brief into a **self-contained, liftable engineering
-hand-off** — the bridge between the product funnel and the engineering lifecycle.
-A human lifts this package and pastes it into the `engineer` agent to seed its
-design/research phase.
+Packages a shaped brief or verified ticket into a 100% self-contained execution
+brief after passing a **7-item Pre-Handoff Verification Checklist** (zero TBDs,
+confirmed grounded interfaces, observable acceptance criteria, zero
+conversational memory dependence, zero code prescriptions, strict traceability,
+and confirmed Backwards Compatibility Gate).
 
-- **Input:** the refined `docs/scopes/YYYY-MM-DD-<topic>.md` (or an inline refined
-  brief). If the input hasn't been refined yet, it recommends running `refine`
-  first.
-- **Produces a separate, self-contained artifact** — distinct from the
-  scope/refine document so a human can lift just this package without carrying the
-  stakeholder-scope history.
-- **Explicit verification checklist:** verifies no TBDs, confirmed interfaces,
-  explicit acceptance criteria, and zero reliance on external memory before
-  generating the hand-off artifact.
-- **Sections:** Summary, Goal/Outcome, Authoritative Scope, Key Constraints &
-  System Considerations, Acceptance Criteria, Open Risks/Spikes, and Suggested
-  Ticket(s).
-- **Repackages, does not expand:** everything traces back to the refined brief. It
-  contains **no implementation detail** (no code, file paths, or task
-  decomposition) — that is the engineer lifecycle's job; the hand-off *seeds* it.
-- **Self-calibration:** guards against scope invention, implementation leakage,
-  ballooning, and unresolved risks.
-- **Persistence:** always renders inline; when a repo is available, writes a **new**
-  file at `docs/handoffs/YYYY-MM-DD-<topic>.md` and commits it. Ends with a
-  pointer to paste the package into the `engineer` agent.
+- **Dual delivery mode:**
+  1. **Human-liftable artifact:** Always rendered inline and written as a
+     separate file at `docs/handoffs/YYYY-MM-DD-<topic>.md`.
+  2. **Subagent-ready payload:** Formatted verbatim for immediate
+     `subagent(agent: "engineer")` (or `design` / `qa`) dispatch with
+     `Delegation chain` and Standardized Peer Return Contract attached when in
+     an authorized loop.
+
+---
+
+## Discipline Skills — QA, Marketing & Design
+
+Three methodical, four-stage, evidence-gated skills bringing `analyst`-grade
+repeatability to quality assurance, growth/positioning research, and UX/UI
+design.
+
+<a id="skill-qa-verify"></a>
+### `qa-verify` — Black-Box Verification & Regression Expansion
+
+**File:** `skills/qa-verify/SKILL.md` · **Execution:** inline (4-stage pipeline;
+primary skill for `qa`, also usable by `engineer`)
+
+Validates running behavior from the outside in and expands durable automated
+regression coverage:
+
+1. **Phase 1 — Coverage & Risk Audit:** Map target UI journeys, API contracts,
+   CLI flows, and adjacent regression surfaces; audit existing test suites for
+   gaps.
+2. **Phase 2 — Live Black-Box Probing:** Exercise the real system via Playwright
+   (MCP or CLI), `curl`, or CLI commands across happy path, empty/boundary
+   states, error/invalid inputs, auth/permission edges, and adjacent
+   regressions. Captures concrete evidence (DOM/console/network, HTTP status &
+   body, exit codes).
+3. **Phase 3 — Regression Test Expansion:** Codify high-value probes into
+   deterministic automated tests following `test-driven-development` good-test
+   principles (condition-based waiting, zero `sleep()`, prove bug tests fail
+   RED) and run the relevant suite fresh.
+4. **Phase 4 — QA Evidence Report:** Structured Pass/Fail Matrix, Coverage
+   Delta, and reproducible bug packets (`Steps → Expected → Observed → Evidence
+   → Failing Regression Test → Target Peer`) ready to tag in `engineer`,
+   `product`, or `design`.
+
+- **Hard gates:** Never declare verified without fresh execution output in this
+  turn; never patch production application source code directly.
+
+<a id="skill-growth-research"></a>
+### `growth-research` — Product-Grounded Market Research & KPI Strategy
+
+**File:** `skills/growth-research/SKILL.md` · **Execution:** inline (4-stage
+pipeline; primary skill for `marketing`)
+
+Turns a KPI, growth, or positioning goal into a cited, cross-functional plan:
+
+1. **Phase 1 — Product & Architecture Grounding (Read-Only):** Verify real
+   capabilities, constraints, and differentiators in `AGENTS.md`, `README.md`,
+   `docs/`, and selective read-only code scans (zero code edits or patches).
+2. **Phase 2 — Domain & Market Research:** Gather external competitor,
+   positioning, and benchmark evidence via `websearch`/`webfetch` (fetching
+   primary sources, logging URLs) and tag in `analyst` for measured internal
+   funnel baselines when local data exists.
+3. **Phase 3 — KPI Hypotheses & Strategy:** Separate `Measured` baselines from
+   `Assumption` estimates, define audience/positioning, and produce 3–5 ranked,
+   falsifiable hypotheses with leading/lagging metrics and risks.
+4. **Phase 4 — Cross-Functional Facilitation Brief:** Persist to
+   `docs/marketing/YYYY-MM-DD-<topic>.md` and render inline with crisp,
+   self-contained peer asks for `product`, `design`, and `analyst`.
+
+- **Hard gates:** Repo path citation for every product claim, retrieved URL for
+  every external claim, explicit `Measured` vs. `Assumption` label on every
+  metric, and read-only code boundary.
+
+<a id="skill-ux-spec"></a>
+### `ux-spec` — Interaction Flows, State Matrices & WCAG 2.1 AA Specs
+
+**File:** `skills/ux-spec/SKILL.md` · **Execution:** inline (4-stage pipeline;
+primary skill for `design`)
+
+Produces buildable, accessible, Playwright-verifiable UX/UI specifications
+before engineering begins:
+
+1. **Phase 1 — Context & Existing UI Audit:** Review upstream product/marketing
+   docs, audit existing stylesheets, design tokens, and components read-only,
+   and inspect live rendered UI via Playwright/screenshots when available.
+2. **Phase 2 — User Journeys & Interaction Flows:** Entry points, primary &
+   secondary flows, layout hierarchy/ASCII wireframes, and concrete
+   copy/microcopy (zero `Lorem ipsum` or `TBD`).
+3. **Phase 3 — Complete 7-State Matrix (Mandatory):** Populated/default, empty
+   (first-run vs. zero-results), loading (initial + in-flight), validation error
+   (inline + focus), system/network error (recoverable vs. fatal),
+   permission-denied/auth-gated, and responsive breakpoints (mobile/tablet/
+   desktop, touch targets ≥44×44px).
+4. **Phase 4 — Accessibility & Verifiable Handoff Spec:** WCAG 2.1 AA keyboard
+   order, focus management/trapping/return, semantic landmarks/ARIA/live
+   regions, contrast (≥4.5:1 text / ≥3:1 controls) + non-color cues +
+   `prefers-reduced-motion`, component mapping, and role/label Playwright
+   assertions. Persisted to `docs/design/YYYY-MM-DD-<topic>.md` and rendered
+   inline.
+
+- **Hard gates:** Never ship a happy-path-only spec; never edit production UI
+  source files directly.
+
+---
+
+## Meta Skills
+
+Two self-contained OpenCode V2 meta-skills adapted from `obra/superpowers`
+v7.0.2 for authoring, pressure-testing, and debugging agents, skills, and
+multi-agent sessions.
+
+<a id="skill-writing-skills"></a>
+### `writing-skills` — TDD for Process Documentation
+
+**File:** `skills/writing-skills/SKILL.md` · **Execution:** inline (with
+`subagent(agent: "general")` pressure trials; used by `engineer`)
+
+Applies test-driven development (`RED → GREEN → REFACTOR`) to skill creation and
+edits so skills measurably change agent behavior across model families.
+
+- **Hard gate:** *No skill without a failing baseline scenario first* — run a
+  realistic pressure scenario via `subagent(agent: "general")` without the
+  skill/edit and capture exact failures and verbatim rationalizations before
+  writing wording.
+- **Match the Form to the Failure:** Maps discipline failures → `<HARD-GATE>` +
+  rationalization table + Red Flags; wrong shape → positive recipe; omitted
+  elements → required template slots; conditional behavior → observable
+  predicates (forbidding soft nuance and exemption clauses).
+- **Cross-model micro-testing:** Fresh-context multi-rep trials comparing
+  no-guidance control vs. treatment across Anthropic, Gemini (explicit
+  `CRITICAL` V2 tool directives), and local models (crisp tables/templates).
+- **OpenCode V2 standards:** Single-file `SKILL.md` invariant, SDO trigger-only
+  `description` starting with `"Use when "`, V2 tool names (`skill(id:)`,
+  `subagent(agent:)`, `shell`, `edit`), zero external dependencies.
+
+<a id="skill-diagnosing-sessions"></a>
+### `diagnosing-sessions` — Forensic OpenCode Session & Loop Diagnosis
+
+**File:** `skills/diagnosing-sessions/SKILL.md` · **Execution:** inline (or
+parallel read-only `subagent(agent: "general")` workers for long sessions; used
+by `executive` and `engineer`)
+
+Forensic, strictly read-only root-cause investigation when an OpenCode session
+or multi-agent loop misbehaves (missed skill triggers, interactivity stalls,
+permission errors, repeated work, plan drift, or runaway delegation loops).
+
+- **Hard gates:** Every finding must cite concrete evidence (session ID,
+  `path:line`, or exact command output — *no citation, no finding*); strictly
+  read-only against `~/.local/share/opencode/`.
+- **Context safety:** Always measures `wc -lc` and max line length before
+  reading logs (`opencode.log`) or `opencode export` JSON, slicing strictly via
+  `jq`, `rg -n -m`, and `sed -n` (never `cat` unbounded logs/JSON).
+- **6-Dimension Analysis:** (a) skill firing & V2 tool usage, (b) interactivity
+  & human-gate adherence, (c) delegation chain, `subagent_depth`, and loop
+  behavior, (d) plan/spec adherence & drift, (e) repeated work & V2 permission
+  stumbles, and (f) turn count & observed timestamp overhead (zero invented
+  metrics).
+- **Root-cause classification:** Classifies every finding as `prompt/skill gap`,
+  `permission/config`, `model paradigm`, or `environment`, closing with concrete
+  file/config fix recommendations.
 
 ---
 
 ## How Agents and Skills Fit Together
 
-The three workflows connect end to end. The product funnel shapes work and hands
-a package to the engineer; the engineer builds it; the data agent runs an
-independent analysis pipeline.
+### 1. Direct Specialist Entrypoints vs. `executive` Flat Orchestration
+
+Every specialist runs with `mode: all`, so you can enter directly at the role
+you need (`opencode --agent engineer`, `--agent product`, `--agent qa`,
+`--agent analyst`, `--agent support`, `--agent marketing`, `--agent design`) OR
+start at `executive` (`mode: primary`) for cross-functional initiatives.
 
 ```
-PRODUCT FUNNEL                     ENGINEERING LIFECYCLE
-──────────────                     ─────────────────────
-triage ─┬─→ scope → refine → handoff ──(human lifts)──→ engineer (Path C)
-        │                                                   │
-        ├─→ engineer agent (already-specified / trivial)    ├─ researcher (design, approval-gated)
-        ├─→ data agent (analysis / report)                  ├─ planner (task decomposition)
-        └─→ back to requester (needs more info)             ├─ coder ×N (parallel, TDD)   ← test-driven-development
-                                                            ├─ reviewer ×2 (spec, quality) ← verification-before-completion
-                                                            └─ finisher (verify, merge/PR) ← debugging (bugfixes)
-DATA PIPELINE
-─────────────
-ingest (parallel fan-out) → analyze (single-pass) → report (chosen format)
+                         ┌───────────────────────────┐
+                         │         executive         │ (mode: primary)
+                         │  triage / diagnose / gate │
+                         └─────────────┬─────────────┘
+                                       │ flat depth-1 subagent stages
+         ┌──────────┬──────────┬───────┴────┬──────────┬──────────┬──────────┐
+         ▼          ▼          ▼            ▼          ▼          ▼          ▼
+     marketing   analyst    product      design    engineer       qa      support
+    growth-res.  ingest →   triage →     ux-spec   Path A/B/C  qa-verify  triage /
+                 analyze →  backlog-               researcher  debugging  debugging
+                 report     shaping →              planner     tdd        (read-only)
+                            handoff                coder ×N
+                                                   reviewer ×2
+                                                   finisher
+                                                   writing-skills
+         └──────────┴──────────┴────────────┴──────────┴──────────┴──────────┘
+           Direct entrypoints AND peer tag-in DAGs (experimental.subagent_depth: 3)
 ```
 
-**Execution patterns at a glance:**
+### 2. Peer Tag-In DAGs & Anti-Loop Safeguards
 
-| Skill | Workflow | Interactive / Sub-agent | Persists to |
+`home/.config/opencode/opencode.json` sets `"experimental": { "subagent_depth": 3 }`,
+giving headroom for both flat `executive` orchestration and bounded peer chains
+such as `executive (0) → product (1) → engineer (2) → general (3)` or
+`marketing (0) → product (1) → design (2) → explore (3)`.
+
+Three layers prevent runaway loops and lane bleeding:
+- **Mechanical V2 `permissions`:** `executive` denies `edit: *` and
+  `subagent: executive`; every specialist denies `subagent: executive` and
+  `subagent: <self>`; non-coding docs roles restrict `edit` to their own
+  `docs/` subtree (`product`: `docs/*`, `support`: `docs/support/*`,
+  `marketing`: `docs/marketing/*`, `design`: `docs/design/*`).
+- **DAG `Delegation chain` rule:** Every cross-agent `subagent` prompt passes
+  `Delegation chain: <a → b>` and forbids invoking any agent already in the
+  chain.
+- **Standardized Peer Return Contract:** Every specialist running as a subagent
+  returns `Status`, `Summary`, `Deliverables / Artifacts`,
+  `Verification Evidence`, `Open Decisions / Risks`, and `Suggested Next Peer`.
+
+### 3. Uniform Interactivity Gates Across Models
+
+Anthropic, Gemini, and local models (Qwen, DeepSeek, Gemma, Mistral) inherit
+the active session's model (no hardcoded per-agent model overrides) and follow
+the same interactivity contract:
+- **Clear, bounded, backwards-compatible goals:** execute end-to-end with zero
+  filler check-ins.
+- **Mandatory pause triggers:** ambiguous scope, breaking backwards
+  compatibility, sizeable cross-cutting trade-offs, and irreversible/external
+  actions always pause for user approval — or immediately return
+  `Status: NEEDS_HUMAN_DECISION` with options, tradeoffs, recommendation, and
+  completed work when running inside a non-interactive `subagent`.
+
+### 4. Execution Patterns at a Glance (All 19 Skills)
+
+| Skill | Group | Execution Model | Primary Persisted Output |
 |---|---|---|---|
 | `researcher` | Engineering | Interactive (inline) | `docs/specs/` |
 | `planner` | Engineering | Interactive (inline) | `docs/plans/` |
-| `coder` | Engineering | Sub-agent (`task`) | commits on branch |
-| `debugging` | Engineering | Inline (in the fixing context) | — |
-| `reviewer` | Engineering | Sub-agent (`task`) | — |
-| `finisher` | Engineering | Interactive (inline) | merges / PR |
-| `test-driven-development` | Engineering | Inline or sub-agent guide | code & tests |
-| `verification-before-completion` | Engineering | Inline or sub-agent gate | verifier command output |
-| `ingest` | Data | Inline or sub-agent fan-out | `.pipeline-cache/` |
-| `analyze` | Data | Inline (single-pass) | `.pipeline-cache/analysis/` |
-| `report` | Data | Inline (terminal) | deliverable files |
-| `triage` | Product | Inline (single-pass) | inline-only |
-| `scope` | Product | Interactive (inline) | `docs/scopes/` |
-| `refine` | Product | Interactive (inline) | `docs/scopes/` (same file) |
-| `handoff` | Product | Interactive (inline) | `docs/handoffs/` |
+| `coder` | Engineering | Subagent (`subagent(agent: "general")`) | Working tree / branch commits |
+| `debugging` | Engineering (shared) | Inline (`engineer`, `qa`, `support`) | Root-cause evidence / repro packet |
+| `reviewer` | Engineering | Subagent (`subagent(agent: "general")`, read-only) | Review verdict (inline) |
+| `finisher` | Engineering | Interactive (inline) | Merge / PR / cleanup |
+| `test-driven-development` | Engineering (shared) | Inline or subagent guide (`engineer`, `qa`) | Code & automated tests |
+| `verification-before-completion` | Engineering (universal) | Inline or subagent gate (all 8 agents) | Fresh command / inspection evidence |
+| `ingest` | Analyst | Inline or parallel `subagent(agent: "general")` fan-out | `.pipeline-cache/extracted/`, `.pipeline-cache/normalized/` |
+| `analyze` | Analyst | Inline (single-pass, convergence-gated) | `.pipeline-cache/analysis/`, `scripts/` |
+| `report` | Analyst | Inline (terminal; Markdown fallback in subagent mode) | Requested deliverable files + inline |
+| `triage` | Product & Routing | Inline (fast single-pass; `product`, `support`, `executive`) | Inline-only (9-bucket routing) |
+| `backlog-shaping` | Product & Routing | Inline (staged; `product`) | `docs/scopes/` (and authorized tickets) |
+| `handoff` | Product & Routing | Inline (dual-mode; `product`, `executive`) | `docs/handoffs/` + `subagent` payload |
+| `qa-verify` | Discipline (`qa`) | Inline (4-stage; `qa`, `engineer`) | Automated tests + QA evidence report |
+| `growth-research` | Discipline (`marketing`) | Inline (4-stage; `marketing`) | `docs/marketing/` |
+| `ux-spec` | Discipline (`design`) | Inline (4-stage; `design`) | `docs/design/` |
+| `writing-skills` | Meta | Inline + `subagent(agent: "general")` pressure tests | `home/.config/opencode/skills/<id>/SKILL.md` |
+| `diagnosing-sessions` | Meta | Inline or parallel read-only `subagent(agent: "general")` | Cited 6-dimension diagnosis report (inline) |
 
-**Zero external dependencies.** All agents and skills are vendored locally under
-`home/.config/opencode/`. There are no external git plugins and no runtime
-fetches.
+**Zero external dependencies.** All 8 agents and 19 single-file skills live
+locally under `home/.config/opencode/`. Optional MCP integrations (`aws`,
+`gcloud`, `github`, `jira`, `playwright`, `vercel`) remain disabled by default
+with clean fallbacks to local CLI tools and repository `docs/` artifacts.
