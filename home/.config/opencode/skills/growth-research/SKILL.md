@@ -19,7 +19,7 @@ cross-functional plan. This skill runs a four-stage, evidence-gated workflow:
 1. Cite observed repository docs or files (`path` or `path:line`) for every product capability, constraint, or differentiator claim. Never assume a feature exists without verifying it in the repo.
 2. Cite retrieved URLs (from `websearch`/`webfetch`) for every external market, competitor, or benchmark claim.
 3. Explicitly label every metric as `Measured` (citing verified `analyst` output or source data) vs. `Assumption` (unmeasured estimate). Never invent baselines, conversion rates, or market numbers.
-4. Never propose or apply direct source-code edits. You inspect code read-only for grounding and write deliverables only under `docs/marketing/`.
+4. Never propose or apply direct source-code edits. You inspect code read-only for grounding and write deliverables under `docs/marketing/` unless the user's request or the repository's conventions name another location.
 </HARD-GATE>
 
 - **Respect organizational lanes:** Facilitate `product` (feature/backlog shaping), `design` (messaging, landing, onboarding UX), and `analyst` (data baselines & instrumentation). Do not tag `engineer` directly with raw marketing ideas without shaping through `product` (unless explicitly instructed by the user or `executive`).

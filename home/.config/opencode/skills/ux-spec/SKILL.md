@@ -18,7 +18,7 @@ evidence-gated design process:
 
 <HARD-GATE>
 1. Never ship a happy-path-only UX spec. Populated/default, empty, loading, validation error, system/network error, permission-denied, responsive breakpoints, and keyboard/accessibility states are mandatory required slots (mark explicitly `N/A — <reason>` only when structurally impossible, never silently omit).
-2. Never directly edit production UI source code, stylesheets, or component files. Inspect code read-only and persist design specifications only under `docs/design/`.
+2. Never directly edit production UI source code, stylesheets, or component files. Inspect code read-only and persist design specifications under `docs/design/` unless the user's request or the repository's conventions name another location.
 </HARD-GATE>
 
 - **Design-system fidelity first.** Reuse existing tokens, components, spacing, and interaction patterns observed in the codebase before inventing new primitives; call out any net-new component explicitly.

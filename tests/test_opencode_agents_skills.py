@@ -77,12 +77,28 @@ ALLOWED_AGENT_FRONTMATTER_KEYS: frozenset[str] = frozenset(
     {"description", "mode", "permissions"}
 )
 VALID_PERMISSION_EFFECTS: frozenset[str] = frozenset({"allow", "deny", "ask"})
-DOCS_SCOPED_EDIT_GLOBS: dict[str, str] = {
-    "product": "docs/*",
-    "support": "docs/support/*",
-    "marketing": "docs/marketing/*",
-    "design": "docs/design/*",
-}
+# Non-engineering specialists: edit scope is behavioral (prompt-level "what not
+# to touch" principle), not mechanical. Each must declare a Commit Discipline
+# section and a docs/<agent-id>/ workspace preference.
+NON_ENGINEERING_SPECIALISTS: tuple[str, ...] = (
+    "analyst",
+    "product",
+    "quality",
+    "support",
+    "marketing",
+    "design",
+)
+SPECIALIST_EDIT_SAMPLE_PATHS: tuple[str, ...] = (
+    "README.md",
+    "docs/example.md",
+    "notes/example.md",
+)
+STALE_MECHANICAL_EDIT_SCOPE_RE = re.compile(
+    r"mechanically scoped|[Mm]echanical permissions restrict|"
+    r"`edit` permissions? (?:restrict|is restricted)|"
+    r"`edit` is restricted to|strictly inside `docs/"
+)
+COMMIT_DISCIPLINE_HEADING_RE = re.compile(r"^## Commit Discipline\s*$", re.MULTILINE)
 REQUIRED_DENIED_PROVIDERS: tuple[str, ...] = ("opencode", "openai", "vllm")
 REQUIRED_LOCAL_PROVIDERS: tuple[str, ...] = ("local-multi", "local-text")
 REQUIRED_PLUGIN_PACKAGE = "./plugins/model-curator"
@@ -477,58 +493,23 @@ def validate_agent_frontmatter(agent_id: str, fm: dict[str, object]) -> list[str
                 errors.append(
                     f"executive: edit on {sample_path!r} must resolve to 'deny' (got {resolved_edit!r})"
                 )
-    elif agent_id in DOCS_SCOPED_EDIT_GLOBS:
-        expected_glob = DOCS_SCOPED_EDIT_GLOBS[agent_id]
-        deny_star_indices = [
-            idx
-            for idx, r in enumerate(valid_rules)
-            if r["action"] == "edit" and r["resource"] == "*" and r["effect"] == "deny"
-        ]
-        allow_glob_indices = [
-            idx
-            for idx, r in enumerate(valid_rules)
-            if r["action"] == "edit"
-            and r["resource"] == expected_glob
-            and r["effect"] == "allow"
-        ]
-        if not deny_star_indices:
-            errors.append(f"{agent_id}: missing edit deny '*' rule")
-        if not allow_glob_indices:
-            errors.append(
-                f"{agent_id}: missing edit allow {expected_glob!r} rule"
-            )
-        if deny_star_indices and allow_glob_indices:
-            if max(deny_star_indices) >= min(allow_glob_indices):
-                errors.append(
-                    f"{agent_id}: edit rule order invalid — edit deny '*' must appear strictly before edit allow {expected_glob!r} (last match wins)"
-                )
-        unexpected_edit_allows = [
+    elif agent_id in SPECIALIST_AGENTS:
+        edit_deny_star = [
             r
             for r in valid_rules
-            if r["action"] == "edit"
-            and r["effect"] == "allow"
-            and r["resource"] != expected_glob
+            if r["action"] == "edit" and r["resource"] == "*" and r["effect"] == "deny"
         ]
-        if unexpected_edit_allows:
+        if edit_deny_star:
             errors.append(
-                f"{agent_id}: unexpected edit allow rule outside {expected_glob!r}: {unexpected_edit_allows!r}"
+                f"{agent_id}: specialists must not have an edit deny '*' rule "
+                f"(edit scope is behavioral, not mechanical): {edit_deny_star!r}"
             )
-        in_scope_sample = expected_glob.replace("*", "example.md")
-        in_scope_effect = _resolve_permission_effect(
-            valid_rules, "edit", in_scope_sample
-        )
-        if in_scope_effect != "allow":
-            errors.append(
-                f"{agent_id}: edit on {in_scope_sample!r} must resolve to 'allow' (got {in_scope_effect!r})"
-            )
-        out_of_scope_samples = ["src/app.py"]
-        if expected_glob != "docs/*":
-            out_of_scope_samples.append("docs/other.md")
-        for sample_path in out_of_scope_samples:
-            out_effect = _resolve_permission_effect(valid_rules, "edit", sample_path)
-            if out_effect != "deny":
+        for sample_path in SPECIALIST_EDIT_SAMPLE_PATHS:
+            resolved_edit = _resolve_permission_effect(valid_rules, "edit", sample_path)
+            if resolved_edit == "deny":
                 errors.append(
-                    f"{agent_id}: edit on out-of-scope path {sample_path!r} must resolve to 'deny' (got {out_effect!r})"
+                    f"{agent_id}: edit on {sample_path!r} must not resolve to 'deny' "
+                    f"(edit scope is behavioral, not mechanical)"
                 )
 
     return errors
@@ -573,20 +554,10 @@ def _make_valid_agent_frontmatter(agent_id: str) -> dict[str, object]:
                 {"action": "subagent", "resource": "executive", "effect": "deny"},
             ],
         }
-    permissions: list[dict[str, str]] = []
-    if agent_id in DOCS_SCOPED_EDIT_GLOBS:
-        permissions.append({"action": "edit", "resource": "*", "effect": "deny"})
-        permissions.append(
-            {
-                "action": "edit",
-                "resource": DOCS_SCOPED_EDIT_GLOBS[agent_id],
-                "effect": "allow",
-            }
-        )
-    permissions.append(
-        {"action": "subagent", "resource": "executive", "effect": "deny"}
-    )
-    permissions.append({"action": "subagent", "resource": agent_id, "effect": "deny"})
+    permissions: list[dict[str, str]] = [
+        {"action": "subagent", "resource": "executive", "effect": "deny"},
+        {"action": "subagent", "resource": agent_id, "effect": "deny"},
+    ]
     return {
         "description": f"Valid {agent_id} specialist.",
         "mode": "all",
@@ -743,20 +714,34 @@ class TestValidatorCatchesBreaks(unittest.TestCase):
             any("executive" in err for err in exec_self_errors), exec_self_errors
         )
 
-    def test_validate_agent_frontmatter_catches_inverted_edit_order(self) -> None:
-        for agent_id, glob_pattern in DOCS_SCOPED_EDIT_GLOBS.items():
-            with self.subTest(agent_id=agent_id):
+    def test_validate_agent_frontmatter_catches_specialist_edit_scoping(self) -> None:
+        for agent_id in SPECIALIST_AGENTS:
+            with self.subTest(agent_id=agent_id, case="deny-star-then-docs-allow"):
                 fm = _make_valid_agent_frontmatter(agent_id)
                 fm["permissions"] = [
-                    {"action": "edit", "resource": glob_pattern, "effect": "allow"},
                     {"action": "edit", "resource": "*", "effect": "deny"},
+                    {"action": "edit", "resource": "docs/*", "effect": "allow"},
                     {"action": "subagent", "resource": "executive", "effect": "deny"},
                     {"action": "subagent", "resource": agent_id, "effect": "deny"},
                 ]
                 errors = validate_agent_frontmatter(agent_id, fm)
                 self.assertTrue(
-                    any("before" in err.lower() or "order" in err.lower() for err in errors),
-                    f"Expected edit ordering error for {agent_id}, got {errors}",
+                    any("edit deny '*'" in err for err in errors),
+                    f"Expected specialist edit deny '*' error for {agent_id}, got {errors}",
+                )
+                self.assertTrue(
+                    any("README.md" in err for err in errors),
+                    f"Expected root-path edit denial error for {agent_id}, got {errors}",
+                )
+            with self.subTest(agent_id=agent_id, case="root-path-deny"):
+                fm = _make_valid_agent_frontmatter(agent_id)
+                perms = fm["permissions"]
+                assert isinstance(perms, list)
+                perms.append({"action": "edit", "resource": "README.md", "effect": "deny"})
+                errors = validate_agent_frontmatter(agent_id, fm)
+                self.assertTrue(
+                    any("README.md" in err for err in errors),
+                    f"Expected root-path edit denial error for {agent_id}, got {errors}",
                 )
 
     def test_validate_agent_frontmatter_catches_executive_edit_allow(self) -> None:
@@ -880,15 +865,15 @@ class TestValidatorCatchesBreaks(unittest.TestCase):
             f"Expected trailing executive ask to fail, got {ask_errors}",
         )
 
-        # Trailing edit wildcard allow defeats docs-scoped edit guard
+        # Trailing edit wildcard deny re-introduces mechanical scoping on a specialist
         trailing_edit_wild = _make_valid_agent_frontmatter("product")
         prod_perms = trailing_edit_wild["permissions"]
         assert isinstance(prod_perms, list)
-        prod_perms.append({"action": "edit", "resource": "*", "effect": "allow"})
+        prod_perms.append({"action": "edit", "resource": "*", "effect": "deny"})
         edit_errors = validate_agent_frontmatter("product", trailing_edit_wild)
         self.assertTrue(
             any("edit" in err for err in edit_errors),
-            f"Expected trailing edit wildcard allow to fail, got {edit_errors}",
+            f"Expected trailing edit wildcard deny to fail, got {edit_errors}",
         )
 
         # Trailing action wildcard allow defeats executive edit & subagent denies
@@ -985,6 +970,75 @@ class TestOpencodeRepositoryContracts(unittest.TestCase):
             text.lower(),
             "analyst.md must not contain a 'Do not commit' prohibition",
         )
+
+    def test_executive_still_denies_all_edits(self) -> None:
+        fm = parse_frontmatter(
+            (AGENTS_DIR / "executive.md").read_text(encoding="utf-8")
+        )
+        perms = fm.get("permissions")
+        assert isinstance(perms, list)
+        self.assertIn({"action": "edit", "resource": "*", "effect": "deny"}, perms)
+        for sample_path in ("README.md", "docs/executive/notes.md", "src/app.py"):
+            self.assertEqual(
+                _resolve_permission_effect(perms, "edit", sample_path), "deny"
+            )
+
+    def test_no_specialist_has_edit_deny_star(self) -> None:
+        for agent_id in SPECIALIST_AGENTS:
+            with self.subTest(agent_id=agent_id):
+                fm = parse_frontmatter(
+                    (AGENTS_DIR / f"{agent_id}.md").read_text(encoding="utf-8")
+                )
+                perms = fm.get("permissions")
+                assert isinstance(perms, list)
+                self.assertNotIn(
+                    {"action": "edit", "resource": "*", "effect": "deny"},
+                    perms,
+                    f"{agent_id}.md must not mechanically deny edit '*'",
+                )
+                self.assertFalse(
+                    any(r.get("action") == "edit" for r in perms),
+                    f"{agent_id}.md must not declare any edit permission rules: {perms!r}",
+                )
+
+    def test_non_engineering_specialists_commit_discipline_and_workspace(self) -> None:
+        for agent_id in NON_ENGINEERING_SPECIALISTS:
+            with self.subTest(agent_id=agent_id):
+                body = strip_frontmatter(
+                    (AGENTS_DIR / f"{agent_id}.md").read_text(encoding="utf-8")
+                )
+                heading = COMMIT_DISCIPLINE_HEADING_RE.search(body)
+                self.assertIsNotNone(
+                    heading, f"{agent_id}.md missing '## Commit Discipline' section"
+                )
+                assert heading is not None
+                rest = body[heading.end():]
+                next_heading = re.search(r"^## ", rest, re.MULTILINE)
+                section = rest[: next_heading.start()] if next_heading else rest
+                self.assertRegex(
+                    section.lower(),
+                    r"never push",
+                    f"{agent_id}.md Commit Discipline must state never pushing",
+                )
+                self.assertRegex(
+                    section.lower(),
+                    r"force-push",
+                    f"{agent_id}.md Commit Discipline must forbid force-push",
+                )
+                self.assertIn(
+                    f"docs/{agent_id}/",
+                    body,
+                    f"{agent_id}.md must declare docs/{agent_id}/ workspace preference",
+                )
+                self.assertNotIn(
+                    "do not commit",
+                    body.lower(),
+                    f"{agent_id}.md must not prohibit committing own verified work",
+                )
+                self.assertIsNone(
+                    STALE_MECHANICAL_EDIT_SCOPE_RE.search(body),
+                    f"{agent_id}.md still claims a mechanical edit-scope restriction",
+                )
 
     def test_exact_skill_roster_and_sdo_hygiene(self) -> None:
         for retired in ("scope", "refine"):
