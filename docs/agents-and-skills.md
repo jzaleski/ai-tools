@@ -26,12 +26,12 @@ agentic organization:
 |---|---|---|---|---|
 | `executive` | `primary` | Deny `edit: *`; deny `subagent: executive` | `product`, `engineer`, `quality`, `support`, `analyst`, `marketing`, `design`, `explore` | `triage`, `verification-before-completion`, `diagnosing-sessions` |
 | `engineer` *(default)* | `all` | Open `edit`; deny `subagent: executive`, `engineer` | `quality`, `product`, `design`, `analyst`, `general` | `researcher`, `planner`, `coder`, `debugging`, `reviewer`, `finisher`, `test-driven-development`, `verification-before-completion`, `writing-skills` |
-| `analyst` | `all` | Open `edit` *(read-only raw inputs & app code by hard constraint)*; deny `subagent: executive`, `analyst` | `engineer`, `product`, `marketing`, `general` | `ingest`, `analyze`, `report`, `verification-before-completion` |
-| `product` | `all` | Deny `edit: *`, allow `edit: docs/*`; deny `subagent: executive`, `product` | `engineer`, `design`, `analyst`, `quality`, `explore` | `triage`, `backlog-shaping`, `handoff`, `verification-before-completion` |
-| `quality` | `all` | Open `edit` *(tests/reports only; never production app code by hard constraint)*; deny `subagent: executive`, `quality` | `engineer`, `product`, `design`, `explore` | `qa-verify`, `debugging`, `test-driven-development`, `verification-before-completion` |
-| `support` | `all` | Deny `edit: *`, allow `edit: docs/support/*`; deny `subagent: executive`, `support` | `product`, `analyst`, `quality`, `engineer`, `explore` | `triage`, `debugging`, `verification-before-completion` |
-| `marketing` | `all` | Deny `edit: *`, allow `edit: docs/marketing/*`; deny `subagent: executive`, `marketing` | `product`, `design`, `analyst`, `explore` | `growth-research`, `verification-before-completion` |
-| `design` | `all` | Deny `edit: *`, allow `edit: docs/design/*`; deny `subagent: executive`, `design` | `product`, `marketing`, `engineer`, `quality`, `explore` | `ux-spec`, `verification-before-completion` |
+| `analyst` | `all` | Open `edit` *(read-only raw inputs & app code by hard constraint; `docs/analyst/` workspace)*; deny `subagent: executive`, `analyst` | `engineer`, `product`, `marketing`, `general` | `ingest`, `analyze`, `report`, `verification-before-completion` |
+| `product` | `all` | Open `edit` *(behavioral scope: never app code/tests/CI/manifests/migrations/secrets; `docs/product/` workspace; local commits of own verified work)*; deny `subagent: executive`, `product` | `engineer`, `design`, `analyst`, `quality`, `explore` | `triage`, `backlog-shaping`, `handoff`, `verification-before-completion` |
+| `quality` | `all` | Open `edit` *(tests/reports only; never production app code by hard constraint; `docs/quality/` workspace; local commits of own verified work)*; deny `subagent: executive`, `quality` | `engineer`, `product`, `design`, `explore` | `qa-verify`, `debugging`, `test-driven-development`, `verification-before-completion` |
+| `support` | `all` | Open `edit` *(behavioral scope; `docs/support/` workspace; local commits of own verified work)*; deny `subagent: executive`, `support` | `product`, `analyst`, `quality`, `engineer`, `explore` | `triage`, `debugging`, `verification-before-completion` |
+| `marketing` | `all` | Open `edit` *(behavioral scope; `docs/marketing/` workspace; local commits of own verified work)*; deny `subagent: executive`, `marketing` | `product`, `design`, `analyst`, `explore` | `growth-research`, `verification-before-completion` |
+| `design` | `all` | Open `edit` *(behavioral scope; `docs/design/` workspace; local commits of own verified work)*; deny `subagent: executive`, `design` | `product`, `marketing`, `engineer`, `quality`, `explore` | `ux-spec`, `verification-before-completion` |
 
 ---
 
@@ -200,8 +200,8 @@ clean, evidence-gated three-stage pipeline: **ingest → analyze → report**.
 ### `product` — Semi-Technical Product Lead
 
 **File:** `home/.config/opencode/agents/product.md` · **Mode:** `all` ·
-**Permissions:** deny `edit: *`, allow `edit: docs/*`; deny `subagent: executive`,
-deny `subagent: product`
+**Permissions:** open `edit` *(behavioral write scope — see below)*; deny
+`subagent: executive`, deny `subagent: product`
 
 A **semi-technical product lead** owning backlog hygiene, ticket management, and
 work definition. Reads actual codebases (`read`, `glob`, `grep`, read-only
@@ -262,7 +262,7 @@ regression coverage.
 ### `support` — Inbound Support & Operations Triage Lead
 
 **File:** `home/.config/opencode/agents/support.md` · **Mode:** `all` ·
-**Permissions:** deny `edit: *`, allow `edit: docs/support/*`; deny
+**Permissions:** open `edit` *(behavioral write scope)*; deny
 `subagent: executive`, deny `subagent: support`
 
 Inbound support and operational diagnostics specialist. Handles bug reports,
@@ -292,7 +292,7 @@ never guessing.
 ### `marketing` — KPI-Driven Marketing Researcher & Facilitator
 
 **File:** `home/.config/opencode/agents/marketing.md` · **Mode:** `all` ·
-**Permissions:** deny `edit: *`, allow `edit: docs/marketing/*`; deny
+**Permissions:** open `edit` *(behavioral write scope)*; deny
 `subagent: executive`, deny `subagent: marketing`
 
 Cross-cutting, KPI-driven researcher and facilitator. Receives real-world
@@ -322,7 +322,7 @@ and facilitates `product`, `design`, and `analyst` toward measurable outcomes.
 ### `design` — UX/UI & Accessibility Design Lead
 
 **File:** `home/.config/opencode/agents/design.md` · **Mode:** `all` ·
-**Permissions:** deny `edit: *`, allow `edit: docs/design/*`; deny
+**Permissions:** open `edit` *(behavioral write scope)*; deny
 `subagent: executive`, deny `subagent: design`
 
 UX/UI, interaction architecture, accessibility, and design-system lead. Turns
@@ -333,8 +333,8 @@ product and marketing goals into buildable, verifiable specifications giving
   `verification-before-completion` (verifying observed token/component citations,
   all 7 mandatory UI states, WCAG 2.1 AA requirements, Playwright assertions,
   and live rendered UI inspection via Playwright/screenshots when available).
-- **Guardrails:** Mechanically restricted to `docs/design/*` (never edits
-  production UI components or stylesheets); never ships happy-path-only specs or
+- **Guardrails:** Behaviorally restricted from application code (never edits
+  production UI components, stylesheets, or shipped design tokens); never ships happy-path-only specs or
   placeholder copy (`Lorem ipsum`, `TBD`).
 - **Interactivity & escalation:** Executes end-to-end when UX goals and tokens
   are clear; pauses (or returns `Status: NEEDS_HUMAN_DECISION` in subagent mode)
@@ -853,15 +853,44 @@ such as `executive (0) → product (1) → engineer (2) → general (3)` or
 Three layers prevent runaway loops and lane bleeding:
 - **Mechanical V2 `permissions`:** `executive` denies `edit: *` and
   `subagent: executive`; every specialist denies `subagent: executive` and
-  `subagent: <self>`; non-coding docs roles restrict `edit` to their own
-  `docs/` subtree (`product`: `docs/*`, `support`: `docs/support/*`,
-  `marketing`: `docs/marketing/*`, `design`: `docs/design/*`).
+  `subagent: <self>`. Specialist `edit` scope is **behavioral, not
+  mechanical** (see *Specialist Write Scope, Workspaces & Commits* below).
 - **DAG `Delegation chain` rule:** Every cross-agent `subagent` prompt passes
   `Delegation chain: <a → b>` and forbids invoking any agent already in the
   chain.
 - **Standardized Peer Return Contract:** Every specialist running as a subagent
   returns `Status`, `Summary`, `Deliverables / Artifacts`,
   `Verification Evidence`, `Open Decisions / Risks`, and `Suggested Next Peer`.
+
+#### Specialist Write Scope, Workspaces & Commits
+
+Only `executive` is mechanically fenced (`edit: *` denied; it never edits or
+commits). Every specialist has open `edit`, and the non-engineering
+specialists (`product`, `support`, `marketing`, `design`, `quality`,
+`analyst`) each carry a prompt-level **Write Scope & Workspace** section and a
+**Commit Discipline** section:
+
+- **Do not touch (belongs to `engineer`):** application/product source code and
+  its tests (`quality` excepted for test/regression suites), build/CI/deployment/
+  infrastructure config, dependency manifests and lockfiles, migrations, and
+  secrets/env files. `analyst` additionally never mutates raw source inputs.
+  When unsure whether a file is application code, treat it as off-limits and
+  hand off to `engineer`.
+- **Role-owned deliverables** (docs, specs, reports, working documents, helper
+  scripts that generate the role's own deliverables) go wherever the repo's
+  conventions or the user's request dictate, including the repo root.
+  Skill-defined paths (`docs/scopes/`, `docs/handoffs/`, `docs/specs/`,
+  `docs/plans/`, `docs/design/`, `docs/marketing/`, `docs/support/`,
+  `.pipeline-cache/`, `scripts/`) remain the defaults.
+- **Workspace default:** kept intermediate/working files with no established
+  home go in `docs/<agent-id>/` (`docs/product/`, `docs/support/`,
+  `docs/marketing/`, `docs/design/`, `docs/quality/`, `docs/analyst/`).
+  Throwaway caches stay in `analyst`'s gitignored `.pipeline-cache/`.
+- **Commits:** local commits of the agent's own verified, in-scope changes only
+  — after a fresh `verification-before-completion` pass, staging explicit paths
+  when other work is in the tree, no secrets, respecting the repo's `AGENTS.md`
+  commit/branch conventions, never discarding working-tree changes. Never push
+  (`git push` stays a mandatory pause trigger) and never force-push.
 
 ### 3. Uniform Interactivity Gates Across Models
 
