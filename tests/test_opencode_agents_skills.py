@@ -87,21 +87,18 @@ REQUIRED_DENIED_PROVIDERS: tuple[str, ...] = ("opencode", "openai", "vllm")
 REQUIRED_LOCAL_PROVIDERS: tuple[str, ...] = ("local-multi", "local-text")
 REQUIRED_PLUGIN_PACKAGE = "./plugins/model-curator"
 
+_SKILL_IDS_PATTERN = "|".join(re.escape(skill_id) for skill_id in EXPECTED_SKILLS)
 V1_TASK_DISPATCH_RE = re.compile(r"\btask\(|`task`\s+tool", re.IGNORECASE)
-V1_SKILL_NAME_PARAM_RE = re.compile(r'name:\s*"(?:<skill|ingest")')
+V1_SKILL_NAME_PARAM_RE = re.compile(
+    rf"\bskill\s*\(\s*name\s*[:=]"
+    rf"|`?skill`?\s+tool\b[^.\n]{{0,80}}`?\bname\s*:\s*[\"']"
+    rf"|\bname\s*:\s*[\"'](?:<[^\"']*skill[^\"']*|{_SKILL_IDS_PATTERN})[\"']"
+)
 RELATIVE_SKILL_ASSET_RE = re.compile(r"(?:references|prompts|templates)/")
 SKILL_REF_RE = re.compile(r"\bskills/([a-z0-9-]+)\b")
 
 
-def _strip_quotes(value: str) -> str:
-    stripped = value.strip()
-    if len(stripped) >= 2 and stripped[0] == stripped[-1] and stripped[0] in ('"', "'"):
-        return stripped[1:-1]
-    return stripped
-
-
-def parse_frontmatter(text: str) -> dict[str, object]:
-    """Parse YAML frontmatter scalars and permissions lists using stdlib only."""
+def _split_frontmatter_lines(text: str) -> tuple[list[str], list[str]]:
     lines = text.splitlines()
     if not lines or lines[0].strip() != "---":
         raise ValueError("Missing opening frontmatter delimiter '---'")
@@ -114,7 +111,67 @@ def parse_frontmatter(text: str) -> dict[str, object]:
     if closing_idx is None:
         raise ValueError("Missing closing frontmatter delimiter '---'")
 
-    frontmatter_lines = lines[1:closing_idx]
+    return lines[1:closing_idx], lines[closing_idx + 1 :]
+
+
+def strip_frontmatter(text: str) -> str:
+    """Return the Markdown body after the YAML frontmatter block."""
+    _, body_lines = _split_frontmatter_lines(text)
+    return "\n".join(body_lines)
+
+
+def _parse_yaml_scalar(raw_value: str, line_no: int) -> tuple[str, bool]:
+    """Parse a single-line YAML scalar, stripping inline comments and outer quotes.
+
+    Returns ``(value, was_quoted)`` so quoted empty strings stay scalars while
+    unquoted empty values (or comment-only values) can open nested blocks.
+    """
+    stripped = raw_value.lstrip(" ")
+    if not stripped:
+        return "", False
+
+    first = stripped[0]
+    if first in ('"', "'"):
+        idx = 1
+        chars: list[str] = []
+        closed = False
+        while idx < len(stripped):
+            ch = stripped[idx]
+            if first == '"' and ch == "\\" and idx + 1 < len(stripped):
+                chars.append(stripped[idx + 1])
+                idx += 2
+                continue
+            if first == "'" and ch == "'" and idx + 1 < len(stripped) and stripped[idx + 1] == "'":
+                chars.append("'")
+                idx += 2
+                continue
+            if ch == first:
+                closed = True
+                idx += 1
+                break
+            chars.append(ch)
+            idx += 1
+        if not closed:
+            raise ValueError(
+                f"Malformed frontmatter line {line_no}: unterminated {first} quote"
+            )
+        trailing = stripped[idx:].strip()
+        if trailing and not trailing.startswith("#"):
+            raise ValueError(
+                f"Malformed frontmatter line {line_no}: unexpected trailing content {trailing!r}"
+            )
+        return "".join(chars), True
+
+    if stripped.startswith("#"):
+        return "", False
+
+    uncommented = re.split(r"[ \t]+#", stripped, maxsplit=1)[0].rstrip(" \t")
+    return uncommented, False
+
+
+def parse_frontmatter(text: str) -> dict[str, object]:
+    """Parse YAML frontmatter scalars and permissions lists using stdlib only."""
+    frontmatter_lines, _ = _split_frontmatter_lines(text)
     result: dict[str, object] = {}
     current_block_key: str | None = None
     current_list: list[dict[str, str]] | None = None
@@ -122,10 +179,15 @@ def parse_frontmatter(text: str) -> dict[str, object]:
     current_mapping: dict[str, str] | None = None
 
     for line_no, raw_line in enumerate(frontmatter_lines, start=2):
-        if not raw_line.strip() or raw_line.lstrip().startswith("#"):
+        leading_ws = raw_line[: len(raw_line) - len(raw_line.lstrip(" \t"))]
+        if "\t" in leading_ws:
+            raise ValueError(
+                f"Malformed frontmatter line {line_no}: tab indentation is not allowed"
+            )
+        if not raw_line.strip() or raw_line.lstrip(" ").startswith("#"):
             continue
 
-        indent = len(raw_line) - len(raw_line.lstrip(" "))
+        indent = len(leading_ws)
         if indent == 0:
             current_block_key = None
             current_list = None
@@ -138,14 +200,14 @@ def parse_frontmatter(text: str) -> dict[str, object]:
                 )
             key_raw, val_raw = raw_line.split(":", 1)
             key = key_raw.strip()
-            val = val_raw.strip()
+            val, was_quoted = _parse_yaml_scalar(val_raw, line_no)
             if not key:
                 raise ValueError(f"Malformed frontmatter line {line_no}: empty key")
-            if val == "":
+            if val == "" and not was_quoted:
                 current_block_key = key
                 result[key] = []
             else:
-                result[key] = _strip_quotes(val)
+                result[key] = val
         else:
             if current_block_key is None:
                 raise ValueError(
@@ -165,32 +227,34 @@ def parse_frontmatter(text: str) -> dict[str, object]:
                     raise ValueError(
                         f"Malformed frontmatter list item on line {line_no}: {raw_line!r}"
                     )
-                item_key, item_val = entry_body.split(":", 1)
+                item_key, item_val_raw = entry_body.split(":", 1)
                 item_key = item_key.strip()
                 if not item_key:
                     raise ValueError(
                         f"Malformed frontmatter list item on line {line_no}: empty key"
                     )
-                current_item = {item_key: _strip_quotes(item_val)}
+                item_val, _ = _parse_yaml_scalar(item_val_raw, line_no)
+                current_item = {item_key: item_val}
                 current_list.append(current_item)
             else:
                 if ":" not in stripped:
                     raise ValueError(
                         f"Malformed frontmatter line {line_no}: expected 'key: value', got {raw_line!r}"
                     )
-                sub_key, sub_val = stripped.split(":", 1)
+                sub_key, sub_val_raw = stripped.split(":", 1)
                 sub_key = sub_key.strip()
                 if not sub_key:
                     raise ValueError(
                         f"Malformed frontmatter line {line_no}: empty nested key"
                     )
+                sub_val, _ = _parse_yaml_scalar(sub_val_raw, line_no)
                 if current_item is not None:
-                    current_item[sub_key] = _strip_quotes(sub_val)
+                    current_item[sub_key] = sub_val
                 else:
                     if current_mapping is None:
                         current_mapping = {}
                         result[current_block_key] = current_mapping
-                    current_mapping[sub_key] = _strip_quotes(sub_val)
+                    current_mapping[sub_key] = sub_val
 
     if not result:
         raise ValueError("Empty frontmatter block")
@@ -255,10 +319,10 @@ def validate_opencode_config(data: dict[str, object]) -> list[str]:
                 errors.append(f"Missing required local provider: {local_provider!r}")
 
     mcp = data.get("mcp")
-    if not isinstance(mcp, dict) or not isinstance(mcp.get("servers"), dict):
+    servers = mcp.get("servers") if isinstance(mcp, dict) else None
+    if not isinstance(servers, dict):
         errors.append("Expected 'mcp.servers' to be a dict")
     else:
-        servers = mcp["servers"]
         if not servers:
             errors.append("Expected 'mcp.servers' to be non-empty")
         for server_name, server_cfg in servers.items():
@@ -282,6 +346,33 @@ def validate_opencode_config(data: dict[str, object]) -> list[str]:
             )
 
     return errors
+
+
+def _wildcard_matches(pattern: str, value: str) -> bool:
+    """Whole-value wildcard matching supporting OpenCode V2 '*' and '?'."""
+    regex_parts: list[str] = ["^"]
+    for ch in pattern:
+        if ch == "*":
+            regex_parts.append(".*")
+        elif ch == "?":
+            regex_parts.append(".")
+        else:
+            regex_parts.append(re.escape(ch))
+    regex_parts.append("$")
+    return re.match("".join(regex_parts), value, re.DOTALL) is not None
+
+
+def _resolve_permission_effect(
+    permissions: list[dict[str, str]], action: str, resource: str
+) -> str | None:
+    """Resolve effective OpenCode V2 permission effect (last matching rule wins)."""
+    resolved: str | None = None
+    for rule in permissions:
+        if _wildcard_matches(rule["action"], action) and _wildcard_matches(
+            rule["resource"], resource
+        ):
+            resolved = rule["effect"]
+    return resolved
 
 
 def validate_agent_frontmatter(agent_id: str, fm: dict[str, object]) -> list[str]:
@@ -356,15 +447,18 @@ def validate_agent_frontmatter(agent_id: str, fm: dict[str, object]) -> list[str
             for r in valid_rules
         )
 
-    # Recursion guards
-    if not _has_rule("subagent", "executive", "deny"):
+    # Recursion guards (OpenCode V2: last matching rule wins)
+    exec_effect = _resolve_permission_effect(valid_rules, "subagent", "executive")
+    if not _has_rule("subagent", "executive", "deny") or exec_effect != "deny":
         errors.append(
-            f"{agent_id}: missing recursion guard denying subagent on 'executive'"
+            f"{agent_id}: subagent on 'executive' must resolve to 'deny' (got {exec_effect!r})"
         )
-    if agent_id in SPECIALIST_AGENTS and not _has_rule("subagent", agent_id, "deny"):
-        errors.append(
-            f"{agent_id}: missing self-recursion guard denying subagent on {agent_id!r}"
-        )
+    if agent_id in SPECIALIST_AGENTS:
+        self_effect = _resolve_permission_effect(valid_rules, "subagent", agent_id)
+        if not _has_rule("subagent", agent_id, "deny") or self_effect != "deny":
+            errors.append(
+                f"{agent_id}: subagent on {agent_id!r} must resolve to 'deny' (got {self_effect!r})"
+            )
 
     # Ordered edit rules (OpenCode V2: last match wins)
     if agent_id == "executive":
@@ -377,6 +471,12 @@ def validate_agent_frontmatter(agent_id: str, fm: dict[str, object]) -> list[str
             errors.append(
                 f"executive: must not have any edit allow rules, found {edit_allows!r}"
             )
+        for sample_path in ("README.md", "docs/spec.md", "src/app.py"):
+            resolved_edit = _resolve_permission_effect(valid_rules, "edit", sample_path)
+            if resolved_edit != "deny":
+                errors.append(
+                    f"executive: edit on {sample_path!r} must resolve to 'deny' (got {resolved_edit!r})"
+                )
     elif agent_id in DOCS_SCOPED_EDIT_GLOBS:
         expected_glob = DOCS_SCOPED_EDIT_GLOBS[agent_id]
         deny_star_indices = [
@@ -413,6 +513,23 @@ def validate_agent_frontmatter(agent_id: str, fm: dict[str, object]) -> list[str
             errors.append(
                 f"{agent_id}: unexpected edit allow rule outside {expected_glob!r}: {unexpected_edit_allows!r}"
             )
+        in_scope_sample = expected_glob.replace("*", "example.md")
+        in_scope_effect = _resolve_permission_effect(
+            valid_rules, "edit", in_scope_sample
+        )
+        if in_scope_effect != "allow":
+            errors.append(
+                f"{agent_id}: edit on {in_scope_sample!r} must resolve to 'allow' (got {in_scope_effect!r})"
+            )
+        out_of_scope_samples = ["src/app.py"]
+        if expected_glob != "docs/*":
+            out_of_scope_samples.append("docs/other.md")
+        for sample_path in out_of_scope_samples:
+            out_effect = _resolve_permission_effect(valid_rules, "edit", sample_path)
+            if out_effect != "deny":
+                errors.append(
+                    f"{agent_id}: edit on out-of-scope path {sample_path!r} must resolve to 'deny' (got {out_effect!r})"
+                )
 
     return errors
 
@@ -668,6 +785,124 @@ class TestValidatorCatchesBreaks(unittest.TestCase):
             V1_TASK_DISPATCH_RE.search("cannot complete the task (see criteria above)")
         )
 
+    def test_v1_skill_name_param_regex_catches_v1_and_allows_non_skill_uses(self) -> None:
+        true_positives = (
+            'Invoke the `skill` tool with `name: "triage"`',
+            'Call skill(name: "planner") before coding',
+            'Use name: "qa-verify" to run verification',
+            'Invoke `skill` with name: "<skill-id>"',
+        )
+        for sample in true_positives:
+            with self.subTest(positive=sample):
+                self.assertIsNotNone(
+                    V1_SKILL_NAME_PARAM_RE.search(sample),
+                    f"Expected V1 skill name: match for {sample!r}",
+                )
+
+        true_negatives = (
+            "getByRole('button', { name: 'Save' })",
+            "getByRole('heading', { name: '...' })",
+            "Use the `skill` tool with `id: \"triage\"`",
+        )
+        for sample in true_negatives:
+            with self.subTest(negative=sample):
+                self.assertIsNone(
+                    V1_SKILL_NAME_PARAM_RE.search(sample),
+                    f"Unexpected V1 skill name: match for {sample!r}",
+                )
+
+        with_frontmatter = (
+            "---\n"
+            "name: triage\n"
+            'description: "Use when triaging."\n'
+            "---\n"
+            "\nInvoke the `skill` tool with `id: \"triage\"`.\n"
+        )
+        self.assertIsNone(
+            V1_SKILL_NAME_PARAM_RE.search(strip_frontmatter(with_frontmatter))
+        )
+
+    def test_parse_frontmatter_handles_colons_comments_tabs_and_empty_block(self) -> None:
+        raw = (
+            "---\n"
+            "# Full-line comment\n"
+            'description: "Note: keep # inside quotes" # trailing comment\n'
+            "mode: all # V2 mode\n"
+            "tag: foo#bar # unspaced hash preserved\n"
+            "accent: '#ff6b6b'\n"
+            "permissions: # guardrails\n"
+            "  # Indented comment\n"
+            "  - action: subagent # inline comment\n"
+            "    resource: executive\n"
+            "    effect: deny\n"
+            "---\n"
+            "# Body\n"
+        )
+        parsed = parse_frontmatter(raw)
+        self.assertEqual(parsed["description"], "Note: keep # inside quotes")
+        self.assertEqual(parsed["mode"], "all")
+        self.assertEqual(parsed["tag"], "foo#bar")
+        self.assertEqual(parsed["accent"], "#ff6b6b")
+        self.assertEqual(
+            parsed["permissions"],
+            [{"action": "subagent", "resource": "executive", "effect": "deny"}],
+        )
+
+        with self.assertRaises(ValueError):
+            parse_frontmatter("---\npermissions:\n\t- action: edit\n---\n")
+
+        empty_block = parse_frontmatter(
+            "---\ndescription: test\nmode: all\npermissions:\n---\n"
+        )
+        self.assertEqual(empty_block["permissions"], [])
+        self.assertTrue(validate_agent_frontmatter("engineer", empty_block))
+
+    def test_validate_agent_frontmatter_catches_trailing_wildcard_override(self) -> None:
+        # Trailing subagent wildcard allow overrides earlier deny
+        trailing_subagent_wild = _make_valid_agent_frontmatter("engineer")
+        perms = trailing_subagent_wild["permissions"]
+        assert isinstance(perms, list)
+        perms.append({"action": "subagent", "resource": "*", "effect": "allow"})
+        wild_errors = validate_agent_frontmatter("engineer", trailing_subagent_wild)
+        self.assertTrue(
+            any("executive" in err or "engineer" in err for err in wild_errors),
+            f"Expected trailing wildcard subagent allow to fail, got {wild_errors}",
+        )
+
+        # Trailing subagent executive ask overrides earlier deny
+        trailing_exec_ask = _make_valid_agent_frontmatter("qa")
+        qa_perms = trailing_exec_ask["permissions"]
+        assert isinstance(qa_perms, list)
+        qa_perms.append({"action": "subagent", "resource": "executive", "effect": "ask"})
+        ask_errors = validate_agent_frontmatter("qa", trailing_exec_ask)
+        self.assertTrue(
+            any("executive" in err for err in ask_errors),
+            f"Expected trailing executive ask to fail, got {ask_errors}",
+        )
+
+        # Trailing edit wildcard allow defeats docs-scoped edit guard
+        trailing_edit_wild = _make_valid_agent_frontmatter("product")
+        prod_perms = trailing_edit_wild["permissions"]
+        assert isinstance(prod_perms, list)
+        prod_perms.append({"action": "edit", "resource": "*", "effect": "allow"})
+        edit_errors = validate_agent_frontmatter("product", trailing_edit_wild)
+        self.assertTrue(
+            any("edit" in err for err in edit_errors),
+            f"Expected trailing edit wildcard allow to fail, got {edit_errors}",
+        )
+
+        # Trailing action wildcard allow defeats executive edit & subagent denies
+        trailing_all_wild = _make_valid_agent_frontmatter("executive")
+        exec_perms = trailing_all_wild["permissions"]
+        assert isinstance(exec_perms, list)
+        exec_perms.append({"action": "*", "resource": "*", "effect": "allow"})
+        exec_wild_errors = validate_agent_frontmatter("executive", trailing_all_wild)
+        self.assertTrue(
+            any("edit" in err for err in exec_wild_errors)
+            and any("executive" in err for err in exec_wild_errors),
+            f"Expected trailing *:* allow to fail executive checks, got {exec_wild_errors}",
+        )
+
 
 class TestOpencodeRepositoryContracts(unittest.TestCase):
     def test_opencode_json_v2_contract(self) -> None:
@@ -718,27 +953,28 @@ class TestOpencodeRepositoryContracts(unittest.TestCase):
         for agent_id in EXPECTED_AGENTS:
             with self.subTest(agent_id=agent_id):
                 text = (AGENTS_DIR / f"{agent_id}.md").read_text(encoding="utf-8")
+                body = strip_frontmatter(text)
                 self.assertIn(
                     "Tool Usage Instructions (CRITICAL)",
-                    text,
+                    body,
                     f"{agent_id}.md missing Tool Usage Instructions (CRITICAL)",
                 )
                 self.assertIn(
                     "NEEDS_HUMAN_DECISION",
-                    text,
+                    body,
                     f"{agent_id}.md missing NEEDS_HUMAN_DECISION escalation contract",
                 )
                 self.assertNotIn(
                     "subagent_type",
-                    text,
+                    body,
                     f"{agent_id}.md contains V1 subagent_type reference",
                 )
                 self.assertIsNone(
-                    V1_SKILL_NAME_PARAM_RE.search(text),
+                    V1_SKILL_NAME_PARAM_RE.search(body),
                     f"{agent_id}.md contains V1 skill name: parameter",
                 )
                 self.assertIsNone(
-                    V1_TASK_DISPATCH_RE.search(text),
+                    V1_TASK_DISPATCH_RE.search(body),
                     f"{agent_id}.md contains V1 task tool dispatch wording",
                 )
 
@@ -777,6 +1013,7 @@ class TestOpencodeRepositoryContracts(unittest.TestCase):
                     description.startswith("Use when "),
                     f"{skill_id}/SKILL.md description must start with 'Use when ': {description!r}",
                 )
+                body = strip_frontmatter(text)
                 self.assertNotIn(
                     "mode: required",
                     text,
@@ -784,11 +1021,15 @@ class TestOpencodeRepositoryContracts(unittest.TestCase):
                 )
                 self.assertNotIn(
                     "subagent_type",
-                    text,
+                    body,
                     f"{skill_id}/SKILL.md contains stale 'subagent_type'",
                 )
                 self.assertIsNone(
-                    V1_TASK_DISPATCH_RE.search(text),
+                    V1_SKILL_NAME_PARAM_RE.search(body),
+                    f"{skill_id}/SKILL.md contains V1 skill name: parameter",
+                )
+                self.assertIsNone(
+                    V1_TASK_DISPATCH_RE.search(body),
                     f"{skill_id}/SKILL.md contains V1 task tool dispatch wording",
                 )
 
