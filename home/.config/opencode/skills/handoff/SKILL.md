@@ -1,125 +1,139 @@
 ---
 name: handoff
-description: "Use when a refined scope brief exists and is ready to be packaged for engineering, before any work reaches the engineer agent."
+description: "Use when shaped work or a backlog ticket is ready to be packaged into a self-contained brief for engineering or another specialist to execute."
 ---
 
 # Handoff Skill
 
-Package a refined scope brief into a **self-contained, liftable engineering hand-off** — the bridge artifact between the product work-shaping funnel and the engineering lifecycle. This is the third and final stage of the product funnel: a human lifts this artifact and pastes it into the `engineer` agent to seed its design/research phase.
+Package a codebase-grounded shaped brief or verified backlog ticket into a **self-contained execution brief** — deliverable both as a human-liftable artifact (`docs/handoffs/`) and as a verbatim payload ready for `subagent` peer dispatch (`engineer`, `design`, `qa`, etc.).
 
-**Always announce at start:** "I'm using the handoff skill to package this for engineering."
+**Always announce at start:** "I'm using the handoff skill to package this work for execution."
 
-**Audience:** the technical product manager (or whoever owns the hand-off), preparing work for engineering pickup.
+**Audience:** `product`, `executive`, or any lead packaging shaped work for `engineer` (or another specialist such as `design` or `qa`) to execute cleanly in a fresh session.
 
 ## Input
 
-A refined scope brief (the output of the `refine` skill):
-- In-repo: the matured file at `docs/scopes/YYYY-MM-DD-<topic>.md`.
-- Otherwise: an inline refined brief pasted into the conversation.
+A shaped, codebase-grounded brief or verified ticket:
+- In-repo: a shaped brief at `docs/scopes/YYYY-MM-DD-<topic>.md` (output of `skills/backlog-shaping`).
+- Inline or external: an inline shaped brief or verified Jira/GitHub ticket containing authoritative scope, observed constraints, edge cases, backwards compatibility ruling, and observable acceptance criteria.
 
-If the input has not been refined yet (no system considerations, no authoritative scope, no resolved open questions), say so and recommend running the `refine` skill first. Do not fabricate engineering detail — a hand-off is a repackaging of refined material, not a place to invent new scope.
-
-## Behavior
-
-Produce a **separate, self-contained artifact** — distinct from the scope/refine document so a human can lift just this package into the `engineer` agent or a ticket without carrying the stakeholder-scope history. Pull from the refined brief; do not re-derive or expand scope.
-
-Apply the **same right-sizing discipline** as the rest of the funnel: bounded, anti-bloat, no implementation detail (no code, no file paths, no task decomposition — those are the engineer lifecycle's job). The hand-off *seeds* engineering; it is not the plan.
+If the input has **not** been shaped yet (missing observed system constraints, authoritative scope, edge cases, backwards compatibility check, or resolved open questions), stop and invoke or recommend `skill(id: "backlog-shaping")` first. Never fabricate missing product decisions during packaging — a hand-off repackages shaped material, it does not invent scope.
 
 ## Pre-Handoff Verification Checklist (Hard Gate)
 
 <HARD-GATE>
-Do NOT generate or commit the engineering hand-off package until every item in this checklist is verified. A defective handoff forces engineering to stall or guess.
+Do NOT generate the hand-off package or dispatch it to a peer specialist until every item below is verified. A defective hand-off forces downstream specialists to stall, guess, or build the wrong thing.
 </HARD-GATE>
 
-Before generating the artifact, audit the refined brief against these criteria:
+Audit the input against all **7 criteria**:
 
 1. **No TBDs or Placeholders:**
-   - Scan for "TBD", "TODO", "to be determined", "pending", or placeholder markers.
-   - Every requirement, boundary, and constraint must be resolved or explicitly classified as an Open Risk / Research Spike.
+   - Scan for `"TBD"`, `"TODO"`, `"to be determined"`, `"pending"`, or placeholder markers.
+   - Every requirement, boundary, and constraint must be resolved or explicitly isolated under **Open Risks / Spikes**.
 2. **Confirmed Interfaces & Boundaries:**
-   - External dependencies, system boundaries, and integration points are explicitly identified and named.
-   - Authoritative In Scope vs. Out of Scope boundaries are unambiguous and agreed upon.
-3. **Explicit Acceptance Criteria:**
-   - Every requirement has concrete, testable/observable criteria that determine pass/fail.
-   - Criteria define observable behavior (e.g. status codes, responses, UI feedback, state transitions), not vague statements like "works well".
-4. **Zero Reliance on External Memory:**
-   - The hand-off package must be completely self-contained.
-   - An engineer agent starting in a fresh session with zero prior conversational context must be able to understand the full context, constraints, and requirements without asking "what did you mean by this?"
-5. **Zero Implementation Leakage:**
-   - The package defines *what* is required and *how completion is verified*, NOT internal code implementations, file paths, or task execution plans. (Those belong to the `engineer` agent's `planner` and `coder` skills.)
+   - External dependencies, observed system boundaries, and integration points are explicitly identified and grounded in verified code/docs.
+   - Authoritative In Scope vs. Out of Scope boundaries are unambiguous.
+3. **Explicit Observable Acceptance Criteria:**
+   - Every deliverable has concrete, testable pass/fail criteria defining observable behavior (HTTP status/responses, CLI exit codes/output, UI states, state transitions, persisted artifacts) — never vague statements like "works well".
+4. **Zero Reliance on Conversational Memory:**
+   - The package is 100% self-contained.
+   - A specialist starting in a fresh session with zero prior chat history can understand the full context, constraints, and acceptance criteria without asking "what did you mean by this?"
+5. **Zero Implementation / Code Prescriptions:**
+   - The package defines *what* is required, *which existing constraints/interfaces to respect*, and *how completion is verified* — NOT internal code patches, step-by-step coding plans, or prescribed refactors. (Those belong to `engineer`'s `researcher`, `planner`, and `coder` skills.)
 6. **Strict Scope Traceability:**
-   - Every item traces directly back to the refined brief. No new requirements or speculative scope invented during packaging.
+   - Every item traces directly back to the shaped brief or verified ticket. Zero new requirements or speculative scope invented during packaging.
+7. **Backwards Compatibility Gate Confirmed:**
+   - Compatibility impact is explicitly recorded (`none — backwards-compatible` OR `breaking — approved by user`).
+   - If a breaking change has **not** been explicitly approved by the user, **STOP** — pause for user approval (or return `Status: NEEDS_HUMAN_DECISION` when running as a subagent). Never hand off an unapproved breaking change.
 
 ## The Hand-Off Artifact
 
-A bounded, engineering-seed-shaped package. Bias short — it should read as a clean statement of work that the `engineer` agent's researcher phase can pick up directly.
+A bounded, execution-ready brief. Bias short — it should read as a clean, self-contained statement of work that `engineer` (or `design`/`qa`) can pick up immediately.
 
 | Section | Purpose |
 |---|---|
-| **Summary** | 2–4 sentences — what this work is, in engineering-relevant terms |
-| **Goal / Outcome** | The outcome engineering is being asked to achieve |
-| **Authoritative Scope** | In scope / out of scope, carried from the refined brief (the authoritative determination) |
-| **Key Constraints & System Considerations** | System boundaries, dependencies, and constraints engineering must respect |
-| **Edge Cases & Expected Behaviors** | Expected behavior for unstated scenarios, error states, and degradation |
+| **Summary** | 2–4 sentences — what this work is, in clear execution terms |
+| **Target Specialist** | Primary receiving agent (`engineer`, `design`, `qa`, etc.) and any downstream collaborators |
+| **Goal / Outcome** | The concrete outcome the receiving specialist is asked to achieve |
+| **Authoritative Scope** | In scope / out of scope, carried verbatim from the shaped brief or ticket |
+| **Key Constraints & Observed System Boundaries** | Grounded system boundaries, existing interfaces, auth/SLA rules, and dependencies to respect |
+| **Backwards Compatibility** | Explicit ruling (`none — backwards-compatible` OR `breaking — user-approved` with migration/compatibility requirements) |
+| **Edge Cases & Expected Behaviors** | Expected behavior for empty states, invalid inputs, error handling, retries/idempotency, timeouts/degradation, and permissions |
 | **Acceptance Criteria** | Concrete, observable verification checks judging completion |
-| **Open Risks / Spikes** | Anything still flagged needs-spike or deferred, surfaced up front |
-| **Suggested Ticket(s)** | Sized as single checkable deliverables matching the refined breakdown |
+| **Open Risks / Spikes** | Anything explicitly flagged `needs-spike` or deferred, surfaced up front |
+| **Deliverable / Ticket Breakdown** | Single checkable deliverables matching the shaped brief (preserve the breakdown; do not re-slice) |
 
-If the refined brief was broken into multiple tickets, the hand-off may produce one package per ticket, or one package listing the ticket set — match the refined breakdown; do not introduce a new decomposition.
+If the shaped brief was decomposed into multiple tickets, produce either one hand-off package per ticket or one package listing the ordered ticket set — matching the shaped breakdown without inventing a new decomposition.
+
+## Dual Delivery Mode
+
+Every hand-off supports **both** human pickup and autonomous agent-loop dispatch:
+
+### 1. Human-Liftable Artifact (Always)
+- **Inline rendering is canonical:** Always render the complete Hand-Off Artifact inline in the conversation.
+- **Repository persistence (when a repo working directory is available):** Write a **new, separate** file at `docs/handoffs/YYYY-MM-DD-<topic>.md` (distinct from `docs/scopes/YYYY-MM-DD-<topic>.md` so it stays cleanly liftable without carrying raw shaping history; keep as a local working artifact if `docs/` is gitignored).
+
+### 2. Subagent-Ready Payload (Peer Tag-In Mode)
+When `product` or `executive` is ready to tag in the target specialist directly in an active loop (all 7 Pre-Handoff Verification Checklist gates passed, target is **not** already in `Delegation chain`, and no unresolved human pause gate applies), pass the Hand-Off Artifact verbatim inside the OpenCode V2 `subagent` prompt envelope:
+
+```text
+Delegation chain: <caller-chain> (do NOT delegate back to any agent in this chain)
+Execution context: subagent (non-interactive — if a mandatory human gate triggers, return Status: NEEDS_HUMAN_DECISION instead of asking the user directly)
+
+Working directory: <absolute path>
+Reference artifact: docs/handoffs/YYYY-MM-DD-<topic>.md
+
+[Verbatim Hand-Off Artifact]
+
+Report back using the standardized peer return contract:
+Status | Summary | Deliverables / Artifacts | Verification Evidence | Open Decisions / Risks | Suggested Next Peer
+```
+
+Invoke `subagent(agent: "engineer")` (or `subagent(agent: "design")` / `subagent(agent: "qa")`) directly with this payload. Do **not** auto-dispatch when the user asked only for a drafted artifact, when external approval is still pending, or when the target agent is already in the `Delegation chain`.
 
 ## Self-Calibration Pass
 
-After drafting, review against these anti-patterns and trim or flag before presenting:
+After drafting, review against these anti-patterns and fix before delivering or dispatching:
 
-1. **Scope invention** — the hand-off contains scope, constraints, or criteria not present in (or derivable from) the refined brief. Strip it; a hand-off repackages, it does not expand.
-2. **Implementation leakage** — the package prescribes *how* to build (code, file paths, task steps). Remove it; that is the engineer lifecycle's job.
-3. **Ballooning** — the package has grown past a clean, digestible statement of work. Trim.
-4. **Unresolved hand-off** — risks/spikes left implicit. Surface every known unknown explicitly under Open Risks / Spikes.
-5. **Memory dependence** — the package relies on context that was discussed in conversation but not explicitly written down. Rewrite so it is 100% self-contained.
+1. **Scope invention:** The package contains scope, constraints, or criteria not present in the shaped brief/ticket. Strip it.
+2. **Implementation leakage:** The package dictates code changes, patch steps, or internal task plans. Remove implementation prescriptions while keeping grounded interface/boundary constraints.
+3. **Ballooning:** The package has grown past a crisp, digestible statement of work. Trim prose without dropping acceptance criteria or edge cases.
+4. **Unapproved breaking change:** A breaking backwards-compatibility impact is missing or lacks explicit user approval. Pause and resolve before delivering.
+5. **Memory dependence:** References "as we discussed" or assumes prior chat context. Rewrite so a fresh session needs nothing outside this package.
+6. **Implicit risks:** Known unknowns or spikes buried or omitted. Surface every one under **Open Risks / Spikes**.
 
 ## Red Flags & Common Rationalizations
 
-Watch out for these anti-patterns and shortcuts during hand-off packaging:
-
 **Never:**
-- Hand off a document containing "TBD" or unaddressed questions.
-- Assume the engineer agent will remember context from previous turns or conversations.
-- Dictate implementation file paths, code snippets, or sub-task steps.
-- Hand off unrefined stakeholder notes directly without refinement.
-- Add "nice-to-have" features during packaging that were never refined.
+- Hand off a brief containing `"TBD"`, `"TODO"`, or unresolved product questions.
+- Assume the receiving agent remembers prior conversation turns.
+- Dictate internal code implementations, diffs, or coding sub-task steps.
+- Package unshaped stakeholder notes without running `skills/backlog-shaping` first.
+- Add "nice-to-have" requirements during packaging that were never shaped.
+- Hand off or dispatch an unapproved breaking backwards-compatibility change.
+- Dispatch a peer via `subagent` if that agent is already in the `Delegation chain`.
 
 ### Common Rationalizations
 
 | Rationalization / Thought | Reality |
 |---|---|
-| "I can leave a few TBDs for engineering to figure out" | Placeholders in handoffs force engineering to guess or stall. Resolve all unknowns or explicitly flag as a research spike. |
-| "The engineer was in the conversation, so they know the context" | The engineer agent starts fresh with zero conversational memory. The handoff must be completely self-contained. |
-| "I'll suggest which files to edit to be helpful" | File paths and code edits belong to the engineering lifecycle (`planner`/`coder`). Hand-offs specify requirements, boundaries, and acceptance criteria. |
-| "We can skip acceptance criteria if the goal is clear" | Without explicit, testable acceptance criteria, neither engineering nor review can determine when the task is truly done. |
-| "I'll expand the scope with some good ideas I just had" | Handoff repackages refined material; it never invents or expands scope. New ideas must go through refinement. |
-
-## Persistence (Environment-Adaptive)
-
-**Inline rendering is the canonical output in every environment** — always render the full hand-off artifact in the conversation.
-
-Then, **only if a repository working directory is available**:
-
-- Write a **new, separate** file at `docs/handoffs/YYYY-MM-DD-<topic>.md` (note the plural `handoffs`, consistent with `docs/scopes/`, `docs/specs/`, and `docs/plans/`). Unlike `refine`, this is a distinct artifact — the whole point is a liftable package, so it does NOT edit the scope document in place.
-- Commit it so the hand-off is captured in git history alongside the scope/refine document it derives from.
-- If `docs/` is gitignored, keep the file as a local working artifact (still render inline).
-
-**If no repository working directory is available** (e.g., a Claude organizational skill), inline is the sole output — the user copies the package into their ticket system or the `engineer` agent.
+| "I can leave a few TBDs for engineering to figure out" | Placeholders force downstream specialists to guess or stall. Resolve every unknown or explicitly scope it as a research spike. |
+| "The specialist was discussed earlier in this thread, so they have the context" | Fresh sessions and `subagent` calls start with zero conversational memory. Every required detail must live inside the hand-off package. |
+| "I'll spell out the code edits and task steps to save engineering time" | Implementation plans and code belong to `engineer`'s `planner` and `coder` skills. Hand-offs specify requirements, constraints, edge cases, and observable acceptance criteria. |
+| "We can skip acceptance criteria because the goal is obvious" | Without explicit observable criteria, neither `engineer`, `reviewer`, nor `qa` can verify completion objectively. |
+| "I'll add a couple of good extra ideas while packaging" | Handoff repackages shaped material; it never invents scope. New ideas go through `skills/backlog-shaping`. |
+| "Backwards compatibility probably doesn't matter here, I'll skip that section" | Skipping the Backwards Compatibility Gate risks silent breaking changes. Always record `none` or confirmed user approval explicitly. |
 
 ## Next Step
 
-Always end the hand-off artifact with this pointer (a pointer, not a handoff — this skill never invokes another agent):
-
-> *Ready for engineering — paste this package into the `engineer` agent to begin design/planning.*
+- **In an active authorized loop:** Dispatch the packaged payload directly via `subagent(agent: "<target>")` with `Delegation chain` attached (when `<target>` is not already in the chain and no human pause trigger remains).
+- **For human pickup / review:** End the inline artifact with:
+  > *Ready for `<target>` — pass this brief to the `<target>` agent or reference `docs/handoffs/YYYY-MM-DD-<topic>.md`.*
 
 ## Key Principles
 
-- Repackage, don't expand — everything traces back to the refined brief
-- Self-contained and liftable — no dependency on the scope document's history
-- No implementation detail — seed the engineer lifecycle, don't pre-empt it
-- Same right-sizing discipline — a clean statement of work, not a dump
-- Stand-alone — render inline always, write a separate file in-repo when possible, never invoke another agent
+- Repackage, never expand — every item traces back to the shaped brief or verified ticket
+- Dual delivery — human-liftable (`docs/handoffs/` + inline) AND verbatim-ready for `subagent` peer dispatch
+- 100% self-contained — zero dependence on conversational memory or raw shaping history
+- Hard-gated — zero TBDs, confirmed observable acceptance criteria, confirmed Backwards Compatibility Gate
+- No implementation leakage — define requirements, constraints, and verification criteria, not code patches
