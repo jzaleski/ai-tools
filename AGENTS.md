@@ -27,7 +27,7 @@ The project includes **8** OpenCode V2 agent configurations in `home/.config/ope
 - **engineer.md** (`mode: all`, default): Adaptive software engineer — triages task scope, then handles trivial changes directly (Path A), dispatches parallel coders for multi-file work (Path B), or runs the full researcher → planner → coder → reviewer → finisher lifecycle for larger features (Path C)
 - **analyst.md** (`mode: all`): Data pipeline analyst (renamed from the legacy data persona, commit restriction lifted for its own verified scripts/reports/artifacts) — runs raw data through ingest → analyze → report with normalization evidence gates, distribution anomaly checks, and parallel ingest fan-out
 - **product.md** (`mode: all`): Semi-technical product lead — inspects codebases read-only for real system context, reviews and manages backlogs/tickets, shapes edge-case-hardened specs (`backlog-shaping`), and packages liftable/subagent-ready handoffs (`edit` scoped to `docs/*`)
-- **qa.md** (`mode: all`): Quality assurance and regression bar-keeper — validates features black-box/end-to-end via Playwright, `curl`, and API/CLI probes, expands automated regression suites, and produces reproducible bug packets without editing production app code
+- **quality.md** (`mode: all`): Quality assurance and regression bar-keeper — validates features black-box/end-to-end via Playwright, `curl`, and API/CLI probes, expands automated regression suites, and produces reproducible bug packets without editing production app code
 - **support.md** (`mode: all`): Inbound support and operations triage lead — answers technical/product inquiries by citing observed code/docs/logs, reproduces bug reports read-only with boundary evidence, and routes or tags in peers (`edit` scoped to `docs/support/*`)
 - **marketing.md** (`mode: all`): KPI-driven marketing researcher and facilitator — grounds strategy read-only in repo docs/code, performs market research, formulates ranked KPI hypotheses, and facilitates `product`, `design`, and `analyst` (`edit` scoped to `docs/marketing/*`)
 - **design.md** (`mode: all`): UX/UI and accessibility design lead — creates user journeys, complete 7-state UI matrices, WCAG 2.1 AA accessibility specs, and Playwright-verifiable assertions (`edit` scoped to `docs/design/*`)
@@ -64,7 +64,7 @@ Agent configurations are managed via the bootstrap system and integrate with the
 │   └── test_whisper_server.py             # Unit tests for persistent Whisper server
 ├── home/                                  # Dotfiles and config files to symlink
 │   ├── .config/opencode/
-│   │   ├── agents/                        # 8 V2 agent definitions (analyst, design, engineer, executive, marketing, product, qa, support)
+│   │   ├── agents/                        # 8 V2 agent definitions (analyst, design, engineer, executive, marketing, product, quality, support)
 │   │   ├── skills/                        # 19 vendored self-contained skills (analyze, backlog-shaping, coder, debugging, diagnosing-sessions, finisher, growth-research, handoff, ingest, planner, qa-verify, report, researcher, reviewer, test-driven-development, triage, ux-spec, verification-before-completion, writing-skills)
 │   │   ├── plugins/model-curator/         # Local plugin: model allowlists, provider labels, alphabetical picker
 │   │   └── opencode.json                  # OpenCode V2 providers, agents, policies, experimental, plugins, MCP config
@@ -178,7 +178,7 @@ Model-specific parameters (quantization, context size, sampling settings, etc.) 
          ┌──────────┬──────────┬───────┴────┬──────────┬──────────┬──────────┐
          ▼          ▼          ▼            ▼          ▼          ▼          ▼
    ┌──────────┐┌──────────┐┌────────┐┌──────────┐┌─────────┐┌───────────┐┌────────┐
-   │ engineer ││ analyst  ││product ││    qa    ││ support ││ marketing ││ design │
+   │ engineer ││ analyst  ││product ││ quality  ││ support ││ marketing ││ design │
    │(default) ││(mode:all)││(mode:  ││(mode:all)││(mode:   ││(mode:all) ││(mode:  │
    │Path A/B/C││ingest →  ││ all)   ││E2E / cov ││ all)    ││KPI/growth ││ all)   │
    │lifecycle ││analyze → ││backlog ││Playwr. / ││bugs/info││research & ││UX/UI & │
@@ -209,7 +209,7 @@ Both providers are unopinionated about network topology — the `HOST` env var g
 
 `home/.config/opencode/opencode.json` uses native OpenCode V2 configuration keys:
 - **`policies`**: Denies `provider.use` for `opencode`, `openai`, and `vllm`.
-- **`agents`**: Disables built-in `agents.build.disabled: true` and `agents.plan.disabled: true` — only the 8 custom agents (`executive`, `engineer`, `analyst`, `product`, `qa`, `support`, `marketing`, `design`) are active, with `default_agent: "engineer"`.
+- **`agents`**: Disables built-in `agents.build.disabled: true` and `agents.plan.disabled: true` — only the 8 custom agents (`executive`, `engineer`, `analyst`, `product`, `quality`, `support`, `marketing`, `design`) are active, with `default_agent: "engineer"`.
 - **`update`**: Set to `"disable"` (manual updates only).
 - **`experimental.subagent_depth`**: Set to `3` so flat orchestration (`executive` → specialist) and bounded peer tag-in DAGs (e.g., `executive` → `product` → `engineer` → `general`) have headroom while V2 `permissions` mechanically deny upward (`executive`) and self recursion.
 

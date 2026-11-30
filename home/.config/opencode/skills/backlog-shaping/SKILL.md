@@ -90,7 +90,7 @@ Explicitly evaluate whether the proposed change alters any existing public API, 
      - **Single Checkable Deliverable:** Exact observable behavior or interface contract delivered
      - **Dependencies / Sequence:** Explicit prerequisite tickets (or `none`)
      - **Observable Acceptance Criteria:** Concrete pass/fail checks (HTTP status/response, CLI exit code/output, UI state transition, persisted record — never vague phrases like "works cleanly")
-     - **Verification Hint:** Suggested verification surface (unit/integration test, `curl` check, Playwright E2E — tagging `qa` when E2E coverage is warranted)
+     - **Verification Hint:** Suggested verification surface (unit/integration test, `curl` check, Playwright E2E — tagging `quality` when E2E coverage is warranted)
 
 2. **Backlog Operations & Persistence:**
    - **Always render the full shaped brief inline** in the conversation.
@@ -135,7 +135,7 @@ Before presenting or persisting, audit your draft against these failure modes an
 
 Once the shaped brief passes the Self-Calibration Pass and all mandatory human gates are clear:
 - Invoke `skill(id: "handoff")` to package a clean, self-contained hand-off brief (`docs/handoffs/YYYY-MM-DD-<topic>.md` + subagent-ready payload).
-- In an active authorized loop, pass the packaged hand-off verbatim into `subagent(agent: "engineer")` (or `subagent(agent: "design")` / `subagent(agent: "qa")` when UX or QA work precedes engineering), attaching `Delegation chain`.
+- In an active authorized loop, pass the packaged hand-off verbatim into `subagent(agent: "engineer")` (or `subagent(agent: "design")` / `subagent(agent: "quality")` when UX or QA work precedes engineering), attaching `Delegation chain`.
 - When UX flows or visual states are non-trivial, tag in `subagent(agent: "design")` before finalizing engineering acceptance criteria; when baseline metrics are missing, tag in `subagent(agent: "analyst")`.
 
 ## Key Principles

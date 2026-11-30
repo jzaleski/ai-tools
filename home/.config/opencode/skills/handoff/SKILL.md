@@ -5,11 +5,11 @@ description: "Use when shaped work or a backlog ticket is ready to be packaged i
 
 # Handoff Skill
 
-Package a codebase-grounded shaped brief or verified backlog ticket into a **self-contained execution brief** — deliverable both as a human-liftable artifact (`docs/handoffs/`) and as a verbatim payload ready for `subagent` peer dispatch (`engineer`, `design`, `qa`, etc.).
+Package a codebase-grounded shaped brief or verified backlog ticket into a **self-contained execution brief** — deliverable both as a human-liftable artifact (`docs/handoffs/`) and as a verbatim payload ready for `subagent` peer dispatch (`engineer`, `design`, `quality`, etc.).
 
 **Always announce at start:** "I'm using the handoff skill to package this work for execution."
 
-**Audience:** `product`, `executive`, or any lead packaging shaped work for `engineer` (or another specialist such as `design` or `qa`) to execute cleanly in a fresh session.
+**Audience:** `product`, `executive`, or any lead packaging shaped work for `engineer` (or another specialist such as `design` or `quality`) to execute cleanly in a fresh session.
 
 ## Input
 
@@ -48,12 +48,12 @@ Audit the input against all **7 criteria**:
 
 ## The Hand-Off Artifact
 
-A bounded, execution-ready brief. Bias short — it should read as a clean, self-contained statement of work that `engineer` (or `design`/`qa`) can pick up immediately.
+A bounded, execution-ready brief. Bias short — it should read as a clean, self-contained statement of work that `engineer` (or `design`/`quality`) can pick up immediately.
 
 | Section | Purpose |
 |---|---|
 | **Summary** | 2–4 sentences — what this work is, in clear execution terms |
-| **Target Specialist** | Primary receiving agent (`engineer`, `design`, `qa`, etc.) and any downstream collaborators |
+| **Target Specialist** | Primary receiving agent (`engineer`, `design`, `quality`, etc.) and any downstream collaborators |
 | **Goal / Outcome** | The concrete outcome the receiving specialist is asked to achieve |
 | **Authoritative Scope** | In scope / out of scope, carried verbatim from the shaped brief or ticket |
 | **Key Constraints & Observed System Boundaries** | Grounded system boundaries, existing interfaces, auth/SLA rules, and dependencies to respect |
@@ -89,7 +89,7 @@ Report back using the standardized peer return contract:
 Status | Summary | Deliverables / Artifacts | Verification Evidence | Open Decisions / Risks | Suggested Next Peer
 ```
 
-Invoke `subagent(agent: "engineer")` (or `subagent(agent: "design")` / `subagent(agent: "qa")`) directly with this payload. Do **not** auto-dispatch when the user asked only for a drafted artifact, when external approval is still pending, or when the target agent is already in the `Delegation chain`.
+Invoke `subagent(agent: "engineer")` (or `subagent(agent: "design")` / `subagent(agent: "quality")`) directly with this payload. Do **not** auto-dispatch when the user asked only for a drafted artifact, when external approval is still pending, or when the target agent is already in the `Delegation chain`.
 
 ## Self-Calibration Pass
 
@@ -120,7 +120,7 @@ After drafting, review against these anti-patterns and fix before delivering or 
 | "I can leave a few TBDs for engineering to figure out" | Placeholders force downstream specialists to guess or stall. Resolve every unknown or explicitly scope it as a research spike. |
 | "The specialist was discussed earlier in this thread, so they have the context" | Fresh sessions and `subagent` calls start with zero conversational memory. Every required detail must live inside the hand-off package. |
 | "I'll spell out the code edits and task steps to save engineering time" | Implementation plans and code belong to `engineer`'s `planner` and `coder` skills. Hand-offs specify requirements, constraints, edge cases, and observable acceptance criteria. |
-| "We can skip acceptance criteria because the goal is obvious" | Without explicit observable criteria, neither `engineer`, `reviewer`, nor `qa` can verify completion objectively. |
+| "We can skip acceptance criteria because the goal is obvious" | Without explicit observable criteria, neither `engineer`, `reviewer`, nor `quality` can verify completion objectively. |
 | "I'll add a couple of good extra ideas while packaging" | Handoff repackages shaped material; it never invents scope. New ideas go through `skills/backlog-shaping`. |
 | "Backwards compatibility probably doesn't matter here, I'll skip that section" | Skipping the Backwards Compatibility Gate risks silent breaking changes. Always record `none` or confirmed user approval explicitly. |
 

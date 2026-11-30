@@ -24,14 +24,14 @@ agentic organization:
 
 | Agent | V2 Mode | Mechanical `permissions` | Peer Tag-In Targets | Skills |
 |---|---|---|---|---|
-| `executive` | `primary` | Deny `edit: *`; deny `subagent: executive` | `product`, `engineer`, `qa`, `support`, `analyst`, `marketing`, `design`, `explore` | `triage`, `verification-before-completion`, `diagnosing-sessions` |
-| `engineer` *(default)* | `all` | Open `edit`; deny `subagent: executive`, `engineer` | `qa`, `product`, `design`, `analyst`, `general` | `researcher`, `planner`, `coder`, `debugging`, `reviewer`, `finisher`, `test-driven-development`, `verification-before-completion`, `writing-skills` |
+| `executive` | `primary` | Deny `edit: *`; deny `subagent: executive` | `product`, `engineer`, `quality`, `support`, `analyst`, `marketing`, `design`, `explore` | `triage`, `verification-before-completion`, `diagnosing-sessions` |
+| `engineer` *(default)* | `all` | Open `edit`; deny `subagent: executive`, `engineer` | `quality`, `product`, `design`, `analyst`, `general` | `researcher`, `planner`, `coder`, `debugging`, `reviewer`, `finisher`, `test-driven-development`, `verification-before-completion`, `writing-skills` |
 | `analyst` | `all` | Open `edit` *(read-only raw inputs & app code by hard constraint)*; deny `subagent: executive`, `analyst` | `engineer`, `product`, `marketing`, `general` | `ingest`, `analyze`, `report`, `verification-before-completion` |
-| `product` | `all` | Deny `edit: *`, allow `edit: docs/*`; deny `subagent: executive`, `product` | `engineer`, `design`, `analyst`, `qa`, `explore` | `triage`, `backlog-shaping`, `handoff`, `verification-before-completion` |
-| `qa` | `all` | Open `edit` *(tests/reports only; never production app code by hard constraint)*; deny `subagent: executive`, `qa` | `engineer`, `product`, `design`, `explore` | `qa-verify`, `debugging`, `test-driven-development`, `verification-before-completion` |
-| `support` | `all` | Deny `edit: *`, allow `edit: docs/support/*`; deny `subagent: executive`, `support` | `product`, `analyst`, `qa`, `engineer`, `explore` | `triage`, `debugging`, `verification-before-completion` |
+| `product` | `all` | Deny `edit: *`, allow `edit: docs/*`; deny `subagent: executive`, `product` | `engineer`, `design`, `analyst`, `quality`, `explore` | `triage`, `backlog-shaping`, `handoff`, `verification-before-completion` |
+| `quality` | `all` | Open `edit` *(tests/reports only; never production app code by hard constraint)*; deny `subagent: executive`, `quality` | `engineer`, `product`, `design`, `explore` | `qa-verify`, `debugging`, `test-driven-development`, `verification-before-completion` |
+| `support` | `all` | Deny `edit: *`, allow `edit: docs/support/*`; deny `subagent: executive`, `support` | `product`, `analyst`, `quality`, `engineer`, `explore` | `triage`, `debugging`, `verification-before-completion` |
 | `marketing` | `all` | Deny `edit: *`, allow `edit: docs/marketing/*`; deny `subagent: executive`, `marketing` | `product`, `design`, `analyst`, `explore` | `growth-research`, `verification-before-completion` |
-| `design` | `all` | Deny `edit: *`, allow `edit: docs/design/*`; deny `subagent: executive`, `design` | `product`, `marketing`, `engineer`, `qa`, `explore` | `ux-spec`, `verification-before-completion` |
+| `design` | `all` | Deny `edit: *`, allow `edit: docs/design/*`; deny `subagent: executive`, `design` | `product`, `marketing`, `engineer`, `quality`, `explore` | `ux-spec`, `verification-before-completion` |
 
 ---
 
@@ -42,7 +42,7 @@ agentic organization:
   - [engineer](#agent-engineer)
   - [analyst](#agent-analyst)
   - [product](#agent-product)
-  - [qa](#agent-qa)
+  - [quality](#agent-quality)
   - [support](#agent-support)
   - [marketing](#agent-marketing)
   - [design](#agent-design)
@@ -108,7 +108,7 @@ multi-specialist work, sequences or parallelizes specialists flat at depth 1,
 mediates `NEEDS_HUMAN_DECISION` escalations, and synthesizes verified outcomes.
 
 - **Flat depth-1 preference:** Sequences multi-stage initiatives flat
-  (`executive` → `product` → `design` → `engineer` → `qa`) rather than letting
+  (`executive` → `product` → `design` → `engineer` → `quality`) rather than letting
   specialists nest deeply, preserving `subagent_depth` headroom and clear
   accountability. Parallelizes non-conflicting stages (e.g., `analyst` baseline
   metrics alongside `marketing` domain research).
@@ -122,7 +122,7 @@ mediates `NEEDS_HUMAN_DECISION` escalations, and synthesizes verified outcomes.
   the user, and resumes via `sessionID` or the next stage with the user's
   ruling.
 - **Guardrails:** Mechanically prohibited from editing repository files
-  (`edit: *` denied) or recursing into `executive`. Dispatches `qa` before
+  (`edit: *` denied) or recursing into `executive`. Dispatches `quality` before
   declaring user-facing changes complete when appropriate.
 
 <a id="agent-engineer"></a>
@@ -156,7 +156,7 @@ pick a path; and for Path C only, create a feature branch if currently on
   `Status: NEEDS_HUMAN_DECISION` in subagent mode) on ambiguous scope, breaking
   backwards compatibility, sizeable cross-cutting trade-offs, or unauthorized
   external actions (`git push`, PR/ticket mutations).
-- **Peer tag-in:** Tags in `qa` (Playwright/`curl`/E2E & regression coverage),
+- **Peer tag-in:** Tags in `quality` (Playwright/`curl`/E2E & regression coverage),
   `product` (scope/priority calls or backlog shaping), `design` (UX/UI flows &
   a11y specs), and redirects/tags in `analyst` for data analysis/reporting work.
 
@@ -225,19 +225,19 @@ architecture rather than guesswork.
   unauthorized external Jira/GitHub ticket mutations.
 - **Peer tag-in:** Directly tags in `engineer` (with verbatim `handoff`
   payload), `design` (`ux-spec`), `analyst` (baseline metrics/data grounding),
-  `qa` (acceptance/regression verification), or `explore`.
+  `quality` (acceptance/regression verification), or `explore`.
 
-<a id="agent-qa"></a>
-### `qa` — Quality Assurance & Regression Bar-Keeper
+<a id="agent-quality"></a>
+### `quality` — Quality Assurance & Regression Bar-Keeper
 
-**File:** `home/.config/opencode/agents/qa.md` · **Mode:** `all` ·
+**File:** `home/.config/opencode/agents/quality.md` · **Mode:** `all` ·
 **Permissions:** open `edit` *(tests, fixtures, QA reports only; never edits
 production app code by hard constraint)*; deny `subagent: executive`, deny
-`subagent: qa`
+`subagent: quality`
 
 Deliberate quality and regression bar-keeper validating systems **from the
 outside in**. Distinct from `engineer`'s white-box unit TDD and diff review,
-`qa` exercises live running behavior via Playwright (MCP or CLI), `curl`, API
+`quality` exercises live running behavior via Playwright (MCP or CLI), `curl`, API
 contract probes, and CLI harnesses, and incrementally expands automated
 regression coverage.
 
@@ -284,7 +284,7 @@ never guessing.
   side effect (customer-facing replies, external ticket mutations, or live
   production diagnostics).
 - **Peer tag-in:** Engages `product` (ticket/prioritize verified bugs or feature
-  gaps), `analyst` (log/CSV/metric reconciliation), `qa` (browser/API E2E
+  gaps), `analyst` (log/CSV/metric reconciliation), `quality` (browser/API E2E
   reproduction), `engineer` (urgent verified reproducible defects with boundary
   evidence), or `explore`.
 
@@ -327,7 +327,7 @@ and facilitates `product`, `design`, and `analyst` toward measurable outcomes.
 
 UX/UI, interaction architecture, accessibility, and design-system lead. Turns
 product and marketing goals into buildable, verifiable specifications giving
-`engineer` unambiguous build contracts and `qa` concrete Playwright assertions.
+`engineer` unambiguous build contracts and `quality` concrete Playwright assertions.
 
 - **Skills:** `ux-spec` (primary 4-stage pipeline) and
   `verification-before-completion` (verifying observed token/component citations,
@@ -343,7 +343,7 @@ product and marketing goals into buildable, verifiable specifications giving
   primitives), or unauthorized external side effects.
 - **Peer tag-in:** Collaborates with `product` (requirement/permission
   trade-offs), `marketing` (positioning/conversion alignment), `engineer`
-  (feasibility & implementation handoff), `qa` (visual/responsive/a11y
+  (feasibility & implementation handoff), `quality` (visual/responsive/a11y
   verification), and `explore`.
 
 ---
@@ -429,10 +429,10 @@ when appropriate, and reports structured status.
 ### `debugging` — Root Cause Analysis
 
 **File:** `skills/debugging/SKILL.md` · **Execution:** inline (shared across
-`engineer`, `qa`, and `support`)
+`engineer`, `quality`, and `support`)
 
 Finds the **root cause before touching any code**. Shared by `engineer`
-(root-cause fixes), `qa` (live repros & boundary diagnostics without touching
+(root-cause fixes), `quality` (live repros & boundary diagnostics without touching
 production code), and `support` (read-only investigation & evidence packets
 stopping before code changes to hand off).
 
@@ -487,7 +487,7 @@ Guides clean completion once implementation and review pass:
 ### `test-driven-development` — Test-First Discipline & Good Tests
 
 **File:** `skills/test-driven-development/SKILL.md` · **Execution:** inline or
-subagent discipline guide (shared by `engineer` and `qa`)
+subagent discipline guide (shared by `engineer` and `quality`)
 
 Enforces **NO PRODUCTION CODE WITHOUT A FAILING TEST FIRST** across features,
 bugfixes, and regression tests.
@@ -604,7 +604,7 @@ Fast, inline-only front door that classifies each distinct inbound ask into
 **exactly one of 9 buckets** (7 specialist lanes + 2 terminal outcomes) without
 drifting into deep shaping, debugging, or estimation:
 
-- **7 specialist lanes:** `product` (`backlog-shaping`), `engineer`, `qa`,
+- **7 specialist lanes:** `product` (`backlog-shaping`), `engineer`, `quality`,
   `support`, `analyst`, `marketing`, `design`
 - **2 terminal outcomes:** `needs-info` (returns targeted questions or
   `Status: NEEDS_HUMAN_DECISION`), `not-actionable` (one-line reject/defer
@@ -657,7 +657,7 @@ and confirmed Backwards Compatibility Gate).
   1. **Human-liftable artifact:** Always rendered inline and written as a
      separate file at `docs/handoffs/YYYY-MM-DD-<topic>.md`.
   2. **Subagent-ready payload:** Formatted verbatim for immediate
-     `subagent(agent: "engineer")` (or `design` / `qa`) dispatch with
+     `subagent(agent: "engineer")` (or `design` / `quality`) dispatch with
      `Delegation chain` and Standardized Peer Return Contract attached when in
      an authorized loop.
 
@@ -673,7 +673,7 @@ design.
 ### `qa-verify` — Black-Box Verification & Regression Expansion
 
 **File:** `skills/qa-verify/SKILL.md` · **Execution:** inline (4-stage pipeline;
-primary skill for `qa`, also usable by `engineer`)
+primary skill for `quality`, also usable by `engineer`)
 
 Validates running behavior from the outside in and expands durable automated
 regression coverage:
@@ -819,7 +819,7 @@ permission errors, repeated work, plan drift, or runaway delegation loops).
 ### 1. Direct Specialist Entrypoints vs. `executive` Flat Orchestration
 
 Every specialist runs with `mode: all`, so you can enter directly at the role
-you need (`opencode --agent engineer`, `--agent product`, `--agent qa`,
+you need (`opencode --agent engineer`, `--agent product`, `--agent quality`,
 `--agent analyst`, `--agent support`, `--agent marketing`, `--agent design`) OR
 start at `executive` (`mode: primary`) for cross-functional initiatives.
 
@@ -831,7 +831,7 @@ start at `executive` (`mode: primary`) for cross-functional initiatives.
                                        │ flat depth-1 subagent stages
          ┌──────────┬──────────┬───────┴────┬──────────┬──────────┬──────────┐
          ▼          ▼          ▼            ▼          ▼          ▼          ▼
-     marketing   analyst    product      design    engineer       qa      support
+     marketing   analyst    product      design    engineer    quality    support
     growth-res.  ingest →   triage →     ux-spec   Path A/B/C  qa-verify  triage /
                  analyze →  backlog-               researcher  debugging  debugging
                  report     shaping →              planner     tdd        (read-only)
@@ -883,10 +883,10 @@ the same interactivity contract:
 | `researcher` | Engineering | Interactive (inline) | `docs/specs/` |
 | `planner` | Engineering | Interactive (inline) | `docs/plans/` |
 | `coder` | Engineering | Subagent (`subagent(agent: "general")`) | Working tree / branch commits |
-| `debugging` | Engineering (shared) | Inline (`engineer`, `qa`, `support`) | Root-cause evidence / repro packet |
+| `debugging` | Engineering (shared) | Inline (`engineer`, `quality`, `support`) | Root-cause evidence / repro packet |
 | `reviewer` | Engineering | Subagent (`subagent(agent: "general")`, read-only) | Review verdict (inline) |
 | `finisher` | Engineering | Interactive (inline) | Merge / PR / cleanup |
-| `test-driven-development` | Engineering (shared) | Inline or subagent guide (`engineer`, `qa`) | Code & automated tests |
+| `test-driven-development` | Engineering (shared) | Inline or subagent guide (`engineer`, `quality`) | Code & automated tests |
 | `verification-before-completion` | Engineering (universal) | Inline or subagent gate (all 8 agents) | Fresh command / inspection evidence |
 | `ingest` | Analyst | Inline or parallel `subagent(agent: "general")` fan-out | `.pipeline-cache/extracted/`, `.pipeline-cache/normalized/` |
 | `analyze` | Analyst | Inline (single-pass, convergence-gated) | `.pipeline-cache/analysis/`, `scripts/` |
@@ -894,7 +894,7 @@ the same interactivity contract:
 | `triage` | Product & Routing | Inline (fast single-pass; `product`, `support`, `executive`) | Inline-only (9-bucket routing) |
 | `backlog-shaping` | Product & Routing | Inline (staged; `product`) | `docs/scopes/` (and authorized tickets) |
 | `handoff` | Product & Routing | Inline (dual-mode; `product`, `executive`) | `docs/handoffs/` + `subagent` payload |
-| `qa-verify` | Discipline (`qa`) | Inline (4-stage; `qa`, `engineer`) | Automated tests + QA evidence report |
+| `qa-verify` | Discipline (`quality`) | Inline (4-stage; `quality`, `engineer`) | Automated tests + QA evidence report |
 | `growth-research` | Discipline (`marketing`) | Inline (4-stage; `marketing`) | `docs/marketing/` |
 | `ux-spec` | Discipline (`design`) | Inline (4-stage; `design`) | `docs/design/` |
 | `writing-skills` | Meta | Inline + `subagent(agent: "general")` pressure tests | `home/.config/opencode/skills/<id>/SKILL.md` |

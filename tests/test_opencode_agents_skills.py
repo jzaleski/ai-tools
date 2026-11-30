@@ -17,7 +17,7 @@ EXPECTED_AGENTS: tuple[str, ...] = (
     "engineer",
     "analyst",
     "product",
-    "qa",
+    "quality",
     "support",
     "marketing",
     "design",
@@ -26,7 +26,7 @@ SPECIALIST_AGENTS: tuple[str, ...] = (
     "engineer",
     "analyst",
     "product",
-    "qa",
+    "quality",
     "support",
     "marketing",
     "design",
@@ -870,11 +870,11 @@ class TestValidatorCatchesBreaks(unittest.TestCase):
         )
 
         # Trailing subagent executive ask overrides earlier deny
-        trailing_exec_ask = _make_valid_agent_frontmatter("qa")
-        qa_perms = trailing_exec_ask["permissions"]
-        assert isinstance(qa_perms, list)
-        qa_perms.append({"action": "subagent", "resource": "executive", "effect": "ask"})
-        ask_errors = validate_agent_frontmatter("qa", trailing_exec_ask)
+        trailing_exec_ask = _make_valid_agent_frontmatter("quality")
+        quality_perms = trailing_exec_ask["permissions"]
+        assert isinstance(quality_perms, list)
+        quality_perms.append({"action": "subagent", "resource": "executive", "effect": "ask"})
+        ask_errors = validate_agent_frontmatter("quality", trailing_exec_ask)
         self.assertTrue(
             any("executive" in err for err in ask_errors),
             f"Expected trailing executive ask to fail, got {ask_errors}",

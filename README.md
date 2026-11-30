@@ -43,7 +43,7 @@ Models are loaded from HuggingFace and quantized for efficient local inference.
 │   │   │   ├── executive.md        # Top-level cross-functional orchestrator (mode: primary)
 │   │   │   ├── marketing.md        # KPI-driven growth researcher and facilitator
 │   │   │   ├── product.md          # Semi-technical product lead (triage → backlog-shaping → handoff)
-│   │   │   ├── qa.md               # Quality assurance and regression bar-keeper
+│   │   │   ├── quality.md          # Quality assurance and regression bar-keeper
 │   │   │   └── support.md          # Inbound support and operations triage lead
 │   │   ├── skills/                 # 19 vendored self-contained skills (no external plugins)
 │   │   │   ├── analyze/            # Quantitative findings + convergence/anomaly checks (analyst stage 2)
@@ -56,7 +56,7 @@ Models are loaded from HuggingFace and quantized for efficient local inference.
 │   │   │   ├── handoff/            # Package shaped work into liftable + subagent-ready briefs (product)
 │   │   │   ├── ingest/             # Extract + clean + normalize raw files (analyst stage 1)
 │   │   │   ├── planner/            # Task decomposition + independence analysis
-│   │   │   ├── qa-verify/          # Black-box Playwright/curl/CLI verification & regression expansion (qa)
+│   │   │   ├── qa-verify/          # Black-box Playwright/curl/CLI verification & regression expansion (quality)
 │   │   │   ├── report/             # Deliver verified findings in requested formats (analyst stage 3)
 │   │   │   ├── researcher/         # Design & discovery (approval-gated)
 │   │   │   ├── reviewer/           # Spec compliance + code quality review
@@ -133,7 +133,7 @@ The project includes **8** OpenCode V2 agent configurations in `home/.config/ope
 - **engineer.md** (`mode: all`, default): Adaptive software engineer — triages task scope, then handles trivial changes directly (Path A), dispatches parallel coders for multi-file work (Path B), or runs the full researcher → planner → coder → reviewer → finisher lifecycle for larger features (Path C)
 - **analyst.md** (`mode: all`): Data pipeline analyst (renamed from the legacy data persona; may commit its own verified scripts, reports, and data artifacts) — runs raw data through ingest → analyze → report with normalization evidence gates, distribution anomaly checks, and parallel ingest fan-out
 - **product.md** (`mode: all`): Semi-technical product lead — inspects codebases read-only for real system context, manages backlogs/tickets, shapes edge-case-hardened specs (`backlog-shaping`), and packages dual-mode liftable/subagent-ready handoffs (`edit` scoped to `docs/*`)
-- **qa.md** (`mode: all`): Quality assurance and regression bar-keeper — verifies features black-box/end-to-end via Playwright, `curl`, and API/CLI probes, expands automated regression suites, and produces reproducible bug packets without editing production app code
+- **quality.md** (`mode: all`): Quality assurance and regression bar-keeper — verifies features black-box/end-to-end via Playwright, `curl`, and API/CLI probes, expands automated regression suites, and produces reproducible bug packets without editing production app code
 - **support.md** (`mode: all`): Inbound support and operations triage lead — answers technical/product inquiries by citing observed code/docs/logs, reproduces bug reports read-only with boundary evidence, and routes or tags in peers (`edit` scoped to `docs/support/*`)
 - **marketing.md** (`mode: all`): KPI-driven marketing researcher and facilitator — grounds strategy read-only in repo docs/code, conducts domain/market research, ranks KPI hypotheses, and facilitates `product`, `design`, and `analyst` (`edit` scoped to `docs/marketing/*`)
 - **design.md** (`mode: all`): UX/UI and accessibility design lead — creates user journeys, complete 7-state UI matrices, WCAG 2.1 AA accessibility specs, and Playwright-verifiable assertions (`edit` scoped to `docs/design/*`)
@@ -161,10 +161,10 @@ Workflow skills are vendored locally under `home/.config/opencode/skills/` (**19
 | `researcher` | Design & discovery — clarifying questions, approach proposals, spec writing with user approval gate |
 | `planner` | Task decomposition with exact file paths, signatures, commands, and parallel-dispatch independence analysis |
 | `coder` | Sub-agent implementer — TDD, self-review, structured status reporting |
-| `debugging` | Root cause analysis for bugs, test failures, or unexpected behavior (also used read-only by `qa` and `support`) |
+| `debugging` | Root cause analysis for bugs, test failures, or unexpected behavior (also used read-only by `quality` and `support`) |
 | `reviewer` | Dual-mode review — spec compliance (did they build what was asked?) then code quality |
 | `finisher` | Verify tests, detect workspace state, present merge/PR options, execute with cleanup |
-| `test-driven-development` | Red-Green-Refactor iron law and good test guidelines before writing production code (also used by `qa`) |
+| `test-driven-development` | Red-Green-Refactor iron law and good test guidelines before writing production code (also used by `quality`) |
 | `verification-before-completion` | Evidence-before-claims gate function and rationalization prevention before any completion claim (shared across all 8 agents) |
 
 **Analyst** (3 skills, orchestrated by `analyst`):
@@ -187,7 +187,7 @@ Workflow skills are vendored locally under `home/.config/opencode/skills/` (**19
 
 | Skill | Purpose |
 |-------|---------|
-| `qa-verify` | Four-stage black-box verification pipeline (`qa`): coverage & risk audit → live Playwright/`curl`/CLI probing → regression test expansion → QA evidence report & reproducible bug packets |
+| `qa-verify` | Four-stage black-box verification pipeline (`quality`): coverage & risk audit → live Playwright/`curl`/CLI probing → regression test expansion → QA evidence report & reproducible bug packets |
 | `growth-research` | Four-stage KPI & positioning pipeline (`marketing`): read-only product grounding → domain/market research & baselines → ranked KPI hypotheses → cross-functional facilitation brief (`docs/marketing/`) |
 | `ux-spec` | Four-stage UX/UI design pipeline (`design`): existing UI & token audit → user journeys & flows → complete 7-state UI matrix → WCAG 2.1 AA accessibility & Playwright-verifiable assertions (`docs/design/`) |
 
@@ -397,7 +397,7 @@ The OpenCode V2 setup provides an 8-persona agentic organization: one top-level 
          ┌──────────┬──────────┬───────┴────┬──────────┬──────────┬──────────┐
          ▼          ▼          ▼            ▼          ▼          ▼          ▼
    ┌──────────┐┌──────────┐┌────────┐┌──────────┐┌─────────┐┌───────────┐┌────────┐
-   │ engineer ││ analyst  ││product ││    qa    ││ support ││ marketing ││ design │
+   │ engineer ││ analyst  ││product ││ quality  ││ support ││ marketing ││ design │
    │(default) ││(mode:all)││(mode:  ││(mode:all)││(mode:   ││(mode:all) ││(mode:  │
    │Path A/B/C││ingest →  ││ all)   ││E2E / cov ││ all)    ││KPI/growth ││ all)   │
    │lifecycle ││analyze → ││backlog ││Playwr. / ││bugs/info││research & ││UX/UI & │
@@ -439,10 +439,10 @@ Each provider's `settings.baseURL` ships templated with the `server-hostname-or-
 | `engineer` | `all` (default) | Adaptive scope triage — direct edits (Path A), parallel `coder` dispatch (Path B), or full `researcher` → `planner` → `coder` → `reviewer` ×2 → `finisher` lifecycle (Path C); skill authoring via `writing-skills` | Open `edit`, denies `subagent: executive` / `engineer`; Path A/B working tree (Path A may commit when safe); Path C feature branch + commits/PR |
 | `analyst` | `all` | Staged data pipeline — parallel `ingest` (evidence-gated normalization) → single-pass `analyze` (reconciliation & anomaly checks) → verified `report` | Open `edit` (hard constraint: read-only raw inputs & app code), denies `subagent: executive` / `analyst`; may commit own verified scripts/reports/artifacts; requested format or Markdown fallback in subagent mode |
 | `product` | `all` | Semi-technical product lead — codebase-grounded `triage` → `backlog-shaping` (edge cases, backwards-compatibility check, single checkable tickets via MCP/`gh`/`docs/scopes/`) → dual-mode `handoff` | `edit` scoped to `docs/*`, denies `subagent: executive` / `product`; inline triage + `docs/scopes/` + liftable & `subagent`-ready `docs/handoffs/` |
-| `qa` | `all` | Outside-in quality & regression bar-keeper — `qa-verify` (coverage audit → live Playwright/`curl`/CLI probing → automated regression expansion → QA evidence report), `debugging`, `test-driven-development` | Open `edit` for tests/reports (hard constraint: never edits production app code), denies `subagent: executive` / `qa`; pass/fail matrices, regression tests, reproducible bug packets |
+| `quality` | `all` | Outside-in quality & regression bar-keeper — `qa-verify` (coverage audit → live Playwright/`curl`/CLI probing → automated regression expansion → QA evidence report), `debugging`, `test-driven-development` | Open `edit` for tests/reports (hard constraint: never edits production app code), denies `subagent: executive` / `quality`; pass/fail matrices, regression tests, reproducible bug packets |
 | `support` | `all` | Inbound support & operations triage — `triage`, cited codebase/doc/log answers, read-only `debugging` reproductions, and evidence-backed peer routing | `edit` scoped to `docs/support/*`, denies `subagent: executive` / `support`; cited inline answers, reproducible bug packets, optional runbooks under `docs/support/` |
 | `marketing` | `all` | KPI-driven researcher & facilitator — `growth-research` (read-only product grounding → web/market research & `analyst` baselines → ranked KPI hypotheses → facilitation brief) | `edit` scoped to `docs/marketing/*`, denies `subagent: executive` / `marketing`; briefs under `docs/marketing/` + scoped asks for `product`, `design`, `analyst` |
-| `design` | `all` | UX/UI, interaction architecture & accessibility lead — `ux-spec` (existing UI/token audit → user journeys → complete 7-state UI matrix → WCAG 2.1 AA & Playwright-verifiable assertions) | `edit` scoped to `docs/design/*`, denies `subagent: executive` / `design`; buildable UX specs under `docs/design/` for `engineer` and `qa` |
+| `design` | `all` | UX/UI, interaction architecture & accessibility lead — `ux-spec` (existing UI/token audit → user journeys → complete 7-state UI matrix → WCAG 2.1 AA & Playwright-verifiable assertions) | `edit` scoped to `docs/design/*`, denies `subagent: executive` / `design`; buildable UX specs under `docs/design/` for `engineer` and `quality` |
 
 ### Disabled Built-in Agents
 
@@ -478,7 +478,7 @@ opencode --agent executive --prompt "audit checkout friction, improve conversion
 opencode --agent engineer --prompt "implement this feature"
 opencode --agent analyst --prompt "ingest and analyze these CSV/PDF files"
 opencode --agent product --prompt "review open issues and shape the next sprint ticket"
-opencode --agent qa --prompt "run Playwright and curl verification and expand regression coverage"
+opencode --agent quality --prompt "run Playwright and curl verification and expand regression coverage"
 opencode --agent support --prompt "investigate why webhook retries are failing in this repo"
 opencode --agent marketing --prompt "research competitive positioning and propose KPI hypotheses"
 opencode --agent design --prompt "specify UX flows, all UI states, and WCAG 2.1 AA requirements"

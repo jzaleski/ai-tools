@@ -105,7 +105,7 @@ Skip any step = lying, not verifying
 
 ## When To Apply
 
-**Applies across all 8 agents** (`executive`, `engineer`, `analyst`, `product`, `qa`, `support`, `marketing`, `design`) — whether verifying code and tests, live QA probes, data pipelines, support answers, specs, research citations, or synthesized subagent reports.
+**Applies across all 8 agents** (`executive`, `engineer`, `analyst`, `product`, `quality`, `support`, `marketing`, `design`) — whether verifying code and tests, live QA probes, data pipelines, support answers, specs, research citations, or synthesized subagent reports.
 
 **ALWAYS before:**
 - ANY variation of success/completion claims

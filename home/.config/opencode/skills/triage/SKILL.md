@@ -39,11 +39,11 @@ Classify each distinct ask into **exactly one** of these **9 buckets** (7 specia
   - Trivial fixes, dependency updates, typo corrections, or scoped code refactors.
 - **Recommended Next Step:** Tag in `subagent(agent: "engineer")` (with `Delegation chain`) or route to `engineer` (Path A trivial change, Path B parallel tasks, or Path C full lifecycle).
 
-### 3. `qa`
+### 3. `quality`
 - **Explicit Criteria:**
   - End-to-end, browser (Playwright), HTTP (`curl`), API contract, or CLI black-box verification of a feature or release.
   - Test coverage audits and incremental regression test suite expansion.
-- **Recommended Next Step:** Tag in `subagent(agent: "qa")` (with `Delegation chain`) or route to `qa` (`skills/qa-verify`).
+- **Recommended Next Step:** Tag in `subagent(agent: "quality")` (with `Delegation chain`) or route to `quality` (`skills/qa-verify`).
 
 ### 4. `support`
 - **Explicit Criteria:**
@@ -88,7 +88,7 @@ Classify each distinct ask into **exactly one** of these **9 buckets** (7 specia
 |---|---|---|---|
 | **`product`** | `product` (`skills/backlog-shaping`) | Ambiguous feature/workflow ask, backlog review, prioritization, or unsettled requirements | Run `skills/backlog-shaping` or tag in `subagent(agent: "product")` |
 | **`engineer`** | `engineer` | Well-specified technical task, verified reproducible bug fix, or clear refactor | Tag in `subagent(agent: "engineer")` or route to `engineer` |
-| **`qa`** | `qa` | E2E/Playwright/`curl` verification, contract checks, or regression coverage expansion | Tag in `subagent(agent: "qa")` or route to `qa` |
+| **`quality`** | `quality` | E2E/Playwright/`curl` verification, contract checks, or regression coverage expansion | Tag in `subagent(agent: "quality")` or route to `quality` |
 | **`support`** | `support` | Info question ("how does X work?") or unverified bug report needing repro/investigation | Tag in `subagent(agent: "support")` or route to `support` |
 | **`analyst`** | `analyst` | Raw file ingestion, quantitative analysis, reconciliation, or structured reporting | Tag in `subagent(agent: "analyst")` or route to `analyst` |
 | **`marketing`** | `marketing` | KPI/growth/positioning goal requiring market research & cross-functional facilitation | Tag in `subagent(agent: "marketing")` or route to `marketing` |
@@ -111,7 +111,7 @@ Bounded and short — a fast routing decision, not a document. Render it inline.
 | Section | Cap | Purpose |
 |---|---|---|
 | **Request Summary** | 1–3 sentences | Restate the inbound request in neutral terms |
-| **Classification** | 1 line | Exactly one of the 9 buckets (`product` / `engineer` / `qa` / `support` / `analyst` / `marketing` / `design` / `needs-info` / `not-actionable`) |
+| **Classification** | 1 line | Exactly one of the 9 buckets (`product` / `engineer` / `quality` / `support` / `analyst` / `marketing` / `design` / `needs-info` / `not-actionable`) |
 | **Rationale** | 1–3 bullets | Concrete signals justifying this bucket |
 | **Recommended Next Step** | 1 line | Concrete destination pointer (e.g., `→ tag in subagent(agent: "support")` or `→ run skill(id: "backlog-shaping")`) |
 | **Action Mode** | 1 line | `run-locally`, `tag-in via subagent(agent: "<target>")` (with `Delegation chain`), or `surface-to-user` (with reason) |
@@ -148,7 +148,7 @@ Watch out for these anti-patterns and shortcuts during triage:
 | "I can quickly shape requirements while triaging" | Triage is a fast front door, not a shaping session. Unstructured shaping produces premature commitments; route to `product` (`skills/backlog-shaping`). |
 | "It sounds technical, so send it straight to `engineer`" | Technical-sounding asks often hide unresolved UX, compatibility, or scope questions. If requirements are unsettled, route to `product`; if it's an unverified bug report, route to `support`. |
 | "The request is short, so it must be a quick `engineer` task" | Brevity is not simplicity. "Add OAuth" is two words and major product/architectural work. Route by settled clarity, not word count. |
-| "Someone asked to test the checkout flow — send to `engineer`" | Black-box E2E/Playwright verification and regression coverage expansion belong to `qa`, not `engineer`. |
+| "Someone asked to test the checkout flow — send to `engineer`" | Black-box E2E/Playwright verification and regression coverage expansion belong to `quality`, not `engineer`. |
 | "They asked to improve conversion — send straight to `engineer` or `design`" | Open-ended KPI/growth goals need domain grounding and hypothesis framing first — route to `marketing`, which facilitates `product`, `design`, and `analyst`. |
 | "I'll guess what they meant instead of classifying `needs-info`" | Guessing routes work to the wrong specialist and wastes turns. Use `needs-info` with crisp, targeted questions. |
 | "This touches two domains, so I'll invent a combined bucket" | Split multi-ask requests into separate items and classify each into exactly one bucket. |

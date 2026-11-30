@@ -20,7 +20,7 @@ Write the test first. Watch it fail. Write minimal code to pass.
 - Bug fixes
 - Refactoring
 - Behavior changes
-- Regression & E2E tests added by `qa` (prove the test catches broken behavior and obeys the *Writing Good Tests* principles — real behavior, independent expectations, no flaky sleeps)
+- Regression & E2E tests added by `quality` (prove the test catches broken behavior and obeys the *Writing Good Tests* principles — real behavior, independent expectations, no flaky sleeps)
 
 **Exceptions (ask the user):**
 - Throwaway prototypes
