@@ -118,6 +118,8 @@ Stop and pause rather than silently imposing UX trade-offs:
 
 ## Report Format
 
+When running as a dispatched `subagent`, wrap or map the domain report below into the calling agent's Standardized Peer Return Contract (`Status`, `Summary`, `Deliverables / Artifacts`, `Verification Evidence`, `Open Decisions / Risks`, `Suggested Next Peer`) so there is no dual-template ambiguity.
+
 When done, report using this exact structure:
 
 ```text
