@@ -513,7 +513,7 @@ opencode [options] [directory]
 - Still accepts `--model`/`-m` and `--agent` on the TUI, translating them into config content
 - Persists the last top-level session ID to `.last-opencode-session` in the git repo root after each TUI run (looked up via `opencode session list`)
 - Resumes via `--continue`/`-c` by reading the persisted session ID (works even after moving the repo); falls back to OpenCode's native `--continue` when no ID is persisted
-- Sets default CLI settings via `OPENCODE_CLI_CONFIG_CONTENT` (disables tabs by default: `{"tabs":{"mode":"off"}}`) to preserve legacy single-session behavior, while merging any pre-existing `OPENCODE_CLI_CONFIG_CONTENT` overrides
+- Sets default CLI settings via `OPENCODE_CLI_CONFIG_CONTENT` (tabs mode `auto` by default: `{"tabs":{"mode":"auto"}}`), while merging any pre-existing `OPENCODE_CLI_CONFIG_CONTENT` overrides
 - Propagates OpenCode's exit code
 
 **Subcommand handling:**
@@ -545,6 +545,7 @@ Commit a `.opencode-config` JSON file to a repo root (or a subdirectory) to set 
 
 **Environment Variables:**
 - `RESET_OPENCODE_HISTORY` — Clear recent models, favorites, and variant selections on each invocation (default: `true`)
+- `RESET_OPENCODE_TABS` — On a fresh TUI launch, drop the current directory's saved tabs; not applied when resuming with `--continue`/`-c` or `--session`/`-s` (default: `true`)
 
 ### Configuration Notes
 

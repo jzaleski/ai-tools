@@ -44,7 +44,7 @@ cli_env_json() { jq -cS . < "$work/log.cli_env" 2>/dev/null || cat "$work/log.cl
 echo '{"model":"p/home-model","agent":"home-agent"}' > "$work/home/.opencode-config"
 run "$work/plain"
 check "home config -> env" '{"default_agent":"home-agent","model":"p/home-model"}' "$(env_json)"
-check "default cli config -> tabs off" '{"tabs":{"mode":"off"}}' "$(cli_env_json)"
+check "default cli config -> tabs auto" '{"tabs":{"mode":"auto"}}' "$(cli_env_json)"
 check "standalone injected (tui)" "--standalone" "$(args)"
 
 # 2. Repo root overrides home (layered), cwd overrides repo root
@@ -65,7 +65,7 @@ check "cli flags stripped" "--standalone" "$(args)"
 OPENCODE_CONFIG_CONTENT='{"model":"p/env","snapshots":false}' run "$work/repo" --agent a1
 check "env merged" '{"default_agent":"a1","model":"p/env","snapshots":false}' "$(env_json)"
 OPENCODE_CLI_CONFIG_CONTENT='{"theme":{"mode":"dark"}}' run "$work/repo"
-check "cli env merged over default" '{"tabs":{"mode":"off"},"theme":{"mode":"dark"}}' "$(cli_env_json)"
+check "cli env merged over default" '{"tabs":{"mode":"auto"},"theme":{"mode":"dark"}}' "$(cli_env_json)"
 
 # 5. --server suppresses --standalone; explicit --standalone not duplicated
 run "$work/repo" --server http://x
@@ -119,5 +119,33 @@ check "--prompt agent -> env" "product" "$(jq -r .default_agent < "$work/log.env
 
 # 13. Exit code propagated
 STUB_EXIT=3 run "$work/plain"; check "exit code" 3 "$?"
+
+# 14. Tab reset: fresh launch clears only this directory's tabs; resume keeps them
+tabs_file="$work/home/.local/state/opencode/latest/tui/tabs.json"
+mkdir -p "$(dirname "$tabs_file")"
+tabs_seed() {
+  printf '%s' "{\"global\":{\"tabs\":[],\"unread\":{}},\"cwd\":{\"$work/repo\":{\"tabs\":[{\"sessionID\":\"ses_a\",\"title\":\"a\"}],\"unread\":{}},\"$work/other\":{\"tabs\":[{\"sessionID\":\"ses_b\",\"title\":\"b\"}],\"unread\":{}}}}" > "$tabs_file"
+}
+tabs_keys() { jq -cS '.cwd | keys' "$tabs_file"; }
+tabs_seed
+run "$work/repo"
+check "fresh launch clears this dir's tabs" "[\"$work/other\"]" "$(tabs_keys)"
+check "other dir's tabs kept" "ses_b" "$(jq -r --arg d "$work/other" '.cwd[$d].tabs[0].sessionID' "$tabs_file")"
+check "no tmp files left (tabs)" "" "$(ls "$(dirname "$tabs_file")" | grep -v '^tabs.json$')"
+
+tabs_seed
+run "$work/repo" --continue
+check "--continue keeps tabs" "$work/other $work/repo" "$(tabs_keys | jq -r 'join(" ")')"
+tabs_seed
+run "$work/repo" -s ses_a
+check "--session keeps tabs" "$work/other $work/repo" "$(tabs_keys | jq -r 'join(" ")')"
+
+tabs_seed
+(cd "$work/repo" && RESET_OPENCODE_TABS=false HOME="$work/home" XDG_STATE_HOME= PATH="$work/bin:$PATH" STUB_LOG="$work/log" bash "$script")
+check "RESET_OPENCODE_TABS=false keeps tabs" "$work/other $work/repo" "$(tabs_keys | jq -r 'join(" ")')"
+
+rm -f "$tabs_file"
+run "$work/repo"
+check "missing tabs file is a no-op" "" "$(ls "$(dirname "$tabs_file")" 2>/dev/null)"
 
 echo; echo "$pass passed, $fail failed"; [[ $fail -eq 0 ]]

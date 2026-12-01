@@ -15,9 +15,9 @@
 #   4. Persists the last session ID to .last-opencode-session in the repo root
 #      and resumes it via --continue, which keeps working even after the repo
 #      is moved to a different location on the filesystem
-#   5. Sets default CLI configuration via OPENCODE_CLI_CONFIG_CONTENT (disabling
-#      tabs by default to preserve legacy single-session behavior), merging
-#      any pre-existing OPENCODE_CLI_CONFIG_CONTENT over the default
+#   5. Sets default CLI configuration via OPENCODE_CLI_CONFIG_CONTENT (tabs
+#      mode "auto" by default), merging any pre-existing
+#      OPENCODE_CLI_CONFIG_CONTENT over the default
 #
 # Why OPENCODE_CONFIG_CONTENT: the OpenCode 2.x TUI no longer accepts --model or
 # --agent. Config content is read by the server, which is why --standalone
@@ -63,8 +63,13 @@ git_cmd=$(command -v git 2> /dev/null || echo -n);
 # RESET_OPENCODE_HISTORY:
 #   - "true" (default): clear recent models, favorites, and variant selections
 #   - "false": preserve them across sessions
+# RESET_OPENCODE_TABS:
+#   - "true" (default): a fresh TUI launch drops this directory's saved tabs
+#     (not applied when resuming with --continue/-c or --session/-s)
+#   - "false": keep saved tabs across launches
 
 reset_opencode_history=${RESET_OPENCODE_HISTORY:-"true"};
+reset_opencode_tabs=${RESET_OPENCODE_TABS:-"true"};
 
 # =============================================================================
 # ARGUMENT CLASSIFICATION
@@ -118,6 +123,7 @@ fi
 
 opencode_session_file="${repo_root:-$target_dir}/.last-opencode-session";
 opencode_model_state_file="${XDG_STATE_HOME:-$HOME/.local/state}/opencode/model.json";
+opencode_tabs_state_file="${XDG_STATE_HOME:-$HOME/.local/state}/opencode/latest/tui/tabs.json";
 
 # =============================================================================
 # ARGUMENT REWRITING
@@ -131,6 +137,7 @@ cli_model="";
 cli_agent="";
 has_standalone_arg=0;
 has_server_url_arg=0;
+has_resume_arg=0;
 new_args=();
 i=0;
 while [ "$i" -lt "${#args[@]}" ]; do
@@ -145,6 +152,7 @@ while [ "$i" -lt "${#args[@]}" ]; do
   case "$arg" in
     --standalone)         has_standalone_arg=1 ;;
     --server|--server=*)  has_server_url_arg=1 ;;
+    --continue|-c|--session|-s|--session=*) has_resume_arg=1 ;;
   esac
 
   if [ "$mode" = "tui" ]; then
@@ -235,11 +243,11 @@ fi
 # =============================================================================
 # CLI CONFIG CONTENT (DEFAULTS)
 # =============================================================================
-# Set default CLI settings (disable tabs to preserve legacy single-session
-# behavior). Merges any pre-existing OPENCODE_CLI_CONFIG_CONTENT over this
-# default so user overrides still apply.
+# Set default CLI settings (tabs.mode "auto": show tabs when the terminal
+# supports them; values are off|on|auto). Merges any pre-existing
+# OPENCODE_CLI_CONFIG_CONTENT over this default so user overrides still apply.
 
-default_cli_config='{"tabs":{"mode":"off"}}';
+default_cli_config='{"tabs":{"mode":"auto"}}';
 if [ -n "${OPENCODE_CLI_CONFIG_CONTENT:-}" ]; then
   if "$jq_cmd" -e 'type == "object"' <<< "$OPENCODE_CLI_CONFIG_CONTENT" > /dev/null 2>&1; then
     export OPENCODE_CLI_CONFIG_CONTENT=$("$jq_cmd" -cn \
@@ -267,6 +275,27 @@ if [ "$reset_opencode_history" = "true" ] && [ -f "$opencode_model_state_file" ]
       mv "$model_state_tmp" "$opencode_model_state_file";
     else
       rm -f "$model_state_tmp";
+    fi
+fi
+
+# =============================================================================
+# TAB STATE RESET
+# =============================================================================
+# Drop this directory's saved tabs so a fresh launch opens without restoring
+# previous tabs. Skipped when resuming (--continue/-c or --session/-s), since
+# the point of a resume is to return to the existing tab. Only the entry for
+# target_dir (logical and physical path) is removed; other directories' tabs
+# are left alone.
+
+if [ "$mode" = "tui" ] && [ "$reset_opencode_tabs" = "true" ] && [ "$has_resume_arg" -eq 0 ] && [ -f "$opencode_tabs_state_file" ]; then
+  target_dir_physical=$(cd "$target_dir" && pwd -P);
+  tabs_state_tmp=$(mktemp "$opencode_tabs_state_file.XXXXXX") && \
+    if "$jq_cmd" --arg l "$target_dir" --arg p "$target_dir_physical" \
+      'if (.cwd | type) == "object" then .cwd |= with_entries(select(.key != $l and .key != $p)) else . end' \
+      "$opencode_tabs_state_file" > "$tabs_state_tmp"; then
+      mv "$tabs_state_tmp" "$opencode_tabs_state_file";
+    else
+      rm -f "$tabs_state_tmp";
     fi
 fi
 

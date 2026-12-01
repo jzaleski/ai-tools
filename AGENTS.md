@@ -242,10 +242,11 @@ Set `"disabled": false` in `opencode.json` to activate. Playwright and Google Cl
 
 - Always adds `--standalone` (private server) for the TUI, `run`, and `mini`, unless `--standalone`/`--server` is passed; other subcommands pass through untouched
 - Clears `recent`, `favorite`, and `variant` in OpenCode's `model.json` on each invocation (configurable via `RESET_OPENCODE_HISTORY`)
+- Drops the current directory's saved tabs from `tui/tabs.json` on a fresh TUI launch, so it opens without restoring prior tabs; skipped when resuming with `--continue`/`-c` or `--session`/`-s` (configurable via `RESET_OPENCODE_TABS`)
 - Layers `.opencode-config` (JSON: `model`, `agent`) from `~` → repo root → current directory (closest wins) and exports the result as `OPENCODE_CONFIG_CONTENT` (`agent` → `default_agent`). A pre-existing `OPENCODE_CONFIG_CONTENT` and TUI `--model`/`-m`/`--agent` flags override the files; invalid JSON logs a warning to stderr and is otherwise ignored. Unlike `.last-opencode-session` (per-user, gitignored), `.opencode-config` is meant to be committed
 - `--standalone` is required for config content to apply: a private server inherits the wrapper's environment, the shared background service does not
 - Persists the last top-level session ID (via `opencode session list --format json`) to `.last-opencode-session` in the git repo root; `--continue`/`-c` resumes it via `--session <id>`
-- Sets default CLI config via `OPENCODE_CLI_CONFIG_CONTENT` (tabs disabled by default, `{"tabs":{"mode":"off"}}`) to preserve legacy single-session behavior, while merging any pre-existing `OPENCODE_CLI_CONFIG_CONTENT` overrides
+- Sets default CLI config via `OPENCODE_CLI_CONFIG_CONTENT` (tabs mode `auto` by default, `{"tabs":{"mode":"auto"}}`), while merging any pre-existing `OPENCODE_CLI_CONFIG_CONTENT` overrides
 - Required binaries (all installed via bootstrap): `jq`, `opencode`; `git` optional
 
 ---
