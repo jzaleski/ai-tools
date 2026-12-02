@@ -30,11 +30,13 @@ if [ $(uname) = "Darwin" ]; then
       btop \
       curl \
       git \
+      gitleaks \
       jq \
       htop \
       llama.cpp \
       nvtop \
       openssl \
+      osv-scanner \
       readline \
       sqlite \
       wget \

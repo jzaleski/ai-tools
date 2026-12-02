@@ -22,7 +22,7 @@ coverage. This skill runs a four-stage, evidence-gated verification pipeline:
 
 - **Real behavior over mocks.** Black-box probes hit the real running system (HTTP server, browser DOM, CLI binary) wherever possible.
 - **No flaky waits.** Automated tests must use condition-based waiting (explicit locator assertions, polling for readiness, deterministic signals) — never arbitrary `sleep()` delays.
-- **Respect delegation chains.** When tagging in `engineer`, `product`, or `design` via `subagent`, pass the current `Delegation chain` and never invoke an agent already in the chain.
+- **Respect delegation chains.** When tagging in `engineer`, `product`, `design`, or `security` via `subagent`, pass the current `Delegation chain` and never invoke an agent already in the chain.
 - **No silent installs or destructive mutations.** Surface missing test dependencies or destructive test-environment requirements before acting.
 
 ## Phase 1: Coverage & Risk Audit
@@ -38,7 +38,7 @@ existing coverage is thin.
 2. **Audit existing test suites** (`tests/`, `e2e/`, `*.spec.*`, `*.test.*`):
    - Which target paths already have automated assertions?
    - Which assertions test real end-to-end behavior vs. heavily mocked unit internals?
-   - What critical gaps exist across: happy path, empty states, malformed/boundary inputs, error handling, permission checks, and prior bug regressions?
+   - What critical gaps exist across: happy path, empty states, malformed/boundary inputs, error handling, state/validation transitions, and prior bug regressions?
 3. **Define the verification matrix** (concise list of scenarios to probe live and which gaps warrant durable automated tests).
 
 **Phase 1 Exit Gate:** You have a concrete list of target flows, identified coverage gaps, and the exact commands/tools you will use to probe them.
@@ -58,8 +58,9 @@ scenario in your matrix.
 1. **Happy path:** Primary expected user/API/CLI workflow end-to-end.
 2. **Empty & boundary states:** Empty lists, zero/max values, special characters, missing optional fields, pagination edges.
 3. **Error & invalid input states:** Validation failures, malformed payloads, network/upstream failures, non-existent IDs (verify clean status codes and error messages, no unhandled stack traces).
-4. **Auth & permission boundaries** (when applicable): Unauthenticated requests, unauthorized roles, expired sessions.
-5. **Regression checks:** Adjacent flows that share state, routes, config, or schemas with the changed feature.
+4. **Regression checks:** Adjacent flows that share state, routes, config, or schemas with the changed feature.
+
+Security, auth/permission boundary probing, secrets detection, and CVE audits belong to `security` (`skills/security-audit`). If functional probing surfaces a suspected auth bypass or sensitive-data exposure, record the observed symptom and tag in `security`.
 
 **When a defect reproduces:**
 - Stop probing unrelated tweaks until you capture a minimal, deterministic reproduction.
@@ -89,7 +90,7 @@ automated tests so future changes cannot silently break them.
 ## Phase 4: QA Evidence Report
 
 Compile all empirical results into a structured report that is immediately
-actionable by humans, `executive`, `engineer`, `product`, or `design`.
+actionable by humans, `executive`, `engineer`, `product`, `design`, or `security`.
 
 - **Pass/Fail Matrix:** Every probed scenario with tool/command, expected outcome, observed outcome, and status (`PASS` / `FAIL` / `BLOCKED`).
 - **Coverage Delta:** Exact test files added or modified, number of new assertions, and full suite command + result.
@@ -99,12 +100,13 @@ actionable by humans, `executive`, `engineer`, `product`, or `design`.
   - **Expected:** Cited spec, contract, or prior behavior
   - **Observed:** Exact status code, error text, console log, or screenshot/trace path
   - **Failing Regression Test:** Path and test name (if codified)
-  - **Target Peer:** `engineer` (verified code defect), `product` (ambiguous/conflicting expected behavior), or `design` (visual/UX/accessibility regression)
+  - **Target Peer:** `engineer` (verified code defect), `product` (ambiguous/conflicting expected behavior), `design` (visual/UX/accessibility regression), or `security` (suspected auth/permission bypass, sensitive-data exposure, or security flaw)
 
 **Peer Tag-In Rules:**
 - When running interactively or authorized to follow through, tag in `subagent(agent: "engineer")` with the reproducible bug packet and failing regression test (include `Delegation chain`).
 - When observed behavior conflicts with an ambiguous or missing requirement, tag in `subagent(agent: "product")` — or escalate if a product/compatibility decision is required.
 - When visual layout, state handling, or WCAG accessibility regresses, tag in `subagent(agent: "design")`.
+- When functional probing surfaces suspected auth/permission bypasses, sensitive-data exposure, or security flaws, record the observed symptom and tag in `subagent(agent: "security")` (with `Delegation chain`).
 
 ## Escalation & When You're in Over Your Head
 
@@ -142,17 +144,17 @@ Open Decisions / Risks:
 - [ambiguous specs, untested environments, flaky dependencies, or "none"]
 
 Suggested Next Peer:
-- [engineer / product / design + reason, or "none"]
+- [engineer / product / design / security + reason, or "none"]
 ```
 
 ## Red Flags
 
 | Thought | Reality |
 |---|---|
-| "The unit tests pass, so the feature works end-to-end" | Unit tests mock boundaries. Live black-box probes catch broken wiring, serialization, auth, routing, and browser runtime errors. |
+| "The unit tests pass, so the feature works end-to-end" | Unit tests mock boundaries. Live black-box probes catch broken wiring, serialization, routing, and browser runtime errors. |
 | "I can just tweak this one line in app code so my QA check passes" | QA never patches production app code. File a reproducible bug packet and failing test for `engineer`. |
 | "I'll add a `sleep(2)` so the Playwright test stops flaking" | Arbitrary sleeps hide race conditions and make suites slow and brittle. Wait on explicit DOM, network, or state predicates. |
-| "The happy path returned 200 OK, so verification is complete" | Most production bugs live in empty states, malformed inputs, auth edges, and regressions on adjacent flows. |
+| "The happy path returned 200 OK, so verification is complete" | Most production bugs live in empty states, malformed inputs, and regressions on adjacent flows. |
 | "It worked when I checked it earlier before the last edit" | Stale output is not evidence. Re-run the probe and suite fresh in this turn. |
 
 ## Common Rationalizations

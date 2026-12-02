@@ -24,7 +24,7 @@ The only time to ask a question during triage is when a single answer would clea
 
 ## Routing Destinations & Explicit Criteria
 
-Classify each distinct ask into **exactly one** of these **9 buckets** (7 specialist lanes + 2 terminal outcomes):
+Classify each distinct ask into **exactly one** of these **10 buckets** (8 specialist lanes + 2 terminal outcomes):
 
 ### 1. `product` (`skills/backlog-shaping`)
 - **Explicit Criteria:**
@@ -69,13 +69,19 @@ Classify each distinct ask into **exactly one** of these **9 buckets** (7 specia
   - Visual/UX reviews, complete UI state design (empty/loading/error/responsive), or WCAG accessibility audits.
 - **Recommended Next Step:** Tag in `subagent(agent: "design")` (with `Delegation chain`) or route to `design` (`skills/ux-spec`).
 
-### 8. `needs-info`
+### 8. `security` (`skills/security-audit`)
+- **Explicit Criteria:**
+  - Secrets or credential leak checks (`gitleaks`), dependency/CVE vulnerability audits (`osv-scanner`), or black-box security posture reviews.
+  - Auth/permission boundary probing, exposure/hardening checks (headers, CORS, cookies, bind address), or suspected security vulnerabilities/incidents.
+- **Recommended Next Step:** Tag in `subagent(agent: "security")` (with `Delegation chain`) or route to `security` (`skills/security-audit`).
+
+### 9. `needs-info`
 - **Explicit Criteria:**
   - The request is too vague, fragmented, or empty to evaluate actionability or pick a lane without guessing.
   - Missing essential context (e.g., affected component, environment, goal, or reproduction context) without which routing is speculation.
 - **Recommended Next Step:** Return to the requester (or return `Status: NEEDS_HUMAN_DECISION` when running as a subagent) with the targeted questions listed.
 
-### 9. `not-actionable`
+### 10. `not-actionable`
 - **Explicit Criteria:**
   - Out of scope for the product or organization.
   - Exact duplicate of an already active or recently completed work item.
@@ -93,6 +99,7 @@ Classify each distinct ask into **exactly one** of these **9 buckets** (7 specia
 | **`analyst`** | `analyst` | Raw file ingestion, quantitative analysis, reconciliation, or structured reporting | Tag in `subagent(agent: "analyst")` or route to `analyst` |
 | **`marketing`** | `marketing` | KPI/growth/positioning goal requiring market research & cross-functional facilitation | Tag in `subagent(agent: "marketing")` or route to `marketing` |
 | **`design`** | `design` | UX/UI flows, visual/interaction specification, or WCAG accessibility audit | Tag in `subagent(agent: "design")` or route to `design` |
+| **`security`** | `security` (`skills/security-audit`) | Secrets/credential leak checks, dependency CVE audits, auth/permission boundary probing, or exposure/hardening reviews | Tag in `subagent(agent: "security")` or route to `security` |
 | **`needs-info`** | Requester / User | Missing critical context needed to classify without guessing | Return targeted questions (or `Status: NEEDS_HUMAN_DECISION`) |
 | **`not-actionable`** | Reject / Defer | Out of scope, duplicate, obsolete, or fundamentally infeasible | Reject/defer with one-line rationale |
 
@@ -111,7 +118,7 @@ Bounded and short — a fast routing decision, not a document. Render it inline.
 | Section | Cap | Purpose |
 |---|---|---|
 | **Request Summary** | 1–3 sentences | Restate the inbound request in neutral terms |
-| **Classification** | 1 line | Exactly one of the 9 buckets (`product` / `engineer` / `quality` / `support` / `analyst` / `marketing` / `design` / `needs-info` / `not-actionable`) |
+| **Classification** | 1 line | Exactly one of the 10 buckets (`product` / `engineer` / `quality` / `support` / `analyst` / `marketing` / `design` / `security` / `needs-info` / `not-actionable`) |
 | **Rationale** | 1–3 bullets | Concrete signals justifying this bucket |
 | **Recommended Next Step** | 1 line | Concrete destination pointer (e.g., `→ tag in subagent(agent: "support")` or `→ run skill(id: "backlog-shaping")`) |
 | **Action Mode** | 1 line | `run-locally`, `tag-in via subagent(agent: "<target>")` (with `Delegation chain`), or `surface-to-user` (with reason) |
@@ -149,6 +156,7 @@ Watch out for these anti-patterns and shortcuts during triage:
 | "It sounds technical, so send it straight to `engineer`" | Technical-sounding asks often hide unresolved UX, compatibility, or scope questions. If requirements are unsettled, route to `product`; if it's an unverified bug report, route to `support`. |
 | "The request is short, so it must be a quick `engineer` task" | Brevity is not simplicity. "Add OAuth" is two words and major product/architectural work. Route by settled clarity, not word count. |
 | "Someone asked to test the checkout flow — send to `engineer`" | Black-box E2E/Playwright verification and regression coverage expansion belong to `quality`, not `engineer`. |
+| "Someone asked to check for leaked secrets, CVEs, or auth bypasses — send to `quality` or `engineer`" | Black-box security scanning (secrets, CVEs, auth/permission boundaries, exposure) belongs to `security` (`skills/security-audit`). |
 | "They asked to improve conversion — send straight to `engineer` or `design`" | Open-ended KPI/growth goals need domain grounding and hypothesis framing first — route to `marketing`, which facilitates `product`, `design`, and `analyst`. |
 | "I'll guess what they meant instead of classifying `needs-info`" | Guessing routes work to the wrong specialist and wastes turns. Use `needs-info` with crisp, targeted questions. |
 | "This touches two domains, so I'll invent a combined bucket" | Split multi-ask requests into separate items and classify each into exactly one bucket. |
@@ -160,7 +168,7 @@ Watch out for these anti-patterns and shortcuts during triage:
 ## Key Principles
 
 - Fast and single-pass — classify and route, do not shape or solve
-- Exactly one of the 9 buckets per ask (split multi-ask requests explicitly)
+- Exactly one of the 10 buckets per ask (split multi-ask requests explicitly)
 - Loop-aware — state clearly whether to run locally, tag in via `subagent(agent: "<target>")` with `Delegation chain`, or surface to the user
 - Inline-only — never write a file during triage
 - Stand-alone — triage classifies and recommends; the calling agent executes the next step
