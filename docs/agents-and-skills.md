@@ -8,7 +8,7 @@ working identically.
 
 - **Agents** live in `home/.config/opencode/agents/` and are selected with
   `opencode --agent <name>`, `.opencode-config`, or the TUI switcher. The
-  top-level `executive` agent runs with `mode: primary`; the 7 specialist agents
+  top-level `executive` agent runs with `mode: primary`; the 8 specialist agents
   run with `mode: all`, so every specialist works both as a direct user
   entrypoint and as a peer target via `subagent(agent: "<peer-id>")`.
 - **Skills** live in `home/.config/opencode/skills/<id>/SKILL.md` (single-file
@@ -19,17 +19,18 @@ working identically.
   Skills run either *inline* or inside a dispatched *subagent* via
   `subagent(agent: "general")` or `subagent(agent: "<peer-id>")`.
 
-There are **8 agents** and **20 skills**, organized into a cohesive OpenCode V2
+There are **9 agents** and **21 skills**, organized into a cohesive OpenCode V2
 agentic organization:
 
 | Agent | V2 Mode | Mechanical `permissions` | Peer Tag-In Targets | Skills |
 |---|---|---|---|---|
-| `executive` | `primary` | Deny `edit: *`; deny `subagent: executive` | `product`, `engineer`, `quality`, `support`, `analyst`, `marketing`, `design`, `explore` | `triage`, `verification-before-completion`, `diagnosing-sessions`, `working-document` *(delegates the update)* |
-| `engineer` *(default)* | `all` | Open `edit`; deny `subagent: executive`, `engineer` | `quality`, `product`, `design`, `analyst`, `general` | `researcher`, `planner`, `coder`, `debugging`, `reviewer`, `finisher`, `test-driven-development`, `verification-before-completion`, `writing-skills`, `working-document` *(workspace repos only)* |
+| `executive` | `primary` | Deny `edit: *`; deny `subagent: executive` | `product`, `engineer`, `quality`, `security`, `support`, `analyst`, `marketing`, `design`, `explore` | `triage`, `verification-before-completion`, `diagnosing-sessions`, `working-document` *(delegates the update)* |
+| `engineer` *(default)* | `all` | Open `edit`; deny `subagent: executive`, `engineer` | `quality`, `security`, `product`, `design`, `analyst`, `general` | `researcher`, `planner`, `coder`, `debugging`, `reviewer`, `finisher`, `test-driven-development`, `verification-before-completion`, `writing-skills`, `working-document` *(workspace repos only)* |
 | `analyst` | `all` | Open `edit` *(read-only raw inputs & app code by hard constraint; `docs/analyst/` workspace)*; deny `subagent: executive`, `analyst` | `engineer`, `product`, `marketing`, `general` | `ingest`, `analyze`, `report`, `verification-before-completion`, `working-document` |
-| `product` | `all` | Open `edit` *(behavioral scope: never app code/tests/CI/manifests/migrations/secrets; `docs/product/` workspace; local commits of own verified work)*; deny `subagent: executive`, `product` | `engineer`, `design`, `analyst`, `quality`, `explore` | `triage`, `backlog-shaping`, `handoff`, `verification-before-completion`, `working-document` |
-| `quality` | `all` | Open `edit` *(tests/reports only; never production app code by hard constraint; `docs/quality/` workspace; local commits of own verified work)*; deny `subagent: executive`, `quality` | `engineer`, `product`, `design`, `explore` | `qa-verify`, `debugging`, `test-driven-development`, `verification-before-completion`, `working-document` |
-| `support` | `all` | Open `edit` *(behavioral scope; `docs/support/` workspace; local commits of own verified work)*; deny `subagent: executive`, `support` | `product`, `analyst`, `quality`, `engineer`, `explore` | `triage`, `debugging`, `verification-before-completion`, `working-document` |
+| `product` | `all` | Open `edit` *(behavioral scope: never app code/tests/CI/manifests/migrations/secrets; `docs/product/` workspace; local commits of own verified work)*; deny `subagent: executive`, `product` | `engineer`, `design`, `analyst`, `quality`, `security`, `explore` | `triage`, `backlog-shaping`, `handoff`, `verification-before-completion`, `working-document` |
+| `quality` | `all` | Open `edit` *(tests/reports only; never production app code by hard constraint; `docs/quality/` workspace; local commits of own verified work)*; deny `subagent: executive`, `quality` | `engineer`, `product`, `design`, `security`, `explore` | `qa-verify`, `debugging`, `test-driven-development`, `verification-before-completion`, `working-document` |
+| `security` | `all` | Open `edit` *(behavioral scope: reports only — never app code, `tests/`, CI, manifests/lockfiles, migrations, or `.env*`; `docs/security/` workspace; local commits of own verified reports)*; deny `subagent: executive`, `security` | `engineer`, `product`, `quality`, `explore` | `security-audit`, `debugging`, `verification-before-completion`, `working-document` |
+| `support` | `all` | Open `edit` *(behavioral scope; `docs/support/` workspace; local commits of own verified work)*; deny `subagent: executive`, `support` | `product`, `analyst`, `quality`, `security`, `engineer`, `explore` | `triage`, `debugging`, `verification-before-completion`, `working-document` |
 | `marketing` | `all` | Open `edit` *(behavioral scope; `docs/marketing/` workspace; local commits of own verified work)*; deny `subagent: executive`, `marketing` | `product`, `design`, `analyst`, `explore` | `growth-research`, `verification-before-completion`, `working-document` |
 | `design` | `all` | Open `edit` *(behavioral scope; `docs/design/` workspace; local commits of own verified work)*; deny `subagent: executive`, `design` | `product`, `marketing`, `engineer`, `quality`, `explore` | `ux-spec`, `verification-before-completion`, `working-document` |
 
@@ -43,6 +44,7 @@ agentic organization:
   - [analyst](#agent-analyst)
   - [product](#agent-product)
   - [quality](#agent-quality)
+  - [security](#agent-security)
   - [support](#agent-support)
   - [marketing](#agent-marketing)
   - [design](#agent-design)
@@ -63,8 +65,9 @@ agentic organization:
   - [triage](#skill-triage)
   - [backlog-shaping](#skill-backlog-shaping)
   - [handoff](#skill-handoff)
-- [Discipline Skills — QA, Marketing & Design (3)](#discipline-skills--qa-marketing--design)
+- [Discipline Skills — QA, Security, Marketing & Design (4)](#discipline-skills--qa-security-marketing--design)
   - [qa-verify](#skill-qa-verify)
+  - [security-audit](#skill-security-audit)
   - [growth-research](#skill-growth-research)
   - [ux-spec](#skill-ux-spec)
 - [Meta Skills (2)](#meta-skills)
@@ -110,10 +113,12 @@ multi-specialist work, sequences or parallelizes specialists flat at depth 1,
 mediates `NEEDS_HUMAN_DECISION` escalations, and synthesizes verified outcomes.
 
 - **Flat depth-1 preference:** Sequences multi-stage initiatives flat
-  (`executive` → `product` → `design` → `engineer` → `quality`) rather than letting
-  specialists nest deeply, preserving `subagent_depth` headroom and clear
-  accountability. Parallelizes non-conflicting stages (e.g., `analyst` baseline
-  metrics alongside `marketing` domain research).
+  (`executive` → `product` → `design` → `engineer` → `quality` + `security` in
+  parallel) rather than letting specialists nest deeply, preserving
+  `subagent_depth` headroom and clear accountability. Parallelizes
+  non-conflicting stages (e.g., `analyst` baseline metrics alongside `marketing`
+  domain research, or `quality` alongside `security` — their write scopes do not
+  overlap).
 - **Skills:** `triage` (classify/split noisy inbound requests),
   `verification-before-completion` (verified specialist evidence before final
   summary), and `diagnosing-sessions` (forensic post-mortem when auditing a
@@ -124,8 +129,10 @@ mediates `NEEDS_HUMAN_DECISION` escalations, and synthesizes verified outcomes.
   the user, and resumes via `sessionID` or the next stage with the user's
   ruling.
 - **Guardrails:** Mechanically prohibited from editing repository files
-  (`edit: *` denied) or recursing into `executive`. Dispatches `quality` before
-  declaring user-facing changes complete when appropriate.
+  (`edit: *` denied) or recursing into `executive`. Dispatches `quality` and
+  `security` in parallel at depth 1 after `engineer` when shipping code,
+  dependencies, configs, auth, or user-facing/exposed interfaces before
+  declaring the initiative complete.
 
 <a id="agent-engineer"></a>
 ### `engineer` — Adaptive Software Engineer *(default agent)*
@@ -147,11 +154,18 @@ pick a path; and for Path C only, create a feature branch if currently on
 |---|---|---|---|
 | **A — Direct** | Single file or same-subsystem trivial change (typo, small bugfix, config tweak) | Edits inline; invokes `debugging` first if bugfix; verifies fresh via `shell` | Working tree (may commit if clearly safe) |
 | **B — Parallel Dispatch** | Multiple disconnected files/subsystems, clear requirements | Groups files by independence, dispatches parallel `coder` subagents (`subagent(agent: "general")`), verifies all changes inline | Working tree (no commit) |
-| **C — Full Lifecycle** | Ambiguous, design-required, or large interdependent features | `researcher` → `planner` → parallel `coder` batches → `reviewer` ×2 → `finisher` (continuous execution; rulings, not stalls for minor conflicts) | Feature branch with commits/PR |
+| **C — Full Lifecycle** | Ambiguous, design-required, or large interdependent features | `researcher` → `planner` → parallel `coder` batches → *(optional trigger-based `security` [+ `quality`] check)* → `reviewer` ×2 → `finisher` (continuous execution; rulings, not stalls for minor conflicts) | Feature branch with commits/PR |
 
 - **Skills:** `researcher`, `planner`, `coder`, `debugging`, `reviewer`,
   `finisher`, `test-driven-development`, `verification-before-completion`, and
   `writing-skills` (whenever creating or editing OpenCode skills).
+- **Optional pre-review security check (Path C, trigger-based):** When changes
+  touch security-sensitive surfaces (auth/permissions, dependencies/lockfiles,
+  secrets/configs, external inputs, network/bind exposure, or on explicit
+  request), `engineer` may dispatch `security` via `subagent(agent: "security")`
+  (in parallel with `quality` when applicable; their write scopes do not
+  overlap) after coder batches finish and **ahead of Phase 4 (`reviewer`)** so
+  security findings are resolved before final review and `finisher`.
 - **Interactivity & escalation:** Executes continuously without filler
   check-ins and uses *"rulings, not stalls"* (`Ruling: <what> — <why> — <cost>`)
   for minor Path C ambiguities, while always pausing (or returning
@@ -159,6 +173,8 @@ pick a path; and for Path C only, create a feature branch if currently on
   backwards compatibility, sizeable cross-cutting trade-offs, or unauthorized
   external actions (`git push`, PR/ticket mutations).
 - **Peer tag-in:** Tags in `quality` (Playwright/`curl`/E2E & regression coverage),
+  `security` (black-box `security-audit` — secrets, dependency CVEs, auth/permission
+  boundaries, exposure; can run in parallel with `quality` ahead of `reviewer`),
   `product` (scope/priority calls or backlog shaping), `design` (UX/UI flows &
   a11y specs), and redirects/tags in `analyst` for data analysis/reporting work.
 
@@ -212,7 +228,7 @@ architecture rather than guesswork.
 
 | Stage | Skill | What it does |
 |---|---|---|
-| 0. Triage | `triage` | Fast single-pass classification across 9 buckets (7 specialist lanes + `needs-info` + `not-actionable`) |
+| 0. Triage | `triage` | Fast single-pass classification across 10 buckets (8 specialist lanes + `needs-info` + `not-actionable`) |
 | 1. Shape & Backlog | `backlog-shaping` | Inspect codebase & backlog, harden edge cases & failure modes, run Backwards Compatibility Check, size single checkable deliverables, and manage tickets |
 | 2. Package & Handoff | `handoff` | Pass 7-item hard gate and produce both a human-liftable `docs/handoffs/` brief and a verbatim `subagent`-ready payload |
 | Cross-cutting | `verification-before-completion` | Verify every cited file, interface, backlog check, and pre-handoff gate fresh |
@@ -227,7 +243,9 @@ architecture rather than guesswork.
   unauthorized external Jira/GitHub ticket mutations.
 - **Peer tag-in:** Directly tags in `engineer` (with verbatim `handoff`
   payload), `design` (`ux-spec`), `analyst` (baseline metrics/data grounding),
-  `quality` (acceptance/regression verification), or `explore`.
+  `quality` (acceptance/regression verification), `security` (`security-audit`
+  for secrets/CVE risk assessment or auth/permission boundary verification), or
+  `explore`.
 
 <a id="agent-quality"></a>
 ### `quality` — Quality Assurance & Regression Bar-Keeper
@@ -237,11 +255,12 @@ architecture rather than guesswork.
 production app code by hard constraint)*; deny `subagent: executive`, deny
 `subagent: quality`
 
-Deliberate quality and regression bar-keeper validating systems **from the
-outside in**. Distinct from `engineer`'s white-box unit TDD and diff review,
-`quality` exercises live running behavior via Playwright (MCP or CLI), `curl`, API
-contract probes, and CLI harnesses, and incrementally expands automated
-regression coverage.
+Deliberate functional quality and regression bar-keeper validating systems
+**from the outside in**. Distinct from `engineer`'s white-box unit TDD and diff
+review — and from `security`'s secrets, CVE, and auth/permission boundary
+auditing — `quality` exercises live running behavior via Playwright (MCP or
+CLI), `curl`, API contract probes, and CLI harnesses, and incrementally expands
+automated regression coverage.
 
 - **Skills:** `qa-verify` (primary 4-stage pipeline), `debugging` (deterministic
   repro & boundary isolation without editing app code),
@@ -250,6 +269,9 @@ regression coverage.
 - **Hard constraints:** Never patches production application source code to make
   a check pass; never claims verified without fresh Playwright, `curl`, CLI, or
   test-runner output in the current turn; never writes flaky `sleep()` waits.
+  Auth/permission boundary probing, secrets scanning, and CVE audits belong to
+  `security` (`security-audit`), allowing `quality` and `security` to run in
+  parallel with zero file-conflict overlap.
 - **Interactivity & escalation:** Runs the full `qa-verify` pipeline
   continuously for clear local flows; pauses (or returns
   `Status: NEEDS_HUMAN_DECISION` in subagent mode) when expected behavior is
@@ -258,7 +280,60 @@ regression coverage.
 - **Peer tag-in:** Tags in `engineer` with minimal reproducible bug packets
   (`Steps → Expected → Observed → Evidence`) plus confirmed-RED regression
   tests; tags in `product` on ambiguous/conflicting requirements; tags in
-  `design` on visual, responsive, state, or WCAG accessibility regressions.
+  `design` on visual, responsive, state, or WCAG accessibility regressions; tags
+  in `security` when live probing uncovers auth/permission boundary anomalies,
+  exposed sensitive headers/data, or suspected security vulnerabilities.
+
+<a id="agent-security"></a>
+### `security` — Black-Box Security & Vulnerability Audit Lead
+
+**File:** `home/.config/opencode/agents/security.md` · **Mode:** `all` ·
+**Permissions:** open `edit` *(behavioral write scope: reports only — never
+edits production app code or application test suites `tests/`, `e2e/`)*; deny
+`subagent: executive`, deny `subagent: security`
+
+Black-box security and vulnerability audit lead validating repositories,
+changes, and running local services **from an attacker's and defender's
+outside-in perspective**. Distinct from `engineer`/`reviewer` (white-box code
+implementation and review) and `quality` (outside-in functional, UI, API, and
+regression testing), `security` scans for leaked secrets (`gitleaks`) and
+dependency CVEs (`osv-scanner`), probes live local auth/permission, HTTP
+hardening, untrusted-input, and exposure boundaries, and delivers redacted,
+reproducible findings packets. Designed to run standalone, **in parallel with
+`quality`** (zero file conflicts), and ahead of `reviewer` on security-sensitive
+changes.
+
+- **Skills:** `security-audit` (primary 4-stage pipeline), `debugging`
+  (read-only PoC reproduction & boundary isolation without editing code/tests),
+  `verification-before-completion` (fresh scanner, `curl`, or CLI output in the
+  current turn before any clean or finding claim), and `working-document`.
+- **Hard constraints:** Never edits production application code, application
+  test suites (`tests/`, `e2e/`), build/CI/infra config, dependency
+  manifests/lockfiles, migrations, or `.env*`/secret files; never echoes raw
+  secret values or partial secret suffixes (always redacts to location, rule/type,
+  standard prefix class, and length); never claims clean or speculates CVEs from
+  memory when a scanner is missing or offline (reports honest `PASS` / `FAIL` /
+  `PARTIAL` / `BLOCKED` / `N/A` coverage with graceful fallback); never silently
+  installs scanners; never runs destructive payloads, DoS floods, or
+  unauthorized probes against external, staging, or production systems.
+- **Persistence:** Keeps routine pre-review checks inline; persists formal audit
+  reports and redacted findings packets under
+  `docs/security/YYYY-MM-DD-<topic>.md` when requested or when findings include
+  `critical`/`high` or multi-surface issues. May commit its own verified,
+  redacted reports locally per *Commit Discipline*.
+- **Interactivity & escalation:** Executes read-only local scans and
+  non-destructive local probes continuously; pauses (or returns
+  `Status: NEEDS_HUMAN_DECISION` in subagent mode) on ambiguous scope/targets,
+  breaking backwards compatibility in remediation, cross-cutting
+  risk-acceptance trade-offs, active credential revocation/rotation, probing
+  external/staging/production environments, unauthorized external ticket
+  mutations, or `git push`.
+- **Peer tag-in:** Tags in `engineer` (confirmed critical/high or clear
+  vulnerabilities, leaked secrets, auth/permission bypasses, or unsafe defaults
+  with a redacted Security Findings Packet), `product` (medium/low
+  prioritization, breaking dependency upgrades, `backlog-shaping`, or
+  risk-acceptance calls), `quality` (functional regression gaps uncovered
+  alongside probing), or `explore`.
 
 <a id="agent-support"></a>
 ### `support` — Inbound Support & Operations Triage Lead
@@ -272,10 +347,11 @@ Inbound support and operational diagnostics specialist. Handles bug reports,
 inspecting actual code, docs, configs, and logs for cited, factual answers —
 never guessing.
 
-- **Skills:** `triage` (classify & split multi-part inbound requests),
-  `debugging` (read-only reproduction & boundary evidence packets without
-  editing application code), and `verification-before-completion` (every factual
-  claim cites freshly inspected files, symbols, configs, or command outputs).
+- **Skills:** `triage` (classify & split multi-part inbound requests across 10
+  buckets / 8 specialist lanes), `debugging` (read-only reproduction & boundary
+  evidence packets without editing application code), and
+  `verification-before-completion` (every factual claim cites freshly inspected
+  files, symbols, configs, or command outputs).
 - **Persistence:** Keeps one-off answers and triage inline; persists reusable
   runbooks, troubleshooting guides, or incident timelines under
   `docs/support/YYYY-MM-DD-<topic>.md` when valuable or requested.
@@ -287,8 +363,10 @@ never guessing.
   production diagnostics).
 - **Peer tag-in:** Engages `product` (ticket/prioritize verified bugs or feature
   gaps), `analyst` (log/CSV/metric reconciliation), `quality` (browser/API E2E
-  reproduction), `engineer` (urgent verified reproducible defects with boundary
-  evidence), or `explore`.
+  reproduction), `security` (suspected credential leaks, dependency CVEs,
+  auth/permission bypasses, or security incidents requiring `security-audit`),
+  `engineer` (urgent verified reproducible defects with boundary evidence), or
+  `explore`.
 
 <a id="agent-marketing"></a>
 ### `marketing` — KPI-Driven Marketing Researcher & Facilitator
@@ -431,12 +509,13 @@ when appropriate, and reports structured status.
 ### `debugging` — Root Cause Analysis
 
 **File:** `skills/debugging/SKILL.md` · **Execution:** inline (shared across
-`engineer`, `quality`, and `support`)
+`engineer`, `quality`, `security`, and `support`)
 
 Finds the **root cause before touching any code**. Shared by `engineer`
 (root-cause fixes), `quality` (live repros & boundary diagnostics without touching
-production code), and `support` (read-only investigation & evidence packets
-stopping before code changes to hand off).
+production code), `security` (read-only PoC reproduction & boundary isolation
+without editing code or tests), and `support` (read-only investigation &
+evidence packets stopping before code changes to hand off).
 
 - **The Iron Law:** No fix proposed or applied until root cause is stated with
   concrete evidence (error output, reproduction, traced data flow).
@@ -506,11 +585,11 @@ bugfixes, and regression tests.
 ### `verification-before-completion` — Evidence Before Claims
 
 **File:** `skills/verification-before-completion/SKILL.md` · **Execution:** inline
-or subagent universal gate (shared across all 8 agents)
+or subagent universal gate (shared across all 9 agents)
 
 Enforces **NO COMPLETION CLAIMS WITHOUT FRESH VERIFICATION EVIDENCE** across
-code, tests, data pipelines, UX specs, research citations, QA probes, support
-answers, and executive summaries.
+code, tests, live QA probes, security scans/probes, data pipelines, UX specs,
+research citations, support answers, and executive summaries.
 
 - **Gate Function:** *IDENTIFY* proving command/source → *RUN/INSPECT* fresh in
   the current turn → *READ* full output/exit code → *VERIFY* claim matches
@@ -603,11 +682,11 @@ execution packaging (`handoff`).
 used by `product`, `support`, `executive`)
 
 Fast, inline-only front door that classifies each distinct inbound ask into
-**exactly one of 9 buckets** (7 specialist lanes + 2 terminal outcomes) without
+**exactly one of 10 buckets** (8 specialist lanes + 2 terminal outcomes) without
 drifting into deep shaping, debugging, or estimation:
 
-- **7 specialist lanes:** `product` (`backlog-shaping`), `engineer`, `quality`,
-  `support`, `analyst`, `marketing`, `design`
+- **8 specialist lanes:** `product` (`backlog-shaping`), `engineer`, `quality`,
+  `security` (`security-audit`), `support`, `analyst`, `marketing`, `design`
 - **2 terminal outcomes:** `needs-info` (returns targeted questions or
   `Status: NEEDS_HUMAN_DECISION`), `not-actionable` (one-line reject/defer
   rationale)
@@ -665,11 +744,11 @@ and confirmed Backwards Compatibility Gate).
 
 ---
 
-## Discipline Skills — QA, Marketing & Design
+## Discipline Skills — QA, Security, Marketing & Design
 
-Three methodical, four-stage, evidence-gated skills bringing `analyst`-grade
-repeatability to quality assurance, growth/positioning research, and UX/UI
-design.
+Four methodical, four-stage, evidence-gated skills bringing `analyst`-grade
+repeatability to quality assurance, black-box security auditing,
+growth/positioning research, and UX/UI design.
 
 <a id="skill-qa-verify"></a>
 ### `qa-verify` — Black-Box Verification & Regression Expansion
@@ -685,9 +764,12 @@ regression coverage:
    gaps.
 2. **Phase 2 — Live Black-Box Probing:** Exercise the real system via Playwright
    (MCP or CLI), `curl`, or CLI commands across happy path, empty/boundary
-   states, error/invalid inputs, auth/permission edges, and adjacent
-   regressions. Captures concrete evidence (DOM/console/network, HTTP status &
-   body, exit codes).
+   states, error/invalid inputs, and adjacent regressions. Captures concrete
+   evidence (DOM/console/network, HTTP status & body, exit codes). Auth &
+   permission boundary probing, secrets detection, and CVE audits belong to
+   `security` (`security-audit`); if functional probing surfaces a suspected
+   auth bypass or sensitive-data exposure, record the observed symptom and tag
+   in `security`.
 3. **Phase 3 — Regression Test Expansion:** Codify high-value probes into
    deterministic automated tests following `test-driven-development` good-test
    principles (condition-based waiting, zero `sleep()`, prove bug tests fail
@@ -695,10 +777,57 @@ regression coverage:
 4. **Phase 4 — QA Evidence Report:** Structured Pass/Fail Matrix, Coverage
    Delta, and reproducible bug packets (`Steps → Expected → Observed → Evidence
    → Failing Regression Test → Target Peer`) ready to tag in `engineer`,
-   `product`, or `design`.
+   `product`, `design`, or `security`.
 
 - **Hard gates:** Never declare verified without fresh execution output in this
   turn; never patch production application source code directly.
+
+<a id="skill-security-audit"></a>
+### `security-audit` — Black-Box Security & Vulnerability Audit
+
+**File:** `skills/security-audit/SKILL.md` · **Execution:** inline (4-stage
+pipeline; primary skill for `security`)
+
+Audits repositories, diffs, and running local services from the outside in via
+automated scanners and non-destructive black-box probes:
+
+1. **Phase 1 — Surface & Tool Inventory:** Map in-scope git/diff paths,
+   dependency manifests & lockfiles, container/IaC/config surfaces, and any
+   running local HTTP/API/UI/CLI interfaces; detect available scanners on `PATH`
+   (`gitleaks`, `osv-scanner`, `trivy`, `semgrep`, ecosystem auditors, `curl`)
+   without silently installing missing tools.
+2. **Phase 2 — Automated Black-Box Scans:** Follow the Observable-Predicate
+   Tooling Matrix — secrets via `gitleaks detect --redact` /
+   `gitleaks git --redact` (or targeted `grep` + `git ls-files` fallback marked
+   `PARTIAL`), dependencies/CVEs via `osv-scanner scan source .` (or ecosystem
+   auditor/`trivy fs` fallback, or `BLOCKED` with zero memory-based CVE
+   speculation), and opportunistic `trivy`/`semgrep` when already installed.
+   Completely redact every secret match (location, rule/type, standard prefix
+   class, and character length — zero raw or suffix characters).
+3. **Phase 3 — Live Black-Box Security Probing:** When a local running service,
+   API, UI, or CLI is in scope and reachable, execute non-destructive probes
+   across auth & permission boundaries (unauthenticated access, IDOR/horizontal
+   escalation, expired/tampered tokens), HTTP & browser hardening
+   (CSP/HSTS/security headers, CORS, cookie flags), untrusted-input & error
+   leakage checks, and network/exposure sanity (bind addresses, exposed
+   debug/`.git`/`.env` paths), invoking `debugging` read-only if boundary
+   isolation is needed. Static repo/diff audits mark Phase 3 `N/A (static scope)`
+   (or `BLOCKED (target service not running)`) without substituting white-box
+   source review.
+4. **Phase 4 — Evidence-Backed Security Report & Routing:** Verify fresh via
+   `verification-before-completion`, emit a 4-dimension Coverage Matrix
+   (`PASS` / `FAIL` / `PARTIAL` / `BLOCKED` / `N/A`) and severity-ranked
+   (`critical` → `info`) redacted Findings Packets mapped to `Target Peer`
+   (`engineer`, `product`, or `quality`). Persists to
+   `docs/security/YYYY-MM-DD-<topic>.md` when requested or when findings include
+   `critical`/`high` or multi-surface issues (otherwise inline); escalates
+   `Status: NEEDS_HUMAN_DECISION` on active credential leaks/rotation, external
+   targets, or breaking remediation trade-offs.
+
+- **Hard gates:** Zero raw or partial secret leakage; zero fabricated clean
+  claims or memory-based CVE speculation; strict read-only remediation boundary
+  (never edits production code, `tests/`, manifests/lockfiles, CI, or `.env*`);
+  non-destructive local-only probing; strict black-box posture.
 
 <a id="skill-growth-research"></a>
 ### `growth-research` — Product-Grounded Market Research & KPI Strategy
@@ -854,27 +983,28 @@ no separate `NEXT_SESSION.md`.
 
 Every specialist runs with `mode: all`, so you can enter directly at the role
 you need (`opencode --agent engineer`, `--agent product`, `--agent quality`,
-`--agent analyst`, `--agent support`, `--agent marketing`, `--agent design`) OR
-start at `executive` (`mode: primary`) for cross-functional initiatives.
+`--agent security`, `--agent analyst`, `--agent support`, `--agent marketing`,
+`--agent design`) OR start at `executive` (`mode: primary`) for cross-functional
+initiatives.
 
 ```
-                         ┌───────────────────────────┐
-                         │         executive         │ (mode: primary)
-                         │  triage / diagnose / gate │
-                         └─────────────┬─────────────┘
-                                       │ flat depth-1 subagent stages
-         ┌──────────┬──────────┬───────┴────┬──────────┬──────────┬──────────┐
-         ▼          ▼          ▼            ▼          ▼          ▼          ▼
-     marketing   analyst    product      design    engineer    quality    support
-    growth-res.  ingest →   triage →     ux-spec   Path A/B/C  qa-verify  triage /
-                 analyze →  backlog-               researcher  debugging  debugging
-                 report     shaping →              planner     tdd        (read-only)
-                            handoff                coder ×N
-                                                   reviewer ×2
-                                                   finisher
-                                                   writing-skills
-         └──────────┴──────────┴────────────┴──────────┴──────────┴──────────┘
-           Direct entrypoints AND peer tag-in DAGs (experimental.subagent_depth: 3)
+                               ┌───────────────────────────┐
+                               │         executive         │ (mode: primary)
+                               │  triage / diagnose / gate │
+                               └─────────────┬─────────────┘
+                                             │ flat depth-1 subagent stages
+      ┌───────────┬──────────┬─────────┬─────┴────┬──────────────┬────────────┬─────────────┐
+      ▼           ▼          ▼         ▼          ▼              ▼            ▼             ▼
+  marketing    analyst    product   design    engineer        quality     security       support
+ growth-res.   ingest →   triage →  ux-spec   Path A/B/C     qa-verify  security-audit   triage /
+               analyze →  backlog-            researcher     debugging  debugging        debugging
+               report     shaping →           planner        tdd        (read-only)      (read-only)
+                          handoff             coder ×N
+                                              reviewer ×2
+                                              finisher
+                                              writing-skills
+      └───────────┴──────────┴─────────┴──────────┴──────────────┴────────────┴─────────────┘
+              Direct entrypoints AND peer tag-in DAGs (experimental.subagent_depth: 3)
 ```
 
 ### 2. Peer Tag-In DAGs & Anti-Loop Safeguards
@@ -901,25 +1031,27 @@ Three layers prevent runaway loops and lane bleeding:
 Only `executive` is mechanically fenced (`edit: *` denied; it never edits or
 commits). Every specialist has open `edit`, and the non-engineering
 specialists (`product`, `support`, `marketing`, `design`, `quality`,
-`analyst`) each carry a prompt-level **Write Scope & Workspace** section and a
-**Commit Discipline** section:
+`security`, `analyst`) each carry a prompt-level **Write Scope & Workspace**
+section and a **Commit Discipline** section:
 
 - **Do not touch (belongs to `engineer`):** application/product source code and
-  its tests (`quality` excepted for test/regression suites), build/CI/deployment/
-  infrastructure config, dependency manifests and lockfiles, migrations, and
-  secrets/env files. `analyst` additionally never mutates raw source inputs.
-  When unsure whether a file is application code, treat it as off-limits and
-  hand off to `engineer`.
+  its tests (`quality` excepted for test/regression suites; `security` keeps
+  `tests/` strictly off-limits so `quality` and `security` run in parallel with
+  zero file conflicts), build/CI/deployment/infrastructure config, dependency
+  manifests and lockfiles, migrations, and secrets/env files. `analyst`
+  additionally never mutates raw source inputs. When unsure whether a file is
+  application code, treat it as off-limits and hand off to `engineer`.
 - **Role-owned deliverables** (docs, specs, reports, working documents, helper
   scripts that generate the role's own deliverables) go wherever the repo's
   conventions or the user's request dictate, including the repo root.
   Skill-defined paths (`docs/scopes/`, `docs/handoffs/`, `docs/specs/`,
-  `docs/plans/`, `docs/design/`, `docs/marketing/`, `docs/support/`,
-  `.pipeline-cache/`, `scripts/`) remain the defaults.
+  `docs/plans/`, `docs/design/`, `docs/marketing/`, `docs/security/`,
+  `docs/support/`, `.pipeline-cache/`, `scripts/`) remain the defaults.
 - **Workspace default:** kept intermediate/working files with no established
   home go in `docs/<agent-id>/` (`docs/product/`, `docs/support/`,
-  `docs/marketing/`, `docs/design/`, `docs/quality/`, `docs/analyst/`).
-  Throwaway caches stay in `analyst`'s gitignored `.pipeline-cache/`.
+  `docs/marketing/`, `docs/design/`, `docs/quality/`, `docs/security/`,
+  `docs/analyst/`). Throwaway caches stay in `analyst`'s gitignored
+  `.pipeline-cache/`.
 - **Commits:** local commits of the agent's own verified, in-scope changes only
   — after a fresh `verification-before-completion` pass, staging explicit paths
   when other work is in the tree, no secrets, respecting the repo's `AGENTS.md`
@@ -939,32 +1071,33 @@ the same interactivity contract:
   `Status: NEEDS_HUMAN_DECISION` with options, tradeoffs, recommendation, and
   completed work when running inside a non-interactive `subagent`.
 
-### 4. Execution Patterns at a Glance (All 20 Skills)
+### 4. Execution Patterns at a Glance (All 21 Skills)
 
 | Skill | Group | Execution Model | Primary Persisted Output |
 |---|---|---|---|
 | `researcher` | Engineering | Interactive (inline) | `docs/specs/` |
 | `planner` | Engineering | Interactive (inline) | `docs/plans/` |
 | `coder` | Engineering | Subagent (`subagent(agent: "general")`) | Working tree / branch commits |
-| `debugging` | Engineering (shared) | Inline (`engineer`, `quality`, `support`) | Root-cause evidence / repro packet |
+| `debugging` | Engineering (shared) | Inline (`engineer`, `quality`, `security`, `support`) | Root-cause evidence / repro packet |
 | `reviewer` | Engineering | Subagent (`subagent(agent: "general")`, read-only) | Review verdict (inline) |
 | `finisher` | Engineering | Interactive (inline) | Merge / PR / cleanup |
 | `test-driven-development` | Engineering (shared) | Inline or subagent guide (`engineer`, `quality`) | Code & automated tests |
-| `verification-before-completion` | Engineering (universal) | Inline or subagent gate (all 8 agents) | Fresh command / inspection evidence |
+| `verification-before-completion` | Engineering (universal) | Inline or subagent gate (all 9 agents) | Fresh command / inspection evidence |
 | `ingest` | Analyst | Inline or parallel `subagent(agent: "general")` fan-out | `.pipeline-cache/extracted/`, `.pipeline-cache/normalized/` |
 | `analyze` | Analyst | Inline (single-pass, convergence-gated) | `.pipeline-cache/analysis/`, `scripts/` |
 | `report` | Analyst | Inline (terminal; Markdown fallback in subagent mode) | Requested deliverable files + inline |
-| `triage` | Product & Routing | Inline (fast single-pass; `product`, `support`, `executive`) | Inline-only (9-bucket routing) |
+| `triage` | Product & Routing | Inline (fast single-pass; `product`, `support`, `executive`) | Inline-only (10-bucket routing) |
 | `backlog-shaping` | Product & Routing | Inline (staged; `product`) | `docs/scopes/` (and authorized tickets) |
 | `handoff` | Product & Routing | Inline (dual-mode; `product`, `executive`) | `docs/handoffs/` + `subagent` payload |
 | `qa-verify` | Discipline (`quality`) | Inline (4-stage; `quality`, `engineer`) | Automated tests + QA evidence report |
+| `security-audit` | Discipline (`security`) | Inline (4-stage; `security`) | Inline or `docs/security/` redacted report |
 | `growth-research` | Discipline (`marketing`) | Inline (4-stage; `marketing`) | `docs/marketing/` |
 | `ux-spec` | Discipline (`design`) | Inline (4-stage; `design`) | `docs/design/` |
 | `writing-skills` | Meta | Inline + `subagent(agent: "general")` pressure tests | `home/.config/opencode/skills/<id>/SKILL.md` |
 | `diagnosing-sessions` | Meta | Inline or parallel read-only `subagent(agent: "general")` | Cited 6-dimension diagnosis report (inline) |
 | `working-document` | Workspace | Inline (session start & end; all specialists, `engineer` only in non-code workspace repos; `executive` delegates) | Root `WORKING-DOCUMENT.md` |
 
-**Zero external dependencies.** All 8 agents and 20 single-file skills live
+**Zero external dependencies.** All 9 agents and 21 single-file skills live
 locally under `home/.config/opencode/`. Optional MCP integrations (`aws`,
 `gcloud`, `github`, `jira`, `playwright`, `vercel`) remain disabled by default
 with clean fallbacks to local CLI tools and repository `docs/` artifacts.
