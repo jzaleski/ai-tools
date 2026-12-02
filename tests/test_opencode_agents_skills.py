@@ -18,6 +18,7 @@ EXPECTED_AGENTS: tuple[str, ...] = (
     "analyst",
     "product",
     "quality",
+    "security",
     "support",
     "marketing",
     "design",
@@ -27,6 +28,7 @@ SPECIALIST_AGENTS: tuple[str, ...] = (
     "analyst",
     "product",
     "quality",
+    "security",
     "support",
     "marketing",
     "design",
@@ -47,6 +49,7 @@ EXPECTED_SKILLS: tuple[str, ...] = (
     "backlog-shaping",
     "handoff",
     "qa-verify",
+    "security-audit",
     "growth-research",
     "ux-spec",
     "writing-skills",
@@ -59,6 +62,7 @@ WORKING_DOCUMENT_AGENTS: tuple[str, ...] = (
     "analyst",
     "product",
     "quality",
+    "security",
     "support",
     "marketing",
     "design",
@@ -95,6 +99,7 @@ NON_ENGINEERING_SPECIALISTS: tuple[str, ...] = (
     "analyst",
     "product",
     "quality",
+    "security",
     "support",
     "marketing",
     "design",
@@ -1164,6 +1169,89 @@ class TestOpencodeRepositoryContracts(unittest.TestCase):
                         valid_skill_ids,
                         f"agents/{agent_id}.md references unknown skill: skills/{referenced}",
                     )
+
+    def test_security_agent_and_audit_contracts(self) -> None:
+        agent_body = strip_frontmatter(
+            (AGENTS_DIR / "security.md").read_text(encoding="utf-8")
+        )
+        for required_ref in (
+            "skills/security-audit",
+            "skills/debugging",
+            "skills/verification-before-completion",
+            "skills/working-document",
+            "docs/security/",
+        ):
+            with self.subTest(agent_ref=required_ref):
+                self.assertIn(required_ref, agent_body)
+
+        self.assertRegex(agent_body.lower(), r"redact")
+        self.assertRegex(agent_body.lower(), r"test suites?|application.*tests?")
+
+        skill_text = (SKILLS_DIR / "security-audit" / "SKILL.md").read_text(
+            encoding="utf-8"
+        )
+        skill_body = strip_frontmatter(skill_text)
+        for required_token in (
+            "gitleaks",
+            "osv-scanner",
+            "PARTIAL",
+            "BLOCKED",
+            "N/A",
+            "NEEDS_HUMAN_DECISION",
+        ):
+            with self.subTest(skill_token=required_token):
+                self.assertIn(required_token, skill_body)
+        self.assertRegex(skill_body.lower(), r"redact")
+        self.assertRegex(skill_body.lower(), r"auth.*permission|permission.*boundar")
+
+    def test_quality_security_boundary_and_triage_routing(self) -> None:
+        qa_skill_body = strip_frontmatter(
+            (SKILLS_DIR / "qa-verify" / "SKILL.md").read_text(encoding="utf-8")
+        )
+        self.assertNotIn("Auth & permission boundaries", qa_skill_body)
+        self.assertIn("security-audit", qa_skill_body)
+
+        quality_body = strip_frontmatter(
+            (AGENTS_DIR / "quality.md").read_text(encoding="utf-8")
+        )
+        self.assertNotIn("auth/permission edges", quality_body)
+        self.assertIn("`security`", quality_body)
+
+        triage_body = strip_frontmatter(
+            (SKILLS_DIR / "triage" / "SKILL.md").read_text(encoding="utf-8")
+        )
+        self.assertIn("10 buckets", triage_body)
+        self.assertIn("8 specialist lanes", triage_body)
+        self.assertIn("skills/security-audit", triage_body)
+        self.assertNotIn("9 buckets", triage_body)
+        self.assertNotIn("7 specialist lanes", triage_body)
+
+        vbc_body = strip_frontmatter(
+            (SKILLS_DIR / "verification-before-completion" / "SKILL.md").read_text(
+                encoding="utf-8"
+            )
+        )
+        self.assertIn("all 9 agents", vbc_body)
+        self.assertIn("`security`", vbc_body)
+
+        exec_body = strip_frontmatter(
+            (AGENTS_DIR / "executive.md").read_text(encoding="utf-8")
+        )
+        self.assertIn("`security`", exec_body)
+        self.assertIn("skills/security-audit", exec_body)
+
+        eng_body = strip_frontmatter(
+            (AGENTS_DIR / "engineer.md").read_text(encoding="utf-8")
+        )
+        self.assertIn("`security`", eng_body)
+        self.assertIn("skills/security-audit", eng_body)
+
+    def test_install_dependencies_includes_security_scanners(self) -> None:
+        install_text = (REPO_ROOT / "bin" / "install-dependencies").read_text(
+            encoding="utf-8"
+        )
+        self.assertRegex(install_text, r"(?m)^\s*gitleaks\s*\\?$")
+        self.assertRegex(install_text, r"(?m)^\s*osv-scanner\s*\\?$")
 
 
 if __name__ == "__main__":
