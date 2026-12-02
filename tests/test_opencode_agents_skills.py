@@ -1193,6 +1193,7 @@ class TestOpencodeRepositoryContracts(unittest.TestCase):
         skill_body = strip_frontmatter(skill_text)
         for required_token in (
             "gitleaks",
+            "gitleaks dir --redact",
             "osv-scanner",
             "PARTIAL",
             "BLOCKED",
@@ -1201,6 +1202,11 @@ class TestOpencodeRepositoryContracts(unittest.TestCase):
         ):
             with self.subTest(skill_token=required_token):
                 self.assertIn(required_token, skill_body)
+        self.assertNotIn(
+            "gitleaks detect --redact",
+            skill_body,
+            "security-audit/SKILL.md must not use legacy 'gitleaks detect --redact' without --no-git",
+        )
         self.assertRegex(skill_body.lower(), r"redact")
         self.assertRegex(skill_body.lower(), r"auth.*permission|permission.*boundar")
 
@@ -1245,6 +1251,16 @@ class TestOpencodeRepositoryContracts(unittest.TestCase):
         )
         self.assertIn("`security`", eng_body)
         self.assertIn("skills/security-audit", eng_body)
+
+        for peer_id in ("product", "support"):
+            with self.subTest(peer_id=peer_id):
+                peer_body = strip_frontmatter(
+                    (AGENTS_DIR / f"{peer_id}.md").read_text(encoding="utf-8")
+                )
+                self.assertIn("`security`", peer_body)
+                self.assertIn("skills/security-audit", peer_body)
+                self.assertIn("8 specialist lanes", peer_body)
+                self.assertNotIn("7 specialist lanes", peer_body)
 
     def test_install_dependencies_includes_security_scanners(self) -> None:
         install_text = (REPO_ROOT / "bin" / "install-dependencies").read_text(

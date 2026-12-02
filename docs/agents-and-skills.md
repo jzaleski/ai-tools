@@ -797,9 +797,10 @@ automated scanners and non-destructive black-box probes:
    (`gitleaks`, `osv-scanner`, `trivy`, `semgrep`, ecosystem auditors, `curl`)
    without silently installing missing tools.
 2. **Phase 2 — Automated Black-Box Scans:** Follow the Observable-Predicate
-   Tooling Matrix — secrets via `gitleaks detect --redact` /
-   `gitleaks git --redact` (or targeted `grep` + `git ls-files` fallback marked
-   `PARTIAL`), dependencies/CVEs via `osv-scanner scan source .` (or ecosystem
+   Tooling Matrix — secrets via `gitleaks dir --redact .` (working tree) /
+   `gitleaks git --redact` (staged changes, branch diffs, or git history; or
+   targeted `grep` + `git ls-files` fallback marked `PARTIAL` or `FAIL`),
+   dependencies/CVEs via `osv-scanner scan source .` (or ecosystem
    auditor/`trivy fs` fallback, or `BLOCKED` with zero memory-based CVE
    speculation), and opportunistic `trivy`/`semgrep` when already installed.
    Completely redact every secret match (location, rule/type, standard prefix

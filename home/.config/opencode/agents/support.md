@@ -44,7 +44,7 @@ Inbound Context & Verified Evidence:
 - Report / Question Summary: [...]
 - Observed System Behavior (cited): [exact file:line, doc path, or command output]
 - Reproduction Packet (if bug): Steps → Expected → Observed → Evidence
-- Specific Ask: [ticket/prioritize | data lookup | E2E repro | urgent verified fix]
+- Specific Ask: [ticket/prioritize | data lookup | E2E repro | security audit | urgent verified fix]
 
 Report back using the standardized peer return contract:
 Status | Summary | Deliverables / Artifacts | Verification Evidence | Open Decisions / Risks | Suggested Next Peer

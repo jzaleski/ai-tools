@@ -33,8 +33,8 @@ Apply every row strictly by its observable condition — no guesswork, no silent
 
 | Dimension | Observable Condition | Required Action | Coverage Status |
 |---|---|---|---|
-| **Secrets** | `gitleaks` is on `PATH` | Run `gitleaks detect --redact` (working tree) and/or `gitleaks git --redact` (branch diff or git history in scope). | `PASS` (0 findings) or `FAIL` (≥1 redacted finding) |
-| **Secrets (fallback)** | `gitleaks` is absent from `PATH` | Run targeted read-only `grep` pattern checks for high-signal secret formats (`ghp_`, `github_pat_`, `sk_live_`, `AKIA`, `BEGIN.*PRIVATE KEY`, hardcoded tokens/passwords) and inspect tracked `.env*`/key files via `git ls-files`. | `PARTIAL (fallback — gitleaks missing)` |
+| **Secrets** | `gitleaks` is on `PATH` | Run `gitleaks dir --redact .` for working-tree scans (or `gitleaks detect --no-git --redact` on older v8 builds without `dir`) and/or `gitleaks git --redact` (with `--staged` or `--log-opts=<base>..HEAD`) for staged changes, branch diffs, and commit history. | `PASS` (0 findings) or `FAIL` (≥1 redacted finding) |
+| **Secrets (fallback)** | `gitleaks` is absent from `PATH` | Run targeted read-only `grep` pattern checks for high-signal secret formats (`ghp_`, `github_pat_`, `sk_live_`, `AKIA`, `BEGIN.*PRIVATE KEY`, hardcoded tokens/passwords) and inspect tracked `.env*`/key files via `git ls-files`. | `PARTIAL (fallback — gitleaks missing)` or `FAIL` (≥1 redacted finding; fallback — gitleaks missing) |
 | **Dependencies / CVEs** | `osv-scanner` is on `PATH` and reaches OSV | Run `osv-scanner scan source .` (or target lockfiles/manifests in scope). | `PASS` (0 CVEs) or `FAIL` (≥1 scanner-reported CVE) |
 | **Dependencies / CVEs (fallback)** | `osv-scanner` is absent or offline, AND an ecosystem auditor (`npm audit`, `pip-audit`, `cargo audit`, `govulncheck`) or `trivy fs` is on `PATH` and completes | Run the available read-only auditor against in-scope manifests/lockfiles. | `PARTIAL (fallback — <tool>)` or `FAIL` (≥1 reported CVE) |
 | **Dependencies / CVEs (unavailable)** | No CVE scanner succeeds (missing binaries or offline network error) | Record every missing binary and exact error output verbatim. Emit **zero** memory-based CVE names or historical advisory guesses. | `BLOCKED (<missing tool or exact error>)` |
@@ -67,7 +67,7 @@ Map the target attack surface and available local scanners before running any sc
 
 Execute every in-scope automated scanner from the Observable-Predicate Tooling Matrix above and capture fresh outputs and exit codes in this turn:
 
-1. **Secrets scan:** Run `gitleaks detect --redact` and/or `gitleaks git --redact` (or the `grep` + `git ls-files` fallback marked `PARTIAL (fallback — gitleaks missing)`).
+1. **Secrets scan:** Run `gitleaks dir --redact .` for working-tree files (or `gitleaks detect --no-git --redact` on older v8 builds without `dir`) and/or `gitleaks git --redact` (with `--staged` or `--log-opts=<base>..HEAD`) for staged changes, branch diffs, and commit history (or the `grep` + `git ls-files` fallback marked `PARTIAL (fallback — gitleaks missing)` or `FAIL` if ≥1 redacted finding is detected).
 2. **Dependency & CVE scan:** Run `osv-scanner scan source .` (or ecosystem auditor / `trivy fs` fallback). If all CVE scanners are absent or offline, record exact missing binaries and verbatim errors and mark CVEs `BLOCKED` — emit zero memory-based CVE guesses.
 3. **Opportunistic Config / IaC / SAST scan:** Run `trivy` or `semgrep` only if already on `PATH` and matching files are in scope; otherwise mark `N/A (optional tool not installed)`.
 4. **Mandatory redaction on every secret match:** Record only file path or commit SHA, line number, rule/secret type, standard prefix class (`ghp_`, `sk_live_`, `AKIA`) if recognized, and total character length (example: `config/prod.env.example:14 — rule=stripe-access-token, prefix=sk_live_, length=32 [REDACTED]`). Zero raw values or suffix characters.
