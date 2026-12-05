@@ -104,14 +104,15 @@ assert_exit_code 0 "${status}" "Exits with code 0";
 assert_contains "${output}" "llama-server" "Contains llama-server";
 assert_contains "${output}" "Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf" "Selects Qwen4-35B-A3B Q4 part 1";
 assert_contains "${output}" "Qwen4-35B-A3B-UD-Q4_K_XL.mmproj" "Uses per-tag self-contained mmproj";
-assert_contains "${output}" "Qwen4-35B-A3B-UD-Q4_K_XL.mtp" "Uses per-tag self-contained mtp";
 assert_contains "${output}" "jzaleski/multi" "Uses alias jzaleski/multi";
 assert_contains "${output}" "8080" "Uses default port 8080";
 assert_contains "${output}" "65536" "Uses default ctx-size 65536";
 assert_contains "${output}" "--jinja" "Includes --jinja flag";
-assert_contains "${output}" "mlock" "Uses mlock load-mode";
-assert_contains "${output}" "--cache-reuse 256" "Enables KV cache reuse";
-assert_contains "${output}" "--fit off" "Disables auto-fit heuristic";
+assert_contains "${output}" "mmap" "Uses mmap load-mode";
+assert_contains "${output}" "--lazy-mode off" "Disables lazy mode";
+assert_contains "${output}" "--ubatch-size 512" "Uses 512 ubatch-size";
+assert_contains "${output}" "--cache-type-k f16" "Uses f16 K cache";
+assert_contains "${output}" "--cache-type-v f16" "Uses f16 V cache";
 assert_contains "${output}" "chat-template-kwargs" "Includes default reasoning chat-template-kwargs";
 assert_contains "${output}" "--spec-type draft-mtp" "Includes draft-mtp spec-type";
 assert_contains "${output}" "--reasoning on" "Enables reasoning";
@@ -125,7 +126,6 @@ set -e;
 assert_exit_code 0 "${status}" "Exits with code 0";
 assert_contains "${output}" "Qwen4-35B-A3B-UD-Q6_K_XL-00001-of-00002.gguf" "Selects Qwen4-35B-A3B Q6 part 1";
 assert_contains "${output}" "Qwen4-35B-A3B-UD-Q6_K_XL.mmproj" "Uses per-tag self-contained mmproj for Q6";
-assert_contains "${output}" "Qwen4-35B-A3B-UD-Q6_K_XL.mtp" "Uses per-tag self-contained mtp for Q6";
 
 # Test 6b: multi -q 5 --dry-run
 echo "Test 6b: bin/run-model multi -q 5 --dry-run";

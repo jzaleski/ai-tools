@@ -139,7 +139,7 @@ port_cli="";
 model="";
 model_cli="";
 ctx_size="${CTX_SIZE:-"65536"}";
-n_gpu_layers="${N_GPU_LAYERS:-"-1"}";
+n_gpu_layers="${N_GPU_LAYERS:-"999"}";
 threads="${THREADS:-"8"}";
 temp="";
 top_k="";
@@ -150,6 +150,7 @@ flash_attn="on";
 speculative="";
 spec_type="";
 draft_model="";
+draft_model_cli="";
 draft_max="";
 chat_template_kwargs="";
 device="${WHISPER_DEVICE:-"auto"}";
@@ -361,10 +362,12 @@ while [[ $# -gt 0 ]]; do
     -md|--draft-model|--spec-draft-model)
       if [[ $# -lt 2 ]]; then echo "Error: ${1} requires an argument." >&2; exit 1; fi
       draft_model="${2}";
+      draft_model_cli="true";
       shift 2;
       ;;
     --draft-model=*|--spec-draft-model=*|-md=*)
       draft_model="${1#*=}";
+      draft_model_cli="true";
       shift;
       ;;
     --draft-max|--spec-draft-n-max)
@@ -689,10 +692,10 @@ if [[ "${purpose}" == "multi" ]]; then
 
   if [[ -n "${expanded_base:-}" ]]; then
     mmproj="${expanded_base%.gguf}.mmproj";
-    draft_model="${draft_model:-"${expanded_base%.gguf}.mtp"}";
+    draft_file="${expanded_base%.gguf}.mtp";
   else
     mmproj="${expanded_model%.gguf}.mmproj";
-    draft_model="${draft_model:-"${expanded_model%.gguf}.mtp"}";
+    draft_file="${expanded_model%.gguf}.mtp";
   fi
 
   if [[ "${dry_run}" != "true" ]]; then
@@ -700,7 +703,7 @@ if [[ "${purpose}" == "multi" ]]; then
       require_split_model "${base_model}" "${hf_repo}" "${hf_base}" "${num_parts}";
     fi
     require_model "${mmproj}" "${hf_repo}" "mmproj-BF16.gguf";
-    if [[ "${speculative}" != "false" ]]; then
+    if [[ "${speculative}" != "false" && -n "${draft_model}" && ! -f "${draft_model}" ]]; then
       require_model "${draft_model}" "${hf_repo}" "MTP/mtp-Qwen4-35B-A3B-Q8_0.gguf";
     fi
   fi
@@ -708,30 +711,40 @@ if [[ "${purpose}" == "multi" ]]; then
   cmd_args=(
     --model "${model}"
     --mmproj "${mmproj}"
-    --image-min-tokens 1024
     --alias "${alias_name}"
     --host "${host}"
     --port "${port}"
-    --flash-attn "${flash_attn}"
     --n-gpu-layers "${n_gpu_layers}"
-    --threads "${threads}"
+    --ctx-size "${ctx_size}"
     --parallel 1
     --batch-size 2048
     --ubatch-size "${actual_ubatch}"
-    --ctx-size "${ctx_size}"
+    --flash-attn "${flash_attn}"
     --cache-type-k f16
     --cache-type-v f16
-    --load-mode "${load_mode}"
+    --load-mode mmap
     --lazy-mode off
-    --cache-reuse 256
-    --cache-ram -1
-    --fit off
+  );
+
+  if [[ "${speculative}" != "false" ]]; then
+    cmd_args+=(
+      --spec-type "${spec_type}"
+      --spec-draft-n-max "${draft_max}"
+    );
+    if [[ -n "${draft_model}" && "${draft_model_cli}" == "true" ]]; then
+      cmd_args+=(
+        --spec-draft-model "${draft_model}"
+        --spec-draft-ngl -1
+      );
+    fi
+  fi
+
+  cmd_args+=(
     --reasoning "${reasoning}"
     --reasoning-effort "${reasoning_effort}"
-    --reasoning-preserve
     --temp "${temp}"
-    --top-k "${top_k}"
     --top-p "${top_p}"
+    --top-k "${top_k}"
     --min-p "${min_p}"
     --presence-penalty 0.0
     --repeat-penalty 1.0
@@ -746,15 +759,6 @@ if [[ "${purpose}" == "multi" ]]; then
   fi
 
   cmd_args+=(--metrics);
-
-  if [[ "${speculative}" != "false" && -n "${draft_model}" ]]; then
-    cmd_args+=(
-      --spec-type "${spec_type}"
-      --spec-draft-model "${draft_model}"
-      --spec-draft-ngl -1
-      --spec-draft-n-max "${draft_max}"
-    );
-  fi
 
   if [[ "${dry_run}" == "true" ]]; then
     echo "${LLAMA_SERVER}" "${cmd_args[@]}" "${extra_args[@]}";
