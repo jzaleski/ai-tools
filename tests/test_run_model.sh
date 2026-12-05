@@ -54,9 +54,10 @@ assert_contains "${output}" "8080" "Uses port 8080";
 assert_contains "${output}" "65536" "Uses default ctx-size 65536";
 assert_contains "${output}" "2048" "Uses batch-size 2048";
 assert_contains "${output}" "1024" "Uses ubatch-size 1024";
-assert_contains "${output}" "mlock" "Uses mlock load-mode";
-assert_contains "${output}" "--cache-reuse 256" "Enables KV cache reuse";
+assert_contains "${output}" "mmap" "Uses mmap load-mode";
+assert_contains "${output}" "--cache-ram 8192" "Uses 8192 cache-ram";
 assert_contains "${output}" "--fit off" "Disables auto-fit heuristic";
+assert_contains "${output}" "--spec-type ngram-mod" "Uses ngram-mod spec-type for text";
 
 # Test 2: text -q 6 --dry-run
 echo "Test 2: bin/run-model text -q 6 --dry-run";
@@ -246,6 +247,17 @@ status=$?;
 set -e;
 assert_exit_code 0 "${status}" "Exits with code 0";
 assert_contains "${output}" "--custom-flag custom-val" "Passes through extra args";
+
+# Test 16b: metrics, slots, verbosity flags
+echo "Test 16b: bin/run-model text --metrics --slots --verbosity 4 --dry-run";
+set +e;
+output=$("${RUN_MODEL}" text --metrics --slots --verbosity 4 --dry-run 2>&1);
+status=$?;
+set -e;
+assert_exit_code 0 "${status}" "Exits with code 0";
+assert_contains "${output}" "--metrics" "Includes --metrics flag when requested";
+assert_contains "${output}" "--slots" "Includes --slots flag when requested";
+assert_contains "${output}" "--verbosity 4" "Includes --verbosity 4 flag when requested";
 
 # Test 17: explicit --purpose flag
 echo "Test 17: bin/run-model --purpose multi --dry-run";

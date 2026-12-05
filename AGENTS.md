@@ -291,14 +291,16 @@ BOOTSTRAP_SKIP="install-dependencies" bin/bootstrap
 - Universal context size: `65536` (64K tokens) by default; override with `-c <size>` or `CTX_SIZE` (up to 131072)
 - Batch/ubatch: `2048` / `1024` (text), `2048` / `512` (multi)
 - Memory optimizations:
-  - `--load-mode mlock`: pins model weights in RAM to prevent macOS memory compression latency and swapping
-  - `--cache-reuse 256`: reuses KV cache for shared prompt prefixes across turns
-  - `--cache-ram -1`: removes the default 8GiB slot RAM cache cap for memory-rich systems
+  - `--load-mode mmap`: memory-maps model weights efficiently with lazy-mode off
   - `--parallel 1`
-  - `--metrics`
+  - `--fit off`
+- Observability:
+  - `--metrics` (Prometheus endpoint at `/metrics`, default: disabled)
+  - `--slots` (slots monitoring endpoint at `/slots`, default: disabled)
+  - `-v, --verbosity <n>` (log verbosity level, default: 3)
 - Purpose-specific tuning:
-  - `text` (Mistral Small 3.2 24B): `temp=0.15`, `top-k=-1`, `top-p=1.00`, `--jinja`, self-contained BF16 mmproj; speculative decoding defaults to native autoregressive; uses `ngram-mod` when explicitly requested (`--spec-ngram-mod-n-match 16 --spec-ngram-mod-n-min 4 --spec-ngram-mod-n-max 16`), or `draft-simple` when draft model is provided
-  - `multi` (Qwen4-35B-A3B): `temp=1.0`, `top-k=20`, `top-p=0.95`, `min-p=0.0`, `--image-min-tokens 1024`, `--reasoning on`, `--reasoning-effort high`, `--reasoning-preserve`, `--chat-template-kwargs '{"reasoning_effort":"high"}'`; auto-downloads and uses `draft-mtp` speculative decoding (`--spec-draft-n-max 2`, `<tag>.mtp`) and self-contained BF16 mmproj (`<tag>.mmproj`)
+  - `text` (Mistral Small 3.2 24B): `temp=0.15`, `top-k=-1`, `top-p=1.00`, `--jinja`, self-contained BF16 mmproj, `--cache-ram 8192`, speculative decoding defaults to `ngram-mod` (`--spec-ngram-mod-n-match 16 --spec-ngram-mod-n-min 4 --spec-ngram-mod-n-max 16`), or `draft-simple` when draft model is provided
+  - `multi` (Qwen4-35B-A3B): `temp=1.0`, `top-k=20`, `top-p=0.95`, `min-p=0.0`, `--reasoning on`, `--reasoning-effort high`, `--chat-template-kwargs '{"reasoning_effort":"high"}'`; native `draft-mtp` speculative decoding (`--spec-draft-n-max 2`) and self-contained BF16 mmproj (`<tag>.mmproj`)
   - `transcription` (Whisper): auto-detects `cuda` -> `mps` -> `cpu`, disables FP16 on CPU, thread-safe transcription mutex
 
 ## Troubleshooting

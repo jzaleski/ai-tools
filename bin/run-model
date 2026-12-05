@@ -123,6 +123,9 @@ Options:
   --draft-max <n>                   Number of draft tokens to predict (default: 2 multi, 5 draft-simple)
   --spec-draft-n-max <n>            Alias for --draft-max
   --chat-template-kwargs <json>     Chat template kwargs JSON (optional)
+  --metrics                         Enable Prometheus metrics endpoint (default: disabled)
+  --slots                           Enable slots monitoring endpoint (default: disabled)
+  -v, --verbosity <n>               Set log verbosity level (default: 3)
   -d, --device <device>             Inference device for transcription: auto, mps, cuda, cpu (default: auto)
   --dry-run                         Print the command without executing
   --purpose <purpose>               Explicit purpose (text, multi, transcription)
@@ -157,10 +160,13 @@ device="${WHISPER_DEVICE:-"auto"}";
 device_cli="";
 dry_run="false";
 extra_args=();
-load_mode="${LOAD_MODE:-"mlock"}";
+load_mode="${LOAD_MODE:-"mmap"}";
 reasoning="on";
 reasoning_effort="high";
 ubatch_size="";
+metrics="false";
+slots="false";
+verbosity="";
 
 while [[ $# -gt 0 ]]; do
   case "${1}" in
@@ -388,6 +394,31 @@ while [[ $# -gt 0 ]]; do
       chat_template_kwargs="${1#*=}";
       shift;
       ;;
+    --metrics)
+      metrics="true";
+      shift;
+      ;;
+    --no-metrics)
+      metrics="false";
+      shift;
+      ;;
+    --slots)
+      slots="true";
+      shift;
+      ;;
+    --no-slots)
+      slots="false";
+      shift;
+      ;;
+    -v|--verbosity|--log-verbosity)
+      if [[ $# -lt 2 ]]; then echo "Error: ${1} requires an argument." >&2; exit 1; fi
+      verbosity="${2}";
+      shift 2;
+      ;;
+    --verbosity=*|--log-verbosity=*|-v=*)
+      verbosity="${1#*=}";
+      shift;
+      ;;
     -d|--device)
       if [[ $# -lt 2 ]]; then echo "Error: ${1} requires an argument." >&2; exit 1; fi
       device="${2}";
@@ -598,9 +629,8 @@ if [[ "${purpose}" == "text" ]]; then
     --parallel 1
     --cache-type-k q8_0
     --cache-type-v q8_0
-    --load-mode "${load_mode}"
-    --cache-reuse 256
-    --cache-ram -1
+    --load-mode mmap
+    --cache-ram 8192
     --fit off
   );
 
@@ -614,7 +644,6 @@ if [[ "${purpose}" == "text" ]]; then
     --top-p "${top_p}"
     --min-p "${min_p}"
     --repeat-penalty 1.0
-    --metrics
   );
 
   if [[ "${speculative}" != "false" ]]; then
@@ -625,16 +654,28 @@ if [[ "${purpose}" == "text" ]]; then
         --spec-draft-ngl -1
         --spec-draft-n-max "${draft_max}"
       );
-    elif [[ "${spec_type}" == "ngram-mod" ]]; then
+    elif [[ -n "${spec_type}" && "${spec_type}" != "ngram-mod" ]]; then
+      cmd_args+=(--spec-type "${spec_type}");
+    else
       cmd_args+=(
         --spec-type ngram-mod
         --spec-ngram-mod-n-match 16
         --spec-ngram-mod-n-min 4
         --spec-ngram-mod-n-max 16
       );
-    elif [[ -n "${spec_type}" ]]; then
-      cmd_args+=(--spec-type "${spec_type}");
     fi
+  fi
+
+  if [[ "${metrics}" == "true" ]]; then
+    cmd_args+=(--metrics);
+  fi
+
+  if [[ "${slots}" == "true" ]]; then
+    cmd_args+=(--slots);
+  fi
+
+  if [[ -n "${verbosity}" ]]; then
+    cmd_args+=(--verbosity "${verbosity}");
   fi
 
   if [[ "${dry_run}" == "true" ]]; then
@@ -758,7 +799,17 @@ if [[ "${purpose}" == "multi" ]]; then
     cmd_args+=(--chat-template-kwargs "${chat_template_kwargs}");
   fi
 
-  cmd_args+=(--metrics);
+  if [[ "${metrics}" == "true" ]]; then
+    cmd_args+=(--metrics);
+  fi
+
+  if [[ "${slots}" == "true" ]]; then
+    cmd_args+=(--slots);
+  fi
+
+  if [[ -n "${verbosity}" ]]; then
+    cmd_args+=(--verbosity "${verbosity}");
+  fi
 
   if [[ "${dry_run}" == "true" ]]; then
     echo "${LLAMA_SERVER}" "${cmd_args[@]}" "${extra_args[@]}";
