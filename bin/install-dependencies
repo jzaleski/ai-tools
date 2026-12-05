@@ -28,6 +28,7 @@ if [ $(uname) = "Darwin" ]; then
     for package in \
       ag \
       btop \
+      cmake \
       curl \
       git \
       gitleaks \

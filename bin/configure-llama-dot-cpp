@@ -1,0 +1,87 @@
+#!/usr/bin/env bash
+
+set -e;
+
+if [ -z "${EXTENDED_BOOTSTRAP:-}" ]; then
+  echo "EXTENDED_BOOTSTRAP is not set, skipping llama.cpp local build.";
+  exit 0;
+fi
+
+LLAMA_CPP_DIR="${LLAMA_CPP_DIR:-"$HOME/src/ggml-org/llama.cpp"}";
+REPO_URL="${LLAMA_CPP_REPO_URL:-"https://github.com/ggml-org/llama.cpp.git"}";
+
+if ! command -v git >/dev/null 2>&1; then
+  echo "Error: git is required to clone and build llama.cpp." >&2;
+  exit 1;
+fi
+
+if ! command -v cmake >/dev/null 2>&1; then
+  echo "Error: cmake is required to build llama.cpp. Please run bin/install-dependencies or brew install cmake." >&2;
+  exit 1;
+fi
+
+if [ ! -d "${LLAMA_CPP_DIR}/.git" ]; then
+  echo "Cloning llama.cpp to ${LLAMA_CPP_DIR} ...";
+  mkdir -p "$(dirname "${LLAMA_CPP_DIR}")";
+  git clone "${REPO_URL}" "${LLAMA_CPP_DIR}";
+else
+  echo "Updating existing llama.cpp repository at ${LLAMA_CPP_DIR} ...";
+  git -C "${LLAMA_CPP_DIR}" fetch origin master || true;
+  current_branch="$(git -C "${LLAMA_CPP_DIR}" rev-parse --abbrev-ref HEAD 2>/dev/null || echo "")";
+  if [ "${current_branch}" = "master" ]; then
+    git -C "${LLAMA_CPP_DIR}" pull --ff-only origin master 2>/dev/null || echo "Notice: fast-forward pull skipped.";
+  fi
+fi
+
+cmake_args=(
+  -DCMAKE_BUILD_TYPE=Release
+);
+
+arch_type="$(uname -m 2>/dev/null || uname -p 2>/dev/null || echo "unknown")";
+os_type="$(uname -s 2>/dev/null || echo "unknown")";
+
+cuda_available="false";
+if command -v nvcc >/dev/null 2>&1 || [ -x "/usr/local/cuda/bin/nvcc" ] || command -v nvidia-smi >/dev/null 2>&1; then
+  cuda_available="true";
+fi
+
+if [ "${os_type}" = "Darwin" ]; then
+  if [ "${arch_type}" = "arm64" ] || [ "${arch_type}" = "arm" ]; then
+    echo "Configuring llama.cpp with Apple Silicon Metal acceleration...";
+    cmake_args+=(
+      -DGGML_METAL=ON
+      -DGGML_METAL_EMBED_LIBRARY=ON
+    );
+  else
+    echo "Configuring llama.cpp on Intel macOS (CPU/default)...";
+  fi
+  num_jobs="$(sysctl -n hw.logicalcpu 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 8)";
+elif [ "${cuda_available}" = "true" ]; then
+  echo "Configuring llama.cpp with NVIDIA CUDA acceleration...";
+  cmake_args+=(
+    -DGGML_CUDA=ON
+  );
+  num_jobs="$(nproc 2>/dev/null || echo 8)";
+else
+  echo "Configuring llama.cpp for CPU...";
+  num_jobs="$(nproc 2>/dev/null || echo 8)";
+fi
+
+echo "Configuring build with CMake...";
+cmake -B "${LLAMA_CPP_DIR}/build" -S "${LLAMA_CPP_DIR}" "${cmake_args[@]}";
+
+echo "Building llama-server and llama-cli with ${num_jobs} parallel jobs...";
+cmake --build "${LLAMA_CPP_DIR}/build" --config Release -j "${num_jobs}" --target llama-server llama-cli;
+
+mkdir -p "$HOME/.local/bin";
+for bin in llama-server llama-cli; do
+  if [ -x "${LLAMA_CPP_DIR}/build/bin/${bin}" ]; then
+    ln -sf "${LLAMA_CPP_DIR}/build/bin/${bin}" "$HOME/.local/bin/${bin}";
+    echo "Installed symlink: $HOME/.local/bin/${bin} -> ${LLAMA_CPP_DIR}/build/bin/${bin}";
+  fi
+done
+
+echo "llama.cpp build complete:";
+if [ -x "$HOME/.local/bin/llama-server" ]; then
+  "$HOME/.local/bin/llama-server" --version || true;
+fi

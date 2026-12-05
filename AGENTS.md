@@ -7,11 +7,11 @@ Guidelines for agentic coding tools in this repository.
 Unified utilities for running local AI models: `llama-server` for text and multimodal LLM inference, and a persistent Python server for OpenAI-compatible Whisper audio transcription.
 
 All model hosting is unified behind `bin/run-model` with purpose-oriented model aliases:
-- **`jzaleski/text`**: Mistral-Small 3.2 24B Instruct running on port 8080 (default). High-throughput text generation and coding model with Jinja templating, flash attention, and auto-detected speculative decoding (`draft-simple`).
-- **`jzaleski/multi`**: Qwen3.8-Flash-Next running on port 8080 with an F16 multimodal projector (`--mmproj`, auto-downloaded). Vision-capable model with reasoning preservation and auto-detected MTP speculative decoding (`draft-mtp`).
+- **`jzaleski/text`**: Mistral-Small 3.2 24B Instruct running on port 8080 (default). High-throughput text generation and coding model with Jinja templating, flash attention, mmproj support, and speculative decoding via `ngram-mod` (or draft model when provided).
+- **`jzaleski/multi`**: Qwen4-35B-A3B running on port 8080 with an F16 multimodal projector (`--mmproj`, auto-downloaded). Vision-capable model with reasoning preservation (`--reasoning on --reasoning-effort high`), F16 KV cache, and auto-downloaded MTP speculative decoding (`draft-mtp`).
 - **`jzaleski/transcription`**: Persistent OpenAI-compatible Whisper HTTP server running on port 8765 (`lib/whisper_server.py`). Supports `/v1/audio/transcriptions`, `/health`, and `/v1/models` with hardware-accelerated inference (`cuda` -> `mps` -> `cpu`).
 
-Both LLMs support standard quantizations (`-q 4|5|6|8`, defaulting to `4`), 64K universal default context (`65536` tokens, overrideable via `-c / --ctx-size` or `CTX_SIZE`), and full unified memory optimizations (`--load-mode mlock`, `--cache-reuse 256`, `--cache-ram -1`). Bind address is controlled by the `HOST` env var (default `127.0.0.1`; set `HOST=0.0.0.0` to expose on the LAN, or `HOST=0.0.0.0,::` for dual-stack IPv4/IPv6). Listen ports default to `8080` (text/multi LLMs) and `8765` (transcription), overrideable via `PORT` or `-p / --port`.
+Both LLMs support standard quantizations (`-q 4|5|6|8`, defaulting to `4`), universal default context (`65536` tokens, overrideable via `-c / --ctx-size` or `CTX_SIZE` up to 131072), and memory optimizations (`--load-mode mmap`). Bind address is controlled by the `HOST` env var (default `127.0.0.1`; set `HOST=0.0.0.0` to expose on the LAN, or `HOST=0.0.0.0,::` for dual-stack IPv4/IPv6). Listen ports default to `8080` (text/multi LLMs) and `8765` (transcription), overrideable via `PORT` or `-p / --port`.
 
 **No code repositories** - utilities/config only.
 
@@ -55,6 +55,7 @@ Agent configurations are managed via the bootstrap system and integrate with the
 │   ├── configure-git                      # Configures global git settings (core.excludesfile)
 │   ├── configure-python                   # Sets up pyenv, installs Python 3.14.3 and requirements.txt
 │   ├── configure-opencode                 # Installs opencode-v2 via the anomalyco/tap Homebrew tap, configures shell init
+│   ├── configure-llama-dot-cpp            # Clones and builds llama.cpp with Metal/CUDA (EXTENDED_BOOTSTRAP=true)
 │   ├── download-model                     # Downloads a single GGUF file from Hugging Face via curl
 │   └── run-model                          # Unified model launcher (text, multi, transcription)
 ├── lib/                                   # Supporting server libraries
@@ -86,7 +87,7 @@ Scripts in `bin/` bind to `127.0.0.1` by default; set `HOST=0.0.0.0` to expose o
 ```bash
 ./bin/run-model                               # text generation (Mistral 24B, Q4, port 8080)
 ./bin/run-model text -q 6                     # text generation, Q6 quantization
-./bin/run-model multi                         # vision-capable model (Qwen3.8 Flash Next, Q4, port 8080)
+./bin/run-model multi                         # vision-capable model (Qwen4-35B-A3B, Q4, port 8080)
 ./bin/run-model transcription                 # Whisper transcription server (port 8765)
 HOST=0.0.0.0 ./bin/run-model text            # expose on LAN
 ```
@@ -158,7 +159,7 @@ Model-specific parameters (quantization, context size, sampling settings, etc.) 
     ┌───────────┴──────────┐ ┌───────────┴──────────┐       ┌────────────┴─────────────┐
     │ llama-server (text)  │ │llama-server (vision) │       │ lib/whisper_server.py    │
     │ HOST:8080            │ │HOST:8080             │       │ HOST:8765                │
-    │ Mistral Small 24B    │ │Qwen3.8 Flash Next    │       │ OpenAI Whisper Turbo     │
+    │ Mistral Small 24B    │ │Qwen4-35B-A3B         │       │ OpenAI Whisper Turbo     │
     │ alias: jzaleski/text │ │+ mmproj (F16)        │       │ /v1/audio/transcriptions │
     │ (Q4/Q6/Q8, 64K ctx)  │ │alias: jzaleski/multi │       │ (MPS / CUDA / CPU)       │
     │                      │ │(Q4/Q6/Q8, 64K ctx)   │       │                          │
@@ -202,7 +203,7 @@ Model-specific parameters (quantization, context size, sampling settings, etc.) 
 ```
 
 The OpenCode V2 configuration (`home/.config/opencode/opencode.json`) defines two local OpenAI-compatible `providers` templated with a `server-hostname-or-ip` placeholder in `settings.baseURL` (replace with `localhost` or an actual hostname/IP):
-- **`local-multi`** (`http://server-hostname-or-ip:8081/v1`) → **`jzaleski/multi`**: Qwen3.8-Flash-Next with F16 multimodal projector, 65,536 token context (57,344 input, 8,192 output), `capabilities.input: ["text", "image"]`, `tools: true`.
+- **`local-multi`** (`http://server-hostname-or-ip:8081/v1`) → **`jzaleski/multi`**: Qwen4-35B-A3B with F16 multimodal projector, 65,536 token context (57,344 input, 8,192 output), `capabilities.input: ["text", "image"]`, `tools: true`.
 - **`local-text`** (`http://server-hostname-or-ip:8082/v1`) → **`jzaleski/text`**: Mistral-Small 3.2 24B Instruct, 65,536 token context (57,344 input, 8,192 output), `capabilities.input: ["text"]`, `tools: true`.
 
 Both providers are unopinionated about network topology — the `HOST` env var governs whether the underlying server binds to `127.0.0.1` (local-only) or `0.0.0.0` (LAN-reachable). If opencode runs on a different machine than the server, edit `settings.baseURL` in `opencode.json` (e.g. `http://192.168.1.50:8082/v1`).
@@ -265,10 +266,11 @@ Bootstrap scripts are defined as an explicit ordered array in `bin/bootstrap` an
 
 | Script | Purpose |
 |--------|---------|
-| `bin/install-dependencies` | Installs Homebrew (if missing) and base packages (`ag`, `btop`, `curl`, `git`, `gitleaks`, `jq`, `htop`, `llama.cpp`, `nvtop`, `openssl`, `osv-scanner`, `readline`, `sqlite`, `wget`, `zsh`) |
+| `bin/install-dependencies` | Installs Homebrew (if missing) and base packages (`ag`, `btop`, `cmake`, `curl`, `git`, `gitleaks`, `jq`, `htop`, `llama.cpp`, `nvtop`, `openssl`, `osv-scanner`, `readline`, `sqlite`, `wget`, `zsh`) |
 | `bin/configure-git` | Configures global git settings — sets `core.excludesfile` to `~/.gitignore` if not already set |
 | `bin/configure-python` | Sets up `pyenv` at `~/.pyenv`, installs Python version from `.default-python-version` (`3.14.3`), and installs pip packages from `requirements.txt` (`openai-whisper`, `torch`); appends `.pyenvrc` sourcing to `~/.bashrc` and `~/.zshrc` |
 | `bin/configure-opencode` | Adds the `anomalyco/tap` Homebrew tap (if not already tapped) and trusts and installs/upgrades `anomalyco/tap/opencode-v2`; disables the shared background service (`opencode service set disabled true`) so CLI sessions run with private servers; pre-dismisses the TUI's "Getting started" sidebar card; appends `.opencoderc` sourcing to `~/.bashrc` and `~/.zshrc` |
+| `bin/configure-llama-dot-cpp` | Clones and compiles upstream `llama.cpp` locally (Metal on Apple Silicon, CUDA on NVIDIA) and installs symlinks for `llama-server` and `llama-cli` in `~/.local/bin/` (guarded by `EXTENDED_BOOTSTRAP=true`) |
 
 To run only a subset of scripts, use `BOOTSTRAP_SCRIPTS`:
 ```bash
@@ -285,16 +287,17 @@ BOOTSTRAP_SKIP="install-dependencies" bin/bootstrap
 
 - GPU acceleration enabled with flash attention by default (`--flash-attn on`)
 - Standard quantization: `4` (default), `5`, `6`, `8` via `-q / --quantization`
-- KV cache quantization: `q8_0` for both K and V cache across text and multi models to preserve quality during extended reasoning traces
-- Universal context size: `65536` (64K tokens) by default; override with `-c <size>` or `CTX_SIZE`
-- Batch/ubatch: `2048` / `1024` for high-throughput prompt processing on Apple Silicon
-- Unified memory optimizations:
-  - `--load-mode mlock`: pins model weights in RAM to prevent macOS memory compression latency on idle resumption
-  - `--cache-reuse 256`: reuses KV cache for shared prompt prefixes across turns
-  - `--cache-ram -1`: removes the default 8GiB slot RAM cache cap for memory-rich systems
+- KV cache quantization: `q8_0` for text, `f16` for multi
+- Universal context size: `65536` (64K tokens) by default; override with `-c <size>` or `CTX_SIZE` (up to 131072)
+- Batch/ubatch: `2048` / `1024` (text), `2048` / `512` (multi)
+- Memory optimizations:
+  - `--load-mode mmap`: memory-maps model weights efficiently with lazy-mode off
+  - `--cache-ram 8192`
+  - `--parallel 1`
+  - `--metrics`
 - Purpose-specific tuning:
-  - `text` (Mistral Small 3.2 24B): `temp=0.15`, `top-k=-1`, `top-p=1.00`, `--jinja`; auto-detects `draft-simple` speculative decoding (`draft-max 5`) when draft models are co-located
-  - `multi` (Qwen3.8 Flash Next): `temp=1.0`, `top-k=20`, `top-p=0.95`, `min-p=0.0`, `--image-min-tokens 1024`, `--reasoning-preserve`, `--chat-template-kwargs '{"reasoning_effort":"medium"}'`; auto-detects `draft-mtp` speculative decoding (`draft-max 5`)
+  - `text` (Mistral Small 3.2 24B): `temp=0.15`, `top-k=-1`, `top-p=1.00`, `--jinja`, mmproj auto-detected; speculative decoding defaults to `ngram-mod` (`--spec-ngram-mod-n-match 16 --spec-ngram-mod-n-min 4 --spec-ngram-mod-n-max 16`), or `draft-simple` when draft model is provided
+  - `multi` (Qwen4-35B-A3B): `temp=1.0`, `top-k=20`, `top-p=0.95`, `min-p=0.0`, `--reasoning on`, `--reasoning-effort high`, `--reasoning-preserve`, `--chat-template-kwargs '{"reasoning_effort":"high"}'`; auto-downloads and uses `draft-mtp` speculative decoding (`--spec-draft-n-max 2`) and `mmproj-F16.gguf`
   - `transcription` (Whisper): auto-detects `cuda` -> `mps` -> `cpu`, disables FP16 on CPU, thread-safe transcription mutex
 
 ## Troubleshooting

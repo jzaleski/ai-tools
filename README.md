@@ -7,11 +7,11 @@ Utilities for running local LLMs and audio transcription servers
 This repository provides unified scripts and configurations for hosting local AI models: `llama-server` for text and multimodal LLM inference, and a persistent Python server for OpenAI-compatible Whisper audio transcription.
 
 All model hosting is unified behind a single entrypoint `bin/run-model` with purpose-oriented model aliases:
-- **`jzaleski/text`**: Mistral-Small 3.2 24B Instruct running on port 8080 (default). High-throughput text generation and coding model with Jinja templating, flash attention, and auto-detected speculative decoding (`draft-simple`).
-- **`jzaleski/multi`**: Qwen3.8-Flash-Next running on port 8080 with an F16 multimodal projector (`--mmproj`, auto-downloaded). Vision-capable model with reasoning preservation and auto-detected MTP speculative decoding (`draft-mtp`).
+- **`jzaleski/text`**: Mistral-Small 3.2 24B Instruct running on port 8080 (default). High-throughput text generation and coding model with Jinja templating, flash attention, mmproj support, and speculative decoding via `ngram-mod` (or draft model when provided).
+- **`jzaleski/multi`**: Qwen4-35B-A3B running on port 8080 with an F16 multimodal projector (`--mmproj`, auto-downloaded). Vision-capable model with reasoning preservation (`--reasoning on --reasoning-effort high`), F16 KV cache, and auto-downloaded MTP speculative decoding (`draft-mtp`).
 - **`jzaleski/transcription`**: Persistent OpenAI-compatible Whisper HTTP server running on port 8765 (`lib/whisper_server.py`). Supports `/v1/audio/transcriptions` (both `multipart/form-data` uploads and JSON payloads with local file paths), `/health`, and `/v1/models` with hardware-accelerated inference (`cuda` -> `mps` -> `cpu`).
 
-Both LLMs support standard quantizations (`-q 4|5|6|8`, defaulting to `4`), a universal 64K default context window (`65536` tokens, overrideable via `-c / --ctx-size` or `CTX_SIZE`), and full unified memory optimizations (`--load-mode mlock`, `--cache-reuse 256`, `--cache-ram -1`). Bind address is controlled by the `HOST` env var (default `127.0.0.1`; set `HOST=0.0.0.0` to expose on the LAN, or `HOST=0.0.0.0,::` for dual-stack IPv4/IPv6). Listen ports default to `8080` (text/multi LLMs) and `8765` (transcription), overrideable via `PORT` or `-p / --port`.
+Both LLMs support standard quantizations (`-q 4|5|6|8`, defaulting to `4`), a universal default context window (`65536` tokens, overrideable via `-c / --ctx-size` or `CTX_SIZE` up to 131072), and memory optimizations (`--load-mode mmap`). Bind address is controlled by the `HOST` env var (default `127.0.0.1`; set `HOST=0.0.0.0` to expose on the LAN, or `HOST=0.0.0.0,::` for dual-stack IPv4/IPv6). Listen ports default to `8080` (text/multi LLMs) and `8765` (transcription), overrideable via `PORT` or `-p / --port`.
 
 Models are loaded from HuggingFace and quantized for efficient local inference.
 
@@ -25,6 +25,7 @@ Models are loaded from HuggingFace and quantized for efficient local inference.
 │   ├── configure-git               # Configures global git settings (core.excludesfile)
 │   ├── configure-python            # Sets up pyenv, installs Python 3.14.3 and requirements.txt
 │   ├── configure-opencode          # Installs opencode-v2 via the anomalyco/tap Homebrew tap, configures shell init
+│   ├── configure-llama-dot-cpp     # Clones and builds llama.cpp with Metal/CUDA (EXTENDED_BOOTSTRAP=true)
 │   ├── download-model              # Downloads a single GGUF file from Hugging Face via curl
 │   └── run-model                   # Unified model launcher (text, multi, transcription)
 ├── lib/                            # Supporting server libraries
@@ -102,10 +103,11 @@ Scripts run in the order defined in the `bin_scripts` array in `bin/bootstrap`:
 
 | Script | Purpose |
 |--------|---------|
-| `bin/install-dependencies` | Installs Homebrew (if missing) and installs/upgrades: `ag`, `btop`, `curl`, `git`, `gitleaks`, `jq`, `htop`, `llama.cpp`, `nvtop`, `openssl`, `osv-scanner`, `readline`, `sqlite`, `wget`, `zsh` |
+| `bin/install-dependencies` | Installs Homebrew (if missing) and installs/upgrades: `ag`, `btop`, `cmake`, `curl`, `git`, `gitleaks`, `jq`, `htop`, `llama.cpp`, `nvtop`, `openssl`, `osv-scanner`, `readline`, `sqlite`, `wget`, `zsh` |
 | `bin/configure-git` | Configures global git settings — sets `core.excludesfile` to `~/.gitignore` if not already set |
 | `bin/configure-python` | Sets up `pyenv` at `~/.pyenv`, installs Python version from `.default-python-version` (`3.14.3`), and installs pip packages from `requirements.txt` (`openai-whisper`, `torch`); appends `.pyenvrc` sourcing to `~/.bashrc` and `~/.zshrc` |
 | `bin/configure-opencode` | Adds the `anomalyco/tap` Homebrew tap (if not already tapped) and trusts and installs/upgrades `anomalyco/tap/opencode-v2`; disables the shared background service (`opencode service set disabled true`) so CLI sessions run with private servers; pre-dismisses the TUI's "Getting started" sidebar card; appends `.opencoderc` sourcing to `~/.bashrc` and `~/.zshrc` |
+| `bin/configure-llama-dot-cpp` | Clones and compiles upstream `llama.cpp` locally (Metal on Apple Silicon, CUDA on NVIDIA) and installs symlinks for `llama-server` and `llama-cli` in `~/.local/bin/` (guarded by `EXTENDED_BOOTSTRAP=true`) |
 
 To run only a subset of scripts, use `BOOTSTRAP_SCRIPTS`:
 ```bash
@@ -241,8 +243,8 @@ bin/run-model --text | --multi | --transcription [options]
 ```
 
 **Purposes:**
-- **`text`** (default): Mistral Small 3.2 24B Instruct running on port 8080 (alias `jzaleski/text`). High-speed, high-accuracy model with Jinja templating, flash attention, and auto-detected `draft-simple` speculative decoding.
-- **`multi`**: Qwen3.8 Flash Next running on port 8080 (alias `jzaleski/multi`) with an F16 multimodal projector (`--mmproj`, auto-downloaded). Vision-capable model with reasoning preservation and auto-detected `draft-mtp` speculative decoding.
+- **`text`** (default): Mistral Small 3.2 24B Instruct running on port 8080 (alias `jzaleski/text`). High-speed, high-accuracy model with Jinja templating, flash attention, mmproj support, and speculative decoding via `ngram-mod` (or draft model when provided).
+- **`multi`**: Qwen4-35B-A3B running on port 8080 (alias `jzaleski/multi`) with an F16 multimodal projector (`--mmproj`, auto-downloaded). Vision-capable model with reasoning preservation (`--reasoning on --reasoning-effort high`), F16 KV cache, and auto-downloaded MTP speculative decoding (`draft-mtp`).
 - **`transcription`**: Persistent OpenAI-compatible Whisper HTTP server running on port 8765 (`lib/whisper_server.py`). Supports `/v1/audio/transcriptions`, `/health`, and `/v1/models` with hardware-accelerated inference (`cuda` -> `mps` -> `cpu`).
 
 **CLI Options:**
@@ -259,11 +261,14 @@ bin/run-model --text | --multi | --transcription [options]
 - `--min-p <p>`: Min-p sampling threshold (default: `0.0` for multi).
 - `--jinja / --no-jinja`: Enable or disable Jinja templating (default: enabled).
 - `-fa, --flash-attn [on|off|auto]`: Flash attention mode (default: `on`).
-- `--speculative / --no-speculative`: Speculative decoding (default: auto-detected when co-located draft or MTP files are found).
-- `--spec-type <type>`: Speculative decoding algorithm (`draft-simple` for text, `draft-mtp` for multi).
+- `--load-mode <mmap|mlock|auto>`: Memory loading mode (default: `mmap`).
+- `--speculative / --no-speculative`: Speculative decoding (default: `ngram-mod` for text, `draft-mtp` for multi).
+- `--spec-type <type>`: Speculative decoding algorithm (`ngram-mod` or `draft-simple` for text, `draft-mtp` for multi).
 - `-md, --draft-model <path>`: Explicit path to draft model GGUF or MTP file.
-- `--draft-max <n>`: Number of draft tokens to predict (default: `5`).
-- `--chat-template-kwargs <json>`: Chat template kwargs JSON (default: `'{"reasoning_effort":"medium"}'` for multi).
+- `--draft-max <n>`: Number of draft tokens to predict (default: `2` for multi, `5` for draft-simple).
+- `--reasoning [on|off|auto]`: Enable reasoning in chat (default: `on` for multi).
+- `--reasoning-effort <low|medium|high>`: Reasoning effort (default: `high` for multi).
+- `--chat-template-kwargs <json>`: Chat template kwargs JSON (default: `'{"reasoning_effort":"high"}'` for multi).
 - `-d, --device <device>`: Inference device for Whisper transcription (`auto`, `mps`, `cuda`, `cpu`; default: `auto`).
 - `--dry-run`: Print the underlying command without executing.
 - `--multi`: Run multi model (alias `jzaleski/multi`).
@@ -273,14 +278,14 @@ bin/run-model --text | --multi | --transcription [options]
 
 | Purpose | Quant | Model File / Split Pattern | Hugging Face Repository | Key Tuning Defaults |
 |---|---|---|---|---|
-| `text` (default) | `4` (default) | `Mistral-Small-3.2-24B-Instruct-2506-UD-Q4_K_XL.gguf` | `unsloth/Mistral-Small-3.2-24B-Instruct-2506-GGUF` | ctx `65536`, batch `2048`, ubatch `1024`, cache K/V `q8_0`/`q8_0`, temp `0.15`, jinja on, flash-attn on, mlock on, cache-reuse `256`, cache-ram `-1`, speculative auto-detect |
-| `text` | `5` | `Mistral-Small-3.2-24B-Instruct-2506-UD-Q5_K_XL.gguf` | `unsloth/Mistral-Small-3.2-24B-Instruct-2506-GGUF` | ctx `65536`, batch `2048`, ubatch `1024`, cache K/V `q8_0`/`q8_0`, temp `0.15`, jinja on, flash-attn on, mlock on, cache-reuse `256`, cache-ram `-1`, speculative auto-detect |
-| `text` | `6` | `Mistral-Small-3.2-24B-Instruct-2506-UD-Q6_K_XL.gguf` | `unsloth/Mistral-Small-3.2-24B-Instruct-2506-GGUF` | ctx `65536`, batch `2048`, ubatch `1024`, cache K/V `q8_0`/`q8_0`, temp `0.15`, jinja on, flash-attn on, mlock on, cache-reuse `256`, cache-ram `-1`, speculative auto-detect |
-| `text` | `8` | `Mistral-Small-3.2-24B-Instruct-2506-UD-Q8_K_XL.gguf` | `unsloth/Mistral-Small-3.2-24B-Instruct-2506-GGUF` | ctx `65536`, batch `2048`, ubatch `1024`, cache K/V `q8_0`/`q8_0`, temp `0.15`, jinja on, flash-attn on, mlock on, cache-reuse `256`, cache-ram `-1`, speculative auto-detect |
-| `multi` | `4` (default) | `UD-Q4_K_XL/Qwen3.8-Flash-Next-UD-Q4_K_XL-00001-of-00004.gguf` (4 parts) + `mmproj-F16.gguf` | `unsloth/Qwen3.8-Flash-Next-GGUF` | ctx `65536`, batch `2048`, ubatch `1024`, cache K/V `q8_0`/`q8_0`, temp `1.0`, top-k `20`, top-p `0.95`, min-p `0.0`, flash-attn on, mlock on, image-min-tokens `1024`, reasoning-preserve on, cache-reuse `256`, cache-ram `-1`, speculative auto-detect |
-| `multi` | `5` | `UD-Q5_K_XL/Qwen3.8-Flash-Next-UD-Q5_K_XL-00001-of-00006.gguf` (6 parts) + `mmproj-F16.gguf` | `unsloth/Qwen3.8-Flash-Next-GGUF` | ctx `65536`, batch `2048`, ubatch `1024`, cache K/V `q8_0`/`q8_0`, temp `1.0`, top-k `20`, top-p `0.95`, min-p `0.0`, flash-attn on, mlock on, image-min-tokens `1024`, reasoning-preserve on, cache-reuse `256`, cache-ram `-1`, speculative auto-detect |
-| `multi` | `6` | `UD-Q6_K_XL/Qwen3.8-Flash-Next-UD-Q6_K_XL-00001-of-00006.gguf` (6 parts) + `mmproj-F16.gguf` | `unsloth/Qwen3.8-Flash-Next-GGUF` | ctx `65536`, batch `2048`, ubatch `1024`, cache K/V `q8_0`/`q8_0`, temp `1.0`, top-k `20`, top-p `0.95`, min-p `0.0`, flash-attn on, mlock on, image-min-tokens `1024`, reasoning-preserve on, cache-reuse `256`, cache-ram `-1`, speculative auto-detect |
-| `multi` | `8` | `Q8_0/Qwen3.8-Flash-Next-Q8_0-00001-of-00006.gguf` (6 parts) + `mmproj-F16.gguf` | `unsloth/Qwen3.8-Flash-Next-GGUF` | ctx `65536`, batch `2048`, ubatch `1024`, cache K/V `q8_0`/`q8_0`, temp `1.0`, top-k `20`, top-p `0.95`, min-p `0.0`, flash-attn on, mlock on, image-min-tokens `1024`, reasoning-preserve on, cache-reuse `256`, cache-ram `-1`, speculative auto-detect |
+| `text` (default) | `4` (default) | `Mistral-Small-3.2-24B-Instruct-2506-UD-Q4_K_XL.gguf` + `mmproj-F16.gguf` | `unsloth/Mistral-Small-3.2-24B-Instruct-2506-GGUF` | ctx `65536`, batch `2048`, ubatch `1024`, cache K/V `q8_0`/`q8_0`, load-mode `mmap`, temp `0.15`, jinja on, flash-attn on, fit off, cache-ram `8192`, speculative auto-detect (`ngram-mod`) |
+| `text` | `5` | `Mistral-Small-3.2-24B-Instruct-2506-UD-Q5_K_XL.gguf` + `mmproj-F16.gguf` | `unsloth/Mistral-Small-3.2-24B-Instruct-2506-GGUF` | ctx `65536`, batch `2048`, ubatch `1024`, cache K/V `q8_0`/`q8_0`, load-mode `mmap`, temp `0.15`, jinja on, flash-attn on, fit off, cache-ram `8192`, speculative auto-detect (`ngram-mod`) |
+| `text` | `6` | `Mistral-Small-3.2-24B-Instruct-2506-UD-Q6_K_XL.gguf` + `mmproj-F16.gguf` | `unsloth/Mistral-Small-3.2-24B-Instruct-2506-GGUF` | ctx `65536`, batch `2048`, ubatch `1024`, cache K/V `q8_0`/`q8_0`, load-mode `mmap`, temp `0.15`, jinja on, flash-attn on, fit off, cache-ram `8192`, speculative auto-detect (`ngram-mod`) |
+| `text` | `8` | `Mistral-Small-3.2-24B-Instruct-2506-UD-Q8_K_XL.gguf` + `mmproj-F16.gguf` | `unsloth/Mistral-Small-3.2-24B-Instruct-2506-GGUF` | ctx `65536`, batch `2048`, ubatch `1024`, cache K/V `q8_0`/`q8_0`, load-mode `mmap`, temp `0.15`, jinja on, flash-attn on, fit off, cache-ram `8192`, speculative auto-detect (`ngram-mod`) |
+| `multi` | `4` (default) | `UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf` (2 parts) + `mmproj-F16.gguf` + `MTP/mtp-Qwen4-35B-A3B-Q8_0.gguf` | `unsloth/Qwen4-35B-A3B-GGUF` | ctx `65536`, batch `2048`, ubatch `512`, cache K/V `f16`/`f16`, temp `1.0`, top-k `20`, top-p `0.95`, min-p `0.0`, flash-attn on, load-mode `mmap`, lazy-mode off, fit off, reasoning on, reasoning-effort high, reasoning-preserve on, speculative auto-download (`draft-mtp` max 2) |
+| `multi` | `5` | `UD-Q5_K_XL/Qwen4-35B-A3B-UD-Q5_K_XL-00001-of-00002.gguf` (2 parts) + `mmproj-F16.gguf` + `MTP/mtp-Qwen4-35B-A3B-Q8_0.gguf` | `unsloth/Qwen4-35B-A3B-GGUF` | ctx `65536`, batch `2048`, ubatch `512`, cache K/V `f16`/`f16`, temp `1.0`, top-k `20`, top-p `0.95`, min-p `0.0`, flash-attn on, load-mode `mmap`, lazy-mode off, fit off, reasoning on, reasoning-effort high, reasoning-preserve on, speculative auto-download (`draft-mtp` max 2) |
+| `multi` | `6` | `UD-Q6_K_XL/Qwen4-35B-A3B-UD-Q6_K_XL-00001-of-00002.gguf` (2 parts) + `mmproj-F16.gguf` + `MTP/mtp-Qwen4-35B-A3B-Q8_0.gguf` | `unsloth/Qwen4-35B-A3B-GGUF` | ctx `65536`, batch `2048`, ubatch `512`, cache K/V `f16`/`f16`, temp `1.0`, top-k `20`, top-p `0.95`, min-p `0.0`, flash-attn on, load-mode `mmap`, lazy-mode off, fit off, reasoning on, reasoning-effort high, reasoning-preserve on, speculative auto-download (`draft-mtp` max 2) |
+| `multi` | `8` | `UD-Q8_K_XL/Qwen4-35B-A3B-UD-Q8_K_XL-00001-of-00002.gguf` (2 parts) + `mmproj-F16.gguf` + `MTP/mtp-Qwen4-35B-A3B-Q8_0.gguf` | `unsloth/Qwen4-35B-A3B-GGUF` | ctx `65536`, batch `2048`, ubatch `512`, cache K/V `f16`/`f16`, temp `1.0`, top-k `20`, top-p `0.95`, min-p `0.0`, flash-attn on, load-mode `mmap`, lazy-mode off, fit off, reasoning on, reasoning-effort high, reasoning-preserve on, speculative auto-download (`draft-mtp` max 2) |
 | `transcription` | N/A | Downloaded via OpenAI Whisper cache (`~/.cache/whisper`) | `openai/whisper` (default `turbo`) | auto-detect `cuda` -> `mps` -> `cpu`, disable FP16 on CPU, thread-safe inference lock |
 
 ### whisper_server.py
@@ -303,7 +308,7 @@ A persistent Python HTTP server (`lib/whisper_server.py`) exposing an OpenAI-com
 # Start text generation with Q6 quantization
 ./bin/run-model text -q 6
 
-# Start vision-capable model (Qwen3.8 Flash Next, Q4, port 8080)
+# Start vision-capable model (Qwen4-35B-A3B, Q4, port 8080)
 ./bin/run-model multi
 
 # Start vision-capable model with Q6 quantization
@@ -384,7 +389,7 @@ All model execution is consolidated under `bin/run-model`. It drives `llama-serv
     ┌───────────┴──────────┐ ┌───────────┴──────────┐       ┌────────────┴─────────────┐
     │ llama-server (text)  │ │llama-server (vision) │       │ lib/whisper_server.py    │
     │ HOST:8080            │ │HOST:8080             │       │ HOST:8765                │
-    │ Mistral Small 24B    │ │Qwen3.8 Flash Next    │       │ OpenAI Whisper Turbo     │
+    │ Mistral Small 24B    │ │Qwen4-35B-A3B         │       │ OpenAI Whisper Turbo     │
     │ alias: jzaleski/text │ │+ mmproj (F16)        │       │ /v1/audio/transcriptions │
     │ (Q4/Q6/Q8, 64K ctx)  │ │alias: jzaleski/multi │       │ (MPS / CUDA / CPU)       │
     │                      │ │(Q4/Q6/Q8, 64K ctx)   │       │                          │
@@ -432,7 +437,7 @@ The OpenCode V2 setup provides a 9-persona agentic organization: one top-level `
 ### Provider Configuration
 
 The OpenCode V2 configuration (`home/.config/opencode/opencode.json`) defines two local OpenAI-compatible `providers`:
-- **`local-multi`** (`http://server-hostname-or-ip:8081/v1`) → **`jzaleski/multi`**: Qwen3.8-Flash-Next with F16 multimodal projector. Universal 65,536 token context (57,344 input, 8,192 output). Text and image input capabilities (`tools: true`).
+- **`local-multi`** (`http://server-hostname-or-ip:8081/v1`) → **`jzaleski/multi`**: Qwen4-35B-A3B with F16 multimodal projector. Universal 65,536 token context (57,344 input, 8,192 output). Text and image input capabilities (`tools: true`).
 - **`local-text`** (`http://server-hostname-or-ip:8082/v1`) → **`jzaleski/text`**: Mistral-Small 3.2 24B Instruct. Universal 65,536 token context (57,344 input, 8,192 output). Text-only input capability (`tools: true`).
 
 Each provider's `settings.baseURL` ships templated with the `server-hostname-or-ip` placeholder rather than a hardcoded `localhost` — replace it with `localhost` if opencode runs on the same machine as the model server, or with that machine's actual hostname/IP if opencode runs elsewhere. The `HOST` env var independently governs whether the underlying server binds to `127.0.0.1` (local-only) or `0.0.0.0` (LAN-reachable).
@@ -588,17 +593,18 @@ Commit a `.opencode-config` JSON file to a repo root (or a subdirectory) to set 
 ## Performance Tips
 
 - GPU acceleration enabled with flash attention by default (`--flash-attn on`)
-- Standard quantization: `4` (default), `6`, `8` via `-q / --quantization`
-- KV cache quantization: `q8_0` for both K and V cache across text and multi models to preserve quality during extended reasoning traces
-- Universal context size: `65536` (64K tokens) by default; override with `-c <size>` or `CTX_SIZE`
-- Batch/ubatch: `2048` / `1024` for high-throughput prompt processing on Apple Silicon
-- Unified memory optimizations:
-  - `--load-mode mlock`: pins model weights in RAM to prevent macOS memory compression latency on idle resumption
-  - `--cache-reuse 256`: reuses KV cache for shared prompt prefixes across turns
-  - `--cache-ram -1`: removes the default 8GiB slot RAM cache cap for memory-rich systems
+- Standard quantization: `4` (default), `5`, `6`, `8` via `-q / --quantization`
+- KV cache quantization: `q8_0` for text, `f16` for multi
+- Universal context size: `65536` (64K tokens) by default; override with `-c <size>` or `CTX_SIZE` (up to 131072)
+- Batch/ubatch: `2048` / `1024` for text, `2048` / `512` for multi
+- Memory optimizations:
+  - `--load-mode mmap`: memory-maps model weights efficiently with lazy-mode off
+  - `--cache-ram 8192`
+  - `--parallel 1`
+  - `--metrics`
 - Purpose-specific tuning:
-  - `text` (Mistral Small 3.2 24B): `temp=0.15`, `top-k=-1`, `top-p=1.00`, `--jinja`; auto-detects `draft-simple` speculative decoding (`draft-max 5`) when draft models are co-located
-  - `multi` (Qwen3.8 Flash Next): `temp=1.0`, `top-k=20`, `top-p=0.95`, `min-p=0.0`, `--image-min-tokens 1024`, `--reasoning-preserve`, `--chat-template-kwargs '{"reasoning_effort":"medium"}'`; auto-detects `draft-mtp` speculative decoding (`draft-max 5`)
+  - `text` (Mistral Small 3.2 24B): `temp=0.15`, `top-k=-1`, `top-p=1.00`, `--jinja`, mmproj auto-detected; speculative decoding defaults to `ngram-mod` (`--spec-ngram-mod-n-match 16 --spec-ngram-mod-n-min 4 --spec-ngram-mod-n-max 16`), or `draft-simple` when draft model is provided
+  - `multi` (Qwen4-35B-A3B): `temp=1.0`, `top-k=20`, `top-p=0.95`, `min-p=0.0`, `--reasoning on`, `--reasoning-effort high`, `--reasoning-preserve`, `--chat-template-kwargs '{"reasoning_effort":"high"}'`; auto-downloads and uses `draft-mtp` speculative decoding (`--spec-draft-n-max 2`) and `mmproj-F16.gguf`
   - `transcription` (Whisper): auto-detects `cuda` -> `mps` -> `cpu`, disables FP16 on CPU, thread-safe transcription mutex
 
 ## Troubleshooting

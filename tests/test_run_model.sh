@@ -54,8 +54,9 @@ assert_contains "${output}" "8080" "Uses port 8080";
 assert_contains "${output}" "65536" "Uses default ctx-size 65536";
 assert_contains "${output}" "2048" "Uses batch-size 2048";
 assert_contains "${output}" "1024" "Uses ubatch-size 1024";
-assert_contains "${output}" "mlock" "Uses mlock load-mode";
+assert_contains "${output}" "mmap" "Uses mmap load-mode";
 assert_contains "${output}" "--fit off" "Disables auto-fit heuristic";
+assert_contains "${output}" "--spec-type ngram-mod" "Uses default ngram-mod spec-type for text";
 
 # Test 2: text -q 6 --dry-run
 echo "Test 2: bin/run-model text -q 6 --dry-run";
@@ -101,7 +102,7 @@ status=$?;
 set -e;
 assert_exit_code 0 "${status}" "Exits with code 0";
 assert_contains "${output}" "llama-server" "Contains llama-server";
-assert_contains "${output}" "Qwen3.8-Flash-Next-UD-Q4_K_XL-00001-of-00004.gguf" "Selects Qwen3.8 Flash Next Q4 part 1";
+assert_contains "${output}" "Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf" "Selects Qwen4-35B-A3B Q4 part 1";
 assert_contains "${output}" "--mmproj" "Includes --mmproj flag";
 assert_contains "${output}" "jzaleski/multi" "Uses alias jzaleski/multi";
 assert_contains "${output}" "8080" "Uses default port 8080";
@@ -109,6 +110,8 @@ assert_contains "${output}" "65536" "Uses default ctx-size 65536";
 assert_contains "${output}" "--jinja" "Includes --jinja flag";
 assert_contains "${output}" "--fit off" "Disables auto-fit heuristic";
 assert_contains "${output}" "chat-template-kwargs" "Includes default reasoning chat-template-kwargs";
+assert_contains "${output}" "--spec-type draft-mtp" "Includes draft-mtp spec-type";
+assert_contains "${output}" "--reasoning on" "Enables reasoning";
 
 # Test 6: multi -q 6 --dry-run
 echo "Test 6: bin/run-model multi -q 6 --dry-run";
@@ -117,7 +120,7 @@ output=$("${RUN_MODEL}" multi -q 6 --dry-run 2>&1);
 status=$?;
 set -e;
 assert_exit_code 0 "${status}" "Exits with code 0";
-assert_contains "${output}" "Qwen3.8-Flash-Next-UD-Q6_K_XL-00001-of-00006.gguf" "Selects Qwen3.8 Flash Next Q6 part 1";
+assert_contains "${output}" "Qwen4-35B-A3B-UD-Q6_K_XL-00001-of-00002.gguf" "Selects Qwen4-35B-A3B Q6 part 1";
 
 # Test 6b: multi -q 5 --dry-run
 echo "Test 6b: bin/run-model multi -q 5 --dry-run";
@@ -126,7 +129,7 @@ output=$("${RUN_MODEL}" multi -q 5 --dry-run 2>&1);
 status=$?;
 set -e;
 assert_exit_code 0 "${status}" "Exits with code 0";
-assert_contains "${output}" "Qwen3.8-Flash-Next-UD-Q5_K_XL-00001-of-00006.gguf" "Selects Qwen3.8 Flash Next Q5 part 1";
+assert_contains "${output}" "Qwen4-35B-A3B-UD-Q5_K_XL-00001-of-00002.gguf" "Selects Qwen4-35B-A3B Q5 part 1";
 
 # Test 7: multi -q 8 --dry-run
 echo "Test 7: bin/run-model multi -q 8 --dry-run";
@@ -135,7 +138,7 @@ output=$("${RUN_MODEL}" multi -q 8 --dry-run 2>&1);
 status=$?;
 set -e;
 assert_exit_code 0 "${status}" "Exits with code 0";
-assert_contains "${output}" "Qwen3.8-Flash-Next-Q8_0-00001-of-00006.gguf" "Selects Qwen3.8 Flash Next Q8 part 1";
+assert_contains "${output}" "Qwen4-35B-A3B-UD-Q8_K_XL-00001-of-00002.gguf" "Selects Qwen4-35B-A3B Q8 part 1";
 
 # Test 8: transcription --dry-run
 echo "Test 8: bin/run-model transcription --dry-run";
