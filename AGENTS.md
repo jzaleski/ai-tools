@@ -7,11 +7,11 @@ Guidelines for agentic coding tools in this repository.
 Unified utilities for running local AI models: `llama-server` for text and multimodal LLM inference, and a persistent Python server for OpenAI-compatible Whisper audio transcription.
 
 All model hosting is unified behind `bin/run-model` with purpose-oriented model aliases:
-- **`jzaleski/text`**: Mistral-Small 3.2 24B Instruct running on port 8080 (default). High-throughput text generation and coding model with Jinja templating, flash attention, mmproj support, and speculative decoding via `ngram-mod` (or draft model when provided).
-- **`jzaleski/multi`**: Qwen4-35B-A3B running on port 8080 with an F16 multimodal projector (`--mmproj`, auto-downloaded). Vision-capable model with reasoning preservation (`--reasoning on --reasoning-effort high`), F16 KV cache, and auto-downloaded MTP speculative decoding (`draft-mtp`).
+- **`jzaleski/text`**: Mistral-Small 3.2 24B Instruct running on port 8080 (default). High-throughput text generation and coding model with Jinja templating, flash attention, self-contained BF16 mmproj support, and speculative decoding via `draft-simple` (when draft model provided) or `ngram-mod` (when requested).
+- **`jzaleski/multi`**: Qwen4-35B-A3B running on port 8080 with a self-contained BF16 multimodal projector (`<tag>.mmproj`, auto-downloaded). Vision-capable model with reasoning preservation (`--reasoning on --reasoning-effort high`), F16 KV cache, and self-contained MTP speculative decoding (`<tag>.mtp`, `draft-mtp`, auto-downloaded).
 - **`jzaleski/transcription`**: Persistent OpenAI-compatible Whisper HTTP server running on port 8765 (`lib/whisper_server.py`). Supports `/v1/audio/transcriptions`, `/health`, and `/v1/models` with hardware-accelerated inference (`cuda` -> `mps` -> `cpu`).
 
-Both LLMs support standard quantizations (`-q 4|5|6|8`, defaulting to `4`), universal default context (`65536` tokens, overrideable via `-c / --ctx-size` or `CTX_SIZE` up to 131072), and memory optimizations (`--load-mode mmap`). Bind address is controlled by the `HOST` env var (default `127.0.0.1`; set `HOST=0.0.0.0` to expose on the LAN, or `HOST=0.0.0.0,::` for dual-stack IPv4/IPv6). Listen ports default to `8080` (text/multi LLMs) and `8765` (transcription), overrideable via `PORT` or `-p / --port`.
+Both LLMs support standard quantizations (`-q 4|5|6|8`, defaulting to `4`), universal default context (`65536` tokens, overrideable via `-c / --ctx-size` or `CTX_SIZE` up to 131072), and full unified memory optimizations (`--load-mode mlock`, `--cache-reuse 256`, `--cache-ram -1`). Bind address is controlled by the `HOST` env var (default `127.0.0.1`; set `HOST=0.0.0.0` to expose on the LAN, or `HOST=0.0.0.0,::` for dual-stack IPv4/IPv6). Listen ports default to `8080` (text/multi LLMs) and `8765` (transcription), overrideable via `PORT` or `-p / --port`.
 
 **No code repositories** - utilities/config only.
 
@@ -291,13 +291,14 @@ BOOTSTRAP_SKIP="install-dependencies" bin/bootstrap
 - Universal context size: `65536` (64K tokens) by default; override with `-c <size>` or `CTX_SIZE` (up to 131072)
 - Batch/ubatch: `2048` / `1024` (text), `2048` / `512` (multi)
 - Memory optimizations:
-  - `--load-mode mmap`: memory-maps model weights efficiently with lazy-mode off
-  - `--cache-ram 8192`
+  - `--load-mode mlock`: pins model weights in RAM to prevent macOS memory compression latency and swapping
+  - `--cache-reuse 256`: reuses KV cache for shared prompt prefixes across turns
+  - `--cache-ram -1`: removes the default 8GiB slot RAM cache cap for memory-rich systems
   - `--parallel 1`
   - `--metrics`
 - Purpose-specific tuning:
-  - `text` (Mistral Small 3.2 24B): `temp=0.15`, `top-k=-1`, `top-p=1.00`, `--jinja`, mmproj auto-detected; speculative decoding defaults to `ngram-mod` (`--spec-ngram-mod-n-match 16 --spec-ngram-mod-n-min 4 --spec-ngram-mod-n-max 16`), or `draft-simple` when draft model is provided
-  - `multi` (Qwen4-35B-A3B): `temp=1.0`, `top-k=20`, `top-p=0.95`, `min-p=0.0`, `--reasoning on`, `--reasoning-effort high`, `--reasoning-preserve`, `--chat-template-kwargs '{"reasoning_effort":"high"}'`; auto-downloads and uses `draft-mtp` speculative decoding (`--spec-draft-n-max 2`) and `mmproj-F16.gguf`
+  - `text` (Mistral Small 3.2 24B): `temp=0.15`, `top-k=-1`, `top-p=1.00`, `--jinja`, self-contained BF16 mmproj; speculative decoding defaults to native autoregressive; uses `ngram-mod` when explicitly requested (`--spec-ngram-mod-n-match 16 --spec-ngram-mod-n-min 4 --spec-ngram-mod-n-max 16`), or `draft-simple` when draft model is provided
+  - `multi` (Qwen4-35B-A3B): `temp=1.0`, `top-k=20`, `top-p=0.95`, `min-p=0.0`, `--image-min-tokens 1024`, `--reasoning on`, `--reasoning-effort high`, `--reasoning-preserve`, `--chat-template-kwargs '{"reasoning_effort":"high"}'`; auto-downloads and uses `draft-mtp` speculative decoding (`--spec-draft-n-max 2`, `<tag>.mtp`) and self-contained BF16 mmproj (`<tag>.mmproj`)
   - `transcription` (Whisper): auto-detects `cuda` -> `mps` -> `cpu`, disables FP16 on CPU, thread-safe transcription mutex
 
 ## Troubleshooting

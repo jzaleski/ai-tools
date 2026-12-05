@@ -54,9 +54,9 @@ assert_contains "${output}" "8080" "Uses port 8080";
 assert_contains "${output}" "65536" "Uses default ctx-size 65536";
 assert_contains "${output}" "2048" "Uses batch-size 2048";
 assert_contains "${output}" "1024" "Uses ubatch-size 1024";
-assert_contains "${output}" "mmap" "Uses mmap load-mode";
+assert_contains "${output}" "mlock" "Uses mlock load-mode";
+assert_contains "${output}" "--cache-reuse 256" "Enables KV cache reuse";
 assert_contains "${output}" "--fit off" "Disables auto-fit heuristic";
-assert_contains "${output}" "--spec-type ngram-mod" "Uses default ngram-mod spec-type for text";
 
 # Test 2: text -q 6 --dry-run
 echo "Test 2: bin/run-model text -q 6 --dry-run";
@@ -103,11 +103,14 @@ set -e;
 assert_exit_code 0 "${status}" "Exits with code 0";
 assert_contains "${output}" "llama-server" "Contains llama-server";
 assert_contains "${output}" "Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf" "Selects Qwen4-35B-A3B Q4 part 1";
-assert_contains "${output}" "--mmproj" "Includes --mmproj flag";
+assert_contains "${output}" "Qwen4-35B-A3B-UD-Q4_K_XL.mmproj" "Uses per-tag self-contained mmproj";
+assert_contains "${output}" "Qwen4-35B-A3B-UD-Q4_K_XL.mtp" "Uses per-tag self-contained mtp";
 assert_contains "${output}" "jzaleski/multi" "Uses alias jzaleski/multi";
 assert_contains "${output}" "8080" "Uses default port 8080";
 assert_contains "${output}" "65536" "Uses default ctx-size 65536";
 assert_contains "${output}" "--jinja" "Includes --jinja flag";
+assert_contains "${output}" "mlock" "Uses mlock load-mode";
+assert_contains "${output}" "--cache-reuse 256" "Enables KV cache reuse";
 assert_contains "${output}" "--fit off" "Disables auto-fit heuristic";
 assert_contains "${output}" "chat-template-kwargs" "Includes default reasoning chat-template-kwargs";
 assert_contains "${output}" "--spec-type draft-mtp" "Includes draft-mtp spec-type";
@@ -121,6 +124,8 @@ status=$?;
 set -e;
 assert_exit_code 0 "${status}" "Exits with code 0";
 assert_contains "${output}" "Qwen4-35B-A3B-UD-Q6_K_XL-00001-of-00002.gguf" "Selects Qwen4-35B-A3B Q6 part 1";
+assert_contains "${output}" "Qwen4-35B-A3B-UD-Q6_K_XL.mmproj" "Uses per-tag self-contained mmproj for Q6";
+assert_contains "${output}" "Qwen4-35B-A3B-UD-Q6_K_XL.mtp" "Uses per-tag self-contained mtp for Q6";
 
 # Test 6b: multi -q 5 --dry-run
 echo "Test 6b: bin/run-model multi -q 5 --dry-run";
@@ -202,6 +207,16 @@ else
   echo "  [PASS] Omits --spec-draft-model when --no-speculative";
   PASSED=$((PASSED + 1));
 fi
+
+# Test 13b: explicit --spec-type ngram-mod
+echo "Test 13b: bin/run-model text --spec-type ngram-mod --dry-run";
+set +e;
+output=$("${RUN_MODEL}" text --spec-type ngram-mod --dry-run 2>&1);
+status=$?;
+set -e;
+assert_exit_code 0 "${status}" "Exits with code 0";
+assert_contains "${output}" "--spec-type ngram-mod" "Includes explicit ngram-mod spec-type";
+assert_contains "${output}" "--spec-ngram-mod-n-match 16" "Includes ngram-mod match parameter";
 
 # Test 14: transcription custom model and device
 echo "Test 14: bin/run-model transcription -m base --device cpu --dry-run";

@@ -156,7 +156,7 @@ device="${WHISPER_DEVICE:-"auto"}";
 device_cli="";
 dry_run="false";
 extra_args=();
-load_mode="${LOAD_MODE:-"mmap"}";
+load_mode="${LOAD_MODE:-"mlock"}";
 reasoning="on";
 reasoning_effort="high";
 ubatch_size="";
@@ -550,27 +550,16 @@ if [[ "${purpose}" == "text" ]]; then
 
   expanded_model="${model/#\~/$HOME}";
   local_dir="$(dirname "${expanded_model}")";
-  parent_dir="$(dirname "${local_dir}")";
 
   mmproj="";
   if [[ -f "${expanded_model%.gguf}.mmproj" ]]; then
     mmproj="${expanded_model%.gguf}.mmproj";
   elif compgen -G "${local_dir}/*.mmproj" >/dev/null 2>&1; then
     mmproj="$(compgen -G "${local_dir}/*.mmproj" | head -n 1)";
-  elif [[ -f "${local_dir}/mmproj-F16.gguf" ]]; then
-    mmproj="${local_dir}/mmproj-F16.gguf";
-  elif compgen -G "${parent_dir}/*/*.mmproj" >/dev/null 2>&1; then
-    mmproj="$(compgen -G "${parent_dir}/*/*.mmproj" | head -n 1)";
-  elif [[ -f "${parent_dir}/mmproj-F16.gguf" ]]; then
-    mmproj="${parent_dir}/mmproj-F16.gguf";
-  elif [[ -f "${MODELS_DIR}/${hf_repo}/mmproj-F16.gguf" ]]; then
-    mmproj="${MODELS_DIR}/${hf_repo}/mmproj-F16.gguf";
-  else
-    mmproj="${MODELS_DIR}/${hf_repo}/mmproj-F16.gguf";
   fi
 
-  if [[ "${dry_run}" != "true" ]]; then
-    require_model "${mmproj}" "${hf_repo}" "mmproj-F16.gguf";
+  if [[ "${dry_run}" != "true" && -n "${mmproj}" && ! -f "${mmproj}" ]]; then
+    require_model "${mmproj}" "${hf_repo}" "mmproj-BF16.gguf";
   fi
 
   if [[ "${speculative}" != "false" && -z "${draft_model}" ]]; then
@@ -607,7 +596,8 @@ if [[ "${purpose}" == "text" ]]; then
     --cache-type-k q8_0
     --cache-type-v q8_0
     --load-mode "${load_mode}"
-    --cache-ram 8192
+    --cache-reuse 256
+    --cache-ram -1
     --fit off
   );
 
@@ -632,15 +622,15 @@ if [[ "${purpose}" == "text" ]]; then
         --spec-draft-ngl -1
         --spec-draft-n-max "${draft_max}"
       );
-    elif [[ -n "${spec_type}" && "${spec_type}" != "ngram-mod" ]]; then
-      cmd_args+=(--spec-type "${spec_type}");
-    else
+    elif [[ "${spec_type}" == "ngram-mod" ]]; then
       cmd_args+=(
         --spec-type ngram-mod
         --spec-ngram-mod-n-match 16
         --spec-ngram-mod-n-min 4
         --spec-ngram-mod-n-max 16
       );
+    elif [[ -n "${spec_type}" ]]; then
+      cmd_args+=(--spec-type "${spec_type}");
     fi
   fi
 
@@ -695,55 +685,22 @@ if [[ "${purpose}" == "multi" ]]; then
 
   expanded_model="${model/#\~/$HOME}";
   local_dir="$(dirname "${expanded_model}")";
-  parent_dir="$(dirname "${local_dir}")";
   expanded_base="${base_model:+"${base_model/#\~/$HOME}"}";
 
-  mmproj="";
-  if [[ -n "${expanded_base:-}" && -f "${expanded_base%.gguf}.mmproj" ]]; then
+  if [[ -n "${expanded_base:-}" ]]; then
     mmproj="${expanded_base%.gguf}.mmproj";
-  elif [[ -f "${expanded_model%.gguf}.mmproj" ]]; then
-    mmproj="${expanded_model%.gguf}.mmproj";
-  elif compgen -G "${local_dir}/*.mmproj" >/dev/null 2>&1; then
-    mmproj="$(compgen -G "${local_dir}/*.mmproj" | head -n 1)";
-  elif [[ -f "${local_dir}/mmproj-F16.gguf" ]]; then
-    mmproj="${local_dir}/mmproj-F16.gguf";
-  elif compgen -G "${parent_dir}/*/*.mmproj" >/dev/null 2>&1; then
-    mmproj="$(compgen -G "${parent_dir}/*/*.mmproj" | head -n 1)";
-  elif [[ -f "${parent_dir}/mmproj-F16.gguf" ]]; then
-    mmproj="${parent_dir}/mmproj-F16.gguf";
-  elif [[ -f "${MODELS_DIR}/${hf_repo}/mmproj-F16.gguf" ]]; then
-    mmproj="${MODELS_DIR}/${hf_repo}/mmproj-F16.gguf";
+    draft_model="${draft_model:-"${expanded_base%.gguf}.mtp"}";
   else
-    mmproj="${MODELS_DIR}/${hf_repo}/mmproj-F16.gguf";
+    mmproj="${expanded_model%.gguf}.mmproj";
+    draft_model="${draft_model:-"${expanded_model%.gguf}.mtp"}";
   fi
 
   if [[ "${dry_run}" != "true" ]]; then
     if [[ -n "${base_model:-}" ]]; then
       require_split_model "${base_model}" "${hf_repo}" "${hf_base}" "${num_parts}";
     fi
-    require_model "${mmproj}" "${hf_repo}" "mmproj-F16.gguf";
-  fi
-
-  if [[ "${speculative}" != "false" && -z "${draft_model}" ]]; then
-    if [[ -n "${expanded_base:-}" && -f "${expanded_base%.gguf}.mtp" ]]; then
-      draft_model="${expanded_base%.gguf}.mtp";
-    elif [[ -f "${expanded_model%.gguf}.mtp" ]]; then
-      draft_model="${expanded_model%.gguf}.mtp";
-    elif compgen -G "${local_dir}/*.mtp" >/dev/null 2>&1; then
-      draft_model="$(compgen -G "${local_dir}/*.mtp" | head -n 1)";
-    elif compgen -G "${local_dir}/mtp-*.gguf" >/dev/null 2>&1; then
-      draft_model="$(compgen -G "${local_dir}/mtp-*.gguf" | head -n 1)";
-    elif compgen -G "${parent_dir}/MTP/mtp-*.gguf" >/dev/null 2>&1; then
-      draft_model="$(compgen -G "${parent_dir}/MTP/mtp-*.gguf" | head -n 1)";
-    elif compgen -G "${parent_dir}/*/*.mtp" >/dev/null 2>&1; then
-      draft_model="$(compgen -G "${parent_dir}/*/*.mtp" | head -n 1)";
-    elif [[ -f "${MODELS_DIR}/${hf_repo}/MTP/mtp-Qwen4-35B-A3B-Q8_0.gguf" ]]; then
-      draft_model="${MODELS_DIR}/${hf_repo}/MTP/mtp-Qwen4-35B-A3B-Q8_0.gguf";
-    else
-      draft_model="${MODELS_DIR}/${hf_repo}/MTP/mtp-Qwen4-35B-A3B-Q8_0.gguf";
-    fi
-
-    if [[ "${dry_run}" != "true" ]]; then
+    require_model "${mmproj}" "${hf_repo}" "mmproj-BF16.gguf";
+    if [[ "${speculative}" != "false" ]]; then
       require_model "${draft_model}" "${hf_repo}" "MTP/mtp-Qwen4-35B-A3B-Q8_0.gguf";
     fi
   fi
@@ -766,6 +723,8 @@ if [[ "${purpose}" == "multi" ]]; then
     --cache-type-v f16
     --load-mode "${load_mode}"
     --lazy-mode off
+    --cache-reuse 256
+    --cache-ram -1
     --fit off
     --reasoning "${reasoning}"
     --reasoning-effort "${reasoning_effort}"
