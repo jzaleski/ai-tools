@@ -2,6 +2,28 @@
 
 set -e;
 
+repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)";
+
+# Source .cudarc if available (either in $HOME or repo)
+if [ -f "$HOME/.cudarc" ]; then
+  source "$HOME/.cudarc";
+elif [ -f "${repo_root}/home/.cudarc" ]; then
+  source "${repo_root}/home/.cudarc";
+fi
+
+# Configure shell init for .cudarc if .cudarc exists
+if [ -f "$HOME/.cudarc" ] || [ -f "${repo_root}/home/.cudarc" ]; then
+  for shell_init_script in "$HOME/.bashrc" "$HOME/.zshrc"; do
+    if [ ! -e "$shell_init_script" ]; then
+      touch "$shell_init_script";
+    fi
+
+    if ! grep "source \$HOME/.cudarc" "$shell_init_script" > /dev/null 2>&1; then
+      echo -e "\n# \`cuda\` specific initialization\n[[ -e \"\$HOME/.cudarc\" ]] && source \$HOME/.cudarc;" >> "$shell_init_script";
+    fi
+  done
+fi
+
 if [ -z "${EXTENDED_BOOTSTRAP:-}" ]; then
   echo "EXTENDED_BOOTSTRAP is not set, skipping llama.cpp local build.";
   exit 0;

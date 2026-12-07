@@ -74,6 +74,7 @@ Models are loaded from HuggingFace and quantized for efficient local inference.
 │   │   └── opencode.json           # OpenCode V2 providers, agents, policies, experimental, plugins, MCP config
 │   ├── .local/lib/
 │   │   └── opencode.sh             # Opencode wrapper script (clean sessions, config defaults, session persistence)
+│   ├── .cudarc                     # Shell environment for CUDA (bin, lib, CUDA_HOME/CUDA_PATH)
 │   ├── .opencoderc                 # Shell alias: opencode → ~/.local/lib/opencode.sh
 │   └── .pyenvrc                    # Shell environment for pyenv (bin, shims, rehash)
 ├── .default-python-version         # Default Python version for pyenv (3.14.3)
@@ -107,7 +108,7 @@ Scripts run in the order defined in the `bin_scripts` array in `bin/bootstrap`:
 | `bin/configure-git` | Configures global git settings — sets `core.excludesfile` to `~/.gitignore` if not already set |
 | `bin/configure-python` | Sets up `pyenv` at `~/.pyenv`, installs Python version from `.default-python-version` (`3.14.3`), and installs pip packages from `requirements.txt` (`openai-whisper`, `torch`); appends `.pyenvrc` sourcing to `~/.bashrc` and `~/.zshrc` |
 | `bin/configure-opencode` | Adds the `anomalyco/tap` Homebrew tap (if not already tapped) and trusts and installs/upgrades `anomalyco/tap/opencode-v2`; disables the shared background service (`opencode service set disabled true`) so CLI sessions run with private servers; pre-dismisses the TUI's "Getting started" sidebar card; appends `.opencoderc` sourcing to `~/.bashrc` and `~/.zshrc` |
-| `bin/configure-llama-dot-cpp` | Clones and compiles upstream `llama.cpp` locally (Metal on Apple Silicon, CUDA on NVIDIA) and installs symlinks for `llama-server` and `llama-cli` in `~/.local/bin/` (guarded by `EXTENDED_BOOTSTRAP=true`) |
+| `bin/configure-llama-dot-cpp` | Sources and configures `~/.cudarc` in `~/.bashrc` and `~/.zshrc` when CUDA is present; clones and compiles upstream `llama.cpp` locally (Metal on Apple Silicon, CUDA on NVIDIA) and installs symlinks for `llama-server` and `llama-cli` in `~/.local/bin/` (guarded by `EXTENDED_BOOTSTRAP=true`) |
 
 To run only a subset of scripts, use `BOOTSTRAP_SCRIPTS`:
 ```bash
