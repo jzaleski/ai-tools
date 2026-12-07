@@ -89,6 +89,7 @@ Scripts in `bin/` bind to `127.0.0.1` by default; set `HOST=0.0.0.0` to expose o
 ./bin/run-model text -q 6                     # text generation, Q6 quantization
 ./bin/run-model multi                         # vision-capable model (Qwen4-35B-A3B, Q4, port 8080)
 ./bin/run-model transcription                 # Whisper transcription server (port 8765)
+./bin/run-model --cli text                    # drop into interactive llama-cli
 HOST=0.0.0.0 ./bin/run-model text            # expose on LAN
 ```
 

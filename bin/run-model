@@ -21,6 +21,7 @@ find_binary() {
 }
 
 LLAMA_SERVER="${LLAMA_SERVER:-"$(find_binary llama-server)"}";
+LLAMA_CLI="${LLAMA_CLI:-"$(find_binary llama-cli)"}";
 
 find_python() {
   if [[ -x "${repo_root}/.venv/bin/python" ]]; then
@@ -128,6 +129,7 @@ Options:
   -v, --verbosity <n>               Set log verbosity level (default: 3)
   -d, --device <device>             Inference device for transcription: auto, mps, cuda, cpu (default: auto)
   --dry-run                         Print the command without executing
+  --cli                             Run interactive llama-cli instead of llama-server (text, multi)
   --purpose <purpose>               Explicit purpose (text, multi, transcription)
   --text, --multi, --transcription  Shorthand purpose flags
 EOF
@@ -158,6 +160,7 @@ draft_max="";
 chat_template_kwargs="";
 device="${WHISPER_DEVICE:-"auto"}";
 device_cli="";
+cli_mode="false";
 dry_run="false";
 extra_args=();
 load_mode="${LOAD_MODE:-"mmap"}";
@@ -434,6 +437,10 @@ while [[ $# -gt 0 ]]; do
       dry_run="true";
       shift;
       ;;
+    --cli)
+      cli_mode="true";
+      shift;
+      ;;
     --purpose)
       if [[ $# -lt 2 ]]; then echo "Error: ${1} requires an argument." >&2; exit 1; fi
       purpose="${2}";
@@ -497,6 +504,10 @@ case "${quantization}" in
 esac
 
 if [[ "${purpose}" == "transcription" ]]; then
+  if [[ "${cli_mode}" == "true" ]]; then
+    echo "Error: --cli is not supported for 'transcription'. Transcription runs a persistent Python Whisper HTTP server." >&2;
+    exit 1;
+  fi
   if [[ "${host_cli}" != "true" ]]; then
     host="${WHISPER_HOST:-${HOST:-"127.0.0.1"}}";
   fi
@@ -622,10 +633,15 @@ if [[ "${purpose}" == "text" ]]; then
     cmd_args+=(--mmproj "${mmproj}");
   fi
 
+  if [[ "${cli_mode}" != "true" ]]; then
+    cmd_args+=(
+      --alias "${alias_name}"
+      --host "${host}"
+      --port "${port}"
+    );
+  fi
+
   cmd_args+=(
-    --alias "${alias_name}"
-    --host "${host}"
-    --port "${port}"
     --flash-attn "${flash_attn}"
     --n-gpu-layers "${n_gpu_layers}"
     --threads "${threads}"
@@ -672,29 +688,38 @@ if [[ "${purpose}" == "text" ]]; then
     fi
   fi
 
-  if [[ "${metrics}" == "true" ]]; then
-    cmd_args+=(--metrics);
-  fi
+  if [[ "${cli_mode}" != "true" ]]; then
+    if [[ "${metrics}" == "true" ]]; then
+      cmd_args+=(--metrics);
+    fi
 
-  if [[ "${slots}" == "true" ]]; then
-    cmd_args+=(--slots);
+    if [[ "${slots}" == "true" ]]; then
+      cmd_args+=(--slots);
+    fi
   fi
 
   if [[ -n "${verbosity}" ]]; then
     cmd_args+=(--verbosity "${verbosity}");
   fi
 
+  target_bin="${LLAMA_SERVER}";
+  target_name="llama-server";
+  if [[ "${cli_mode}" == "true" ]]; then
+    target_bin="${LLAMA_CLI}";
+    target_name="llama-cli";
+  fi
+
   if [[ "${dry_run}" == "true" ]]; then
-    echo "${LLAMA_SERVER}" "${cmd_args[@]}" "${extra_args[@]}";
+    echo "${target_bin}" "${cmd_args[@]}" "${extra_args[@]}";
     exit 0;
   fi
 
-  if ! command -v "${LLAMA_SERVER}" >/dev/null 2>&1 && [[ ! -x "${LLAMA_SERVER}" ]]; then
-    echo "Error: llama-server not found. Please run bin/bootstrap or brew install llama.cpp." >&2;
+  if ! command -v "${target_bin}" >/dev/null 2>&1 && [[ ! -x "${target_bin}" ]]; then
+    echo "Error: ${target_name} not found. Please run bin/bootstrap or brew install llama.cpp." >&2;
     exit 1;
   fi
 
-  exec "${LLAMA_SERVER}" "${cmd_args[@]}" "${extra_args[@]}";
+  exec "${target_bin}" "${cmd_args[@]}" "${extra_args[@]}";
 fi
 
 if [[ "${purpose}" == "multi" ]]; then
@@ -766,9 +791,17 @@ if [[ "${purpose}" == "multi" ]]; then
   cmd_args=(
     --model "${model}"
     --mmproj "${mmproj}"
-    --alias "${alias_name}"
-    --host "${host}"
-    --port "${port}"
+  );
+
+  if [[ "${cli_mode}" != "true" ]]; then
+    cmd_args+=(
+      --alias "${alias_name}"
+      --host "${host}"
+      --port "${port}"
+    );
+  fi
+
+  cmd_args+=(
     --n-gpu-layers "${n_gpu_layers}"
     --ctx-size "${ctx_size}"
     --parallel 1
@@ -813,27 +846,36 @@ if [[ "${purpose}" == "multi" ]]; then
     cmd_args+=(--chat-template-kwargs "${chat_template_kwargs}");
   fi
 
-  if [[ "${metrics}" == "true" ]]; then
-    cmd_args+=(--metrics);
-  fi
+  if [[ "${cli_mode}" != "true" ]]; then
+    if [[ "${metrics}" == "true" ]]; then
+      cmd_args+=(--metrics);
+    fi
 
-  if [[ "${slots}" == "true" ]]; then
-    cmd_args+=(--slots);
+    if [[ "${slots}" == "true" ]]; then
+      cmd_args+=(--slots);
+    fi
   fi
 
   if [[ -n "${verbosity}" ]]; then
     cmd_args+=(--verbosity "${verbosity}");
   fi
 
+  target_bin="${LLAMA_SERVER}";
+  target_name="llama-server";
+  if [[ "${cli_mode}" == "true" ]]; then
+    target_bin="${LLAMA_CLI}";
+    target_name="llama-cli";
+  fi
+
   if [[ "${dry_run}" == "true" ]]; then
-    echo "${LLAMA_SERVER}" "${cmd_args[@]}" "${extra_args[@]}";
+    echo "${target_bin}" "${cmd_args[@]}" "${extra_args[@]}";
     exit 0;
   fi
 
-  if ! command -v "${LLAMA_SERVER}" >/dev/null 2>&1 && [[ ! -x "${LLAMA_SERVER}" ]]; then
-    echo "Error: llama-server not found. Please run bin/bootstrap or brew install llama.cpp." >&2;
+  if ! command -v "${target_bin}" >/dev/null 2>&1 && [[ ! -x "${target_bin}" ]]; then
+    echo "Error: ${target_name} not found. Please run bin/bootstrap or brew install llama.cpp." >&2;
     exit 1;
   fi
 
-  exec "${LLAMA_SERVER}" "${cmd_args[@]}" "${extra_args[@]}";
+  exec "${target_bin}" "${cmd_args[@]}" "${extra_args[@]}";
 fi

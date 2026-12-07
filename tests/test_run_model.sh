@@ -24,6 +24,22 @@ assert_contains() {
   fi
 }
 
+assert_not_contains() {
+  local output="${1}";
+  local unexpected="${2}";
+  local description="${3}";
+
+  if ! echo "${output}" | grep -q -- "${unexpected}"; then
+    echo "  [PASS] ${description}";
+    PASSED=$((PASSED + 1));
+  else
+    echo "  [FAIL] ${description}";
+    echo "         Expected NOT to find: '${unexpected}'";
+    echo "         In output: '${output}'";
+    FAILED=$((FAILED + 1));
+  fi
+}
+
 assert_exit_code() {
   local expected="${1}";
   local actual="${2}";
@@ -359,6 +375,59 @@ status=$?;
 set -e;
 assert_exit_code 0 "${status}" "Exits with code 0";
 assert_contains "${output}" "--host 0.0.0.0,::" "Overrides host to dual-stack 0.0.0.0,:: via -H flag";
+
+# Test 24: text --cli --dry-run
+echo "Test 24: bin/run-model text --cli --dry-run";
+set +e;
+output=$("${RUN_MODEL}" text --cli --dry-run 2>&1);
+status=$?;
+set -e;
+assert_exit_code 0 "${status}" "Exits with code 0";
+assert_contains "${output}" "llama-cli" "Contains llama-cli";
+assert_not_contains "${output}" "llama-server" "Does not contain llama-server";
+assert_not_contains "${output}" "--alias" "Omits --alias in CLI mode";
+assert_not_contains "${output}" "--host" "Omits --host in CLI mode";
+assert_not_contains "${output}" "--port" "Omits --port in CLI mode";
+assert_not_contains "${output}" "--metrics" "Omits --metrics in CLI mode";
+assert_not_contains "${output}" "--slots" "Omits --slots in CLI mode";
+assert_contains "${output}" "Mistral-Small-3.2-24B-Instruct-2506-UD-Q4_K_XL.gguf" "Selects Q4_K_XL Mistral model";
+assert_contains "${output}" "--ctx-size 65536" "Includes context size";
+assert_contains "${output}" "--spec-type ngram-mod" "Includes speculative decoding";
+
+# Test 25: multi --cli --dry-run
+echo "Test 25: bin/run-model multi --cli --dry-run";
+set +e;
+output=$("${RUN_MODEL}" multi --cli --dry-run 2>&1);
+status=$?;
+set -e;
+assert_exit_code 0 "${status}" "Exits with code 0";
+assert_contains "${output}" "llama-cli" "Contains llama-cli";
+assert_not_contains "${output}" "llama-server" "Does not contain llama-server";
+assert_not_contains "${output}" "--alias" "Omits --alias in CLI mode";
+assert_not_contains "${output}" "--host" "Omits --host in CLI mode";
+assert_not_contains "${output}" "--port" "Omits --port in CLI mode";
+assert_contains "${output}" "Qwen4-35B-A3B" "Selects Qwen4-35B-A3B";
+assert_contains "${output}" "--mmproj" "Includes mmproj";
+assert_contains "${output}" "--reasoning on" "Includes reasoning";
+assert_contains "${output}" "--spec-type draft-mtp" "Includes draft-mtp";
+
+# Test 26: transcription --cli --dry-run (rejected)
+echo "Test 26: bin/run-model transcription --cli --dry-run";
+set +e;
+output=$("${RUN_MODEL}" transcription --cli --dry-run 2>&1);
+status=$?;
+set -e;
+assert_exit_code 1 "${status}" "Rejects --cli for transcription with exit code 1";
+assert_contains "${output}" "--cli is not supported for 'transcription'" "Error explains transcription incompatibility";
+
+# Test 27: custom LLAMA_CLI binary override
+echo "Test 27: LLAMA_CLI=/custom/path/llama-cli bin/run-model text --cli --dry-run";
+set +e;
+output=$(LLAMA_CLI="/custom/path/llama-cli" "${RUN_MODEL}" text --cli --dry-run 2>&1);
+status=$?;
+set -e;
+assert_exit_code 0 "${status}" "Exits with code 0";
+assert_contains "${output}" "/custom/path/llama-cli" "Uses custom LLAMA_CLI binary";
 
 echo "";
 echo "=== Test Summary ===";

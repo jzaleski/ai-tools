@@ -273,6 +273,7 @@ bin/run-model --text | --multi | --transcription [options]
 - `--slots / --no-slots`: Enable slots monitoring endpoint (default: disabled).
 - `-v, --verbosity <n>`: Set log verbosity level (default: 3).
 - `-d, --device <device>`: Inference device for Whisper transcription (`auto`, `mps`, `cuda`, `cpu`; default: `auto`).
+- `--cli`: Run interactive `llama-cli` instead of `llama-server` (text and multi).
 - `--dry-run`: Print the underlying command without executing.
 - `--multi`: Run multi model (alias `jzaleski/multi`).
 - `-- <args>`: Pass additional arguments directly to the backend (`llama-server` or `whisper_server.py`).
@@ -325,6 +326,10 @@ HOST=0.0.0.0 ./bin/run-model text
 
 # Override context size or port
 ./bin/run-model text -c 131072 -p 8888
+
+# Launch interactive CLI instead of HTTP server
+./bin/run-model --cli text
+./bin/run-model --cli multi -q 6
 
 # Dry run to inspect the exact underlying command
 ./bin/run-model text -q 6 --dry-run
