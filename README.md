@@ -483,10 +483,13 @@ The following MCP integrations are configured under `mcp.servers` in `opencode.j
 | Integration | Type | Command / URL | Notes |
 |-------------|------|---------------|-------|
 | AWS API | local | `uvx mcp-proxy-for-aws@latest https://aws-mcp.YOUR_AWS_REGION.api.aws/mcp --metadata AWS_REGION=YOUR_AWS_REGION --profile YOUR_AWS_PROFILE` | Set `"disabled": false` in `opencode.json` to use; requires `uvx` (uv) |
+| Chrome DevTools | local | `npx -y chrome-devtools-mcp@latest` | Set `"disabled": false` in `opencode.json` to use; requires Node.js/npm on `PATH` (not installed by the bootstrap system) |
+| Figma | remote | `https://mcp.figma.com/mcp` | Set `"disabled": false` in `opencode.json` to use; authenticate via OAuth on first use |
 | Google Cloud | local | `npx -y @google-cloud/gcloud-mcp` | Set `"disabled": false` in `opencode.json` to use; requires Node.js/npm on `PATH` (not installed by the bootstrap system) |
 | GitHub | remote | `https://api.githubcopilot.com/mcp/` | Set `"disabled": false` in `opencode.json` to use; requires a Personal Access Token in headers |
 | Jira | remote | `https://mcp.atlassian.com/v2/mcp` | Set `"disabled": false` in `opencode.json` to use |
 | Playwright | local | `npx @playwright/mcp@latest` | Set `"disabled": false` in `opencode.json` to use; requires Node.js/npm on `PATH` (not installed by the bootstrap system) |
+| Sentry | remote | `https://mcp.sentry.dev/mcp` | Set `"disabled": false` in `opencode.json` to use; authenticate via OAuth on first use |
 | Vercel | remote | `https://mcp.vercel.com/v1/mcp` | Set `"disabled": false` in `opencode.json` to use |
 
 ### Usage

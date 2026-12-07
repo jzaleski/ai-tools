@@ -94,6 +94,20 @@
         ],
         "disabled": true
       },
+      "chrome-devtools": {
+        "type": "local",
+        "command": [
+          "npx",
+          "-y",
+          "chrome-devtools-mcp@latest"
+        ],
+        "disabled": true
+      },
+      "figma": {
+        "type": "remote",
+        "url": "https://mcp.figma.com/mcp",
+        "disabled": true
+      },
       "gcloud": {
         "type": "local",
         "command": [
@@ -118,7 +132,16 @@
       },
       "playwright": {
         "type": "local",
-        "command": ["npx", "@playwright/mcp@latest"],
+        "command": [
+          "npx",
+          "-y",
+          "@playwright/mcp@latest"
+        ],
+        "disabled": true
+      },
+      "sentry": {
+        "type": "remote",
+        "url": "https://mcp.sentry.dev/mcp",
         "disabled": true
       },
       "vercel": {

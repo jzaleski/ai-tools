@@ -1100,5 +1100,6 @@ the same interactivity contract:
 
 **Zero external dependencies.** All 9 agents and 21 single-file skills live
 locally under `home/.config/opencode/`. Optional MCP integrations (`aws`,
-`gcloud`, `github`, `jira`, `playwright`, `vercel`) remain disabled by default
+`chrome-devtools`, `figma`, `gcloud`, `github`, `jira`, `playwright`,
+`sentry`, `vercel`) remain disabled by default
 with clean fallbacks to local CLI tools and repository `docs/` artifacts.

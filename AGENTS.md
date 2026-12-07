@@ -223,13 +223,16 @@ MCP integrations are declared under `mcp.servers` in `opencode.json` and **disab
 | Integration | Type | Command / URL |
 |-------------|------|---------------|
 | AWS API | local | `uvx mcp-proxy-for-aws@latest https://aws-mcp.YOUR_AWS_REGION.api.aws/mcp --metadata AWS_REGION=YOUR_AWS_REGION --profile YOUR_AWS_PROFILE` |
+| Chrome DevTools | local | `npx -y chrome-devtools-mcp@latest` |
+| Figma | remote | `https://mcp.figma.com/mcp` |
 | Google Cloud | local | `npx -y @google-cloud/gcloud-mcp` |
 | GitHub | remote | `https://api.githubcopilot.com/mcp/` |
 | Jira | remote | `https://mcp.atlassian.com/v2/mcp` |
 | Playwright | local | `npx @playwright/mcp@latest` |
+| Sentry | remote | `https://mcp.sentry.dev/mcp` |
 | Vercel | remote | `https://mcp.vercel.com/v1/mcp` |
 
-Set `"disabled": false` in `opencode.json` to activate. Playwright and Google Cloud's `npx` commands require Node.js/npm on `PATH` — not installed by the bootstrap system. GitHub requires a Personal Access Token in headers. Agents gracefully fall back to local CLI tools (`gh`, `curl`, Playwright CLI, repo `docs/`) when MCP servers are disabled.
+Set `"disabled": false` in `opencode.json` to activate. Chrome DevTools, Playwright, and Google Cloud's `npx` commands require Node.js/npm on `PATH` — not installed by the bootstrap system. GitHub requires a Personal Access Token in headers. Figma and Sentry authenticate via OAuth on first use. Agents gracefully fall back to local CLI tools (`gh`, `curl`, Playwright CLI, repo `docs/`) when MCP servers are disabled.
 
 ### Model Curator Plugin
 
