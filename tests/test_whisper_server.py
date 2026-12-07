@@ -29,10 +29,10 @@ class TestWhisperServerArgs(unittest.TestCase):
 
     def test_parse_args_env_overrides(self):
         env = {
-            "WHISPER_HOST": "0.0.0.0",
-            "WHISPER_PORT": "8766",
-            "WHISPER_MODEL": "base",
-            "WHISPER_DEVICE": "cpu",
+            "HOST": "0.0.0.0",
+            "PORT": "8766",
+            "MODEL": "base",
+            "DEVICE": "cpu",
         }
         with patch.object(sys, "argv", ["whisper_server.py"]):
             with patch.dict(os.environ, env, clear=True):
@@ -71,19 +71,6 @@ class TestWhisperServerArgs(unittest.TestCase):
                 args = ws.parse_args()
                 self.assertEqual(args.host, "0.0.0.0")
                 self.assertEqual(args.port, 9000)
-
-    def test_parse_args_whisper_env_precedence_over_general(self):
-        env = {
-            "HOST": "1.1.1.1",
-            "PORT": "8000",
-            "WHISPER_HOST": "2.2.2.2",
-            "WHISPER_PORT": "8888",
-        }
-        with patch.object(sys, "argv", ["whisper_server.py"]):
-            with patch.dict(os.environ, env, clear=True):
-                args = ws.parse_args()
-                self.assertEqual(args.host, "2.2.2.2")
-                self.assertEqual(args.port, 8888)
 
     def test_parse_args_short_flags(self):
         cli = [
@@ -148,11 +135,11 @@ class TestGetDefaultDevice(unittest.TestCase):
                     self.assertEqual(ws.get_default_device(), "cpu")
 
     def test_env_var_overrides_detection(self):
-        with patch.dict(os.environ, {"WHISPER_DEVICE": "cpu"}, clear=True):
+        with patch.dict(os.environ, {"DEVICE": "cpu"}, clear=True):
             with patch.object(ws.torch.cuda, "is_available", return_value=True):
                 self.assertEqual(ws.get_default_device(), "cpu")
 
-        with patch.dict(os.environ, {"WHISPER_DEVICE": "mps"}, clear=True):
+        with patch.dict(os.environ, {"DEVICE": "mps"}, clear=True):
             with patch.object(ws.torch.cuda, "is_available", return_value=True):
                 self.assertEqual(ws.get_default_device(), "mps")
 

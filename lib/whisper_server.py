@@ -37,7 +37,7 @@ current_device = ""
 
 
 def get_default_device() -> str:
-    device_env = os.getenv("WHISPER_DEVICE", "").strip().lower()
+    device_env = os.getenv("DEVICE", "").strip().lower()
     if device_env and device_env != "auto":
         return device_env
     if torch.cuda.is_available():
@@ -72,27 +72,27 @@ def parse_args():
     parser.add_argument(
         "-H",
         "--host",
-        default=os.getenv("WHISPER_HOST") or os.getenv("HOST") or "127.0.0.1",
-        help="Host(s) to bind to, comma-separated (default: 127.0.0.1 or WHISPER_HOST or HOST)",
+        default=os.getenv("HOST") or "127.0.0.1",
+        help="Host(s) to bind to, comma-separated (default: 127.0.0.1 or HOST)",
     )
     parser.add_argument(
         "-p",
         "--port",
         type=int,
-        default=int(os.getenv("WHISPER_PORT") or os.getenv("PORT") or "8765"),
-        help="Port to listen on (default: 8765 or WHISPER_PORT or PORT)",
+        default=int(os.getenv("PORT") or "8765"),
+        help="Port to listen on (default: 8765 or PORT)",
     )
     parser.add_argument(
         "-m",
         "--model",
-        default=os.getenv("WHISPER_MODEL") or "turbo",
-        help="Whisper model name (default: turbo or WHISPER_MODEL)",
+        default=os.getenv("MODEL") or "turbo",
+        help="Whisper model name (default: turbo or MODEL)",
     )
     parser.add_argument(
         "-d",
         "--device",
         default=get_default_device(),
-        help="Inference device (cuda, mps, cpu, etc.; default: cuda or mps if available, else cpu)",
+        help="Inference device (cuda, mps, cpu, etc.; default: auto or DEVICE)",
     )
     args = parser.parse_args()
     args.device = resolve_device(args.device)

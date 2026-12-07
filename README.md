@@ -220,16 +220,14 @@ You can override default settings via environment variables.
 |----------|-------------|---------|
 | `HOST` | Network interface address to bind the server to | `127.0.0.1` (set `0.0.0.0` for LAN, or `0.0.0.0,::` for dual-stack IPv4/IPv6) |
 | `PORT` | Network port for the server to listen on | `8080` (text/multi), `8765` (transcription) |
-| `WHISPER_HOST` | Bind address override for Whisper server | `${HOST:-127.0.0.1}` |
-| `WHISPER_PORT` | Network port override for Whisper server | `${PORT:-8765}` |
-| `WHISPER_MODEL` | Whisper transcription model name | `turbo` |
+| `MODEL` | Override model path (text/multi) or Whisper model name | derived from quantization (text/multi), `turbo` (transcription) |
+| `DEVICE` | Compute device for Whisper transcription (`auto`, `mps`, `cuda`, `cpu`) | `auto` |
 | `MODELS_DIR` | Directory for downloaded GGUF models | `~/.cache/models` |
 | `CTX_SIZE` | Context window size in tokens | `65536` |
 | `N_GPU_LAYERS` | Number of layers offloaded to GPU | `-1` (all) |
 | `THREADS` | Number of CPU threads to use for inference | `8` |
-| `WHISPER_DEVICE` | Compute device for Whisper transcription (`auto`, `mps`, `cuda`, `cpu`) | `auto` |
 
-For transcription, specific variables (`WHISPER_HOST`, `WHISPER_PORT`, `WHISPER_MODEL`, `WHISPER_DEVICE`) take precedence over generic variables (`HOST`, `PORT`), which fall back to their respective defaults. CLI flags always take highest precedence.
+CLI flags (`-H/--host`, `-p/--port`, `-m/--model`, `-d/--device`) take highest precedence, followed by standard environment variables (`HOST`, `PORT`, `MODEL`, `DEVICE`) and built-in defaults.
 
 ## Components
 
@@ -299,7 +297,7 @@ A persistent Python HTTP server (`lib/whisper_server.py`) exposing an OpenAI-com
 - **`GET /health`**: Health check reporting server status, loaded model, active device, and MPS/CUDA availability.
 - **`GET /v1/models`**: Lists available Whisper models.
 - **CLI Options**: Supports `-H, --host`, `-p, --port`, `-m, --model`, `-d, --device` aligning with `run-model`.
-- **Environment Precedence**: Specific overrides (`WHISPER_HOST`, `WHISPER_PORT`, `WHISPER_MODEL`, `WHISPER_DEVICE`) > general overrides (`HOST`, `PORT`) > defaults.
+- **Environment Configuration**: CLI flags > standard environment variables (`HOST`, `PORT`, `MODEL`, `DEVICE`) > defaults.
 - **Acceleration**: Automatically selects `cuda` (if NVIDIA GPU present), `mps` (Apple Silicon Metal Performance Shaders), or `cpu`. Automatically disables FP16 precision on CPU to prevent PyTorch warnings.
 - **Concurrency**: Thread-safe single-instance inference protected by a mutex lock.
 

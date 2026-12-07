@@ -103,8 +103,8 @@ Options:
   -h, --help                        Display this help message
   -q, --quantization <2|3|4|5|6|8>  Model quantization (default: 4; text and multi)
   -H, --host <host>                 Host interface to bind to (default: 127.0.0.1 or HOST)
-  -p, --port <port>                 Port to listen on (default: 8080 text/multi, 8765 transcription)
-  -m, --model <path|name>           Override model path (text/multi) or Whisper model (default: turbo)
+  -p, --port <port>                 Port to listen on (default: 8080 text/multi, 8765 transcription or PORT)
+  -m, --model <path|name>           Override model path (text/multi) or Whisper model (default: turbo or MODEL)
   -c, --ctx-size <size>             Context window size in tokens (default: 65536 or CTX_SIZE)
   -ngl, --n-gpu-layers <n>          Number of layers to offload to GPU (default: -1 or N_GPU_LAYERS)
   -t, --threads <n>                 Number of CPU threads to use (default: 8 or THREADS)
@@ -127,7 +127,7 @@ Options:
   --metrics                         Enable Prometheus metrics endpoint (default: disabled)
   --slots                           Enable slots monitoring endpoint (default: disabled)
   -v, --verbosity <n>               Set log verbosity level (default: 3)
-  -d, --device <device>             Inference device for transcription: auto, mps, cuda, cpu (default: auto)
+  -d, --device <device>             Inference device for transcription: auto, mps, cuda, cpu (default: auto or DEVICE)
   --dry-run                         Print the command without executing
   --cli                             Run interactive llama-cli instead of llama-server (text, multi)
   --purpose <purpose>               Explicit purpose (text, multi, transcription)
@@ -139,9 +139,9 @@ purpose="";
 quantization="4";
 host="${HOST:-"127.0.0.1"}";
 host_cli="";
-port="";
+port="${PORT:-""}";
 port_cli="";
-model="";
+model="${MODEL:-""}";
 model_cli="";
 ctx_size="${CTX_SIZE:-"65536"}";
 n_gpu_layers="${N_GPU_LAYERS:-"999"}";
@@ -158,7 +158,7 @@ draft_model="";
 draft_model_cli="";
 draft_max="";
 chat_template_kwargs="";
-device="${WHISPER_DEVICE:-"auto"}";
+device="${DEVICE:-"auto"}";
 device_cli="";
 cli_mode="false";
 dry_run="false";
@@ -508,18 +508,9 @@ if [[ "${purpose}" == "transcription" ]]; then
     echo "Error: --cli is not supported for 'transcription'. Transcription runs a persistent Python Whisper HTTP server." >&2;
     exit 1;
   fi
-  if [[ "${host_cli}" != "true" ]]; then
-    host="${WHISPER_HOST:-${HOST:-"127.0.0.1"}}";
-  fi
-  if [[ "${port_cli}" != "true" ]]; then
-    port="${WHISPER_PORT:-${PORT:-8765}}";
-  fi
-  if [[ "${model_cli}" != "true" ]]; then
-    model="${WHISPER_MODEL:-"turbo"}";
-  fi
-  if [[ "${device_cli}" != "true" ]]; then
-    device="${WHISPER_DEVICE:-"auto"}";
-  fi
+  port="${port:-8765}";
+  model="${model:-"turbo"}";
+  device="${device:-"auto"}";
   python_bin="$(find_python)";
 
   if [[ "${dry_run}" != "true" ]]; then

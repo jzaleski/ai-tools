@@ -347,16 +347,35 @@ set -e;
 assert_exit_code 0 "${status}" "Exits with code 0";
 assert_contains "${output}" "--device cpu" "Overrides device to cpu with -d";
 
-# Test 21: WHISPER_HOST=0.0.0.0 WHISPER_PORT=9100 WHISPER_MODEL=small run_model transcription --dry-run
-echo "Test 21: WHISPER_HOST=0.0.0.0 WHISPER_PORT=9100 WHISPER_MODEL=small bin/run-model transcription --dry-run";
+# Test 21: HOST=0.0.0.0 PORT=9100 MODEL=small DEVICE=cpu bin/run-model transcription --dry-run
+echo "Test 21: HOST=0.0.0.0 PORT=9100 MODEL=small DEVICE=cpu bin/run-model transcription --dry-run";
 set +e;
-output=$(WHISPER_HOST=0.0.0.0 WHISPER_PORT=9100 WHISPER_MODEL=small "${RUN_MODEL}" transcription --dry-run 2>&1);
+output=$(HOST=0.0.0.0 PORT=9100 MODEL=small DEVICE=cpu "${RUN_MODEL}" transcription --dry-run 2>&1);
 status=$?;
 set -e;
 assert_exit_code 0 "${status}" "Exits with code 0";
-assert_contains "${output}" "--host 0.0.0.0" "Uses WHISPER_HOST";
-assert_contains "${output}" "--port 9100" "Uses WHISPER_PORT";
-assert_contains "${output}" "--model small" "Uses WHISPER_MODEL";
+assert_contains "${output}" "--host 0.0.0.0" "Uses HOST";
+assert_contains "${output}" "--port 9100" "Uses PORT";
+assert_contains "${output}" "--model small" "Uses MODEL";
+assert_contains "${output}" "--device cpu" "Uses DEVICE";
+
+# Test 21b: PORT env-var with text model
+echo "Test 21b: PORT=9200 bin/run-model text --dry-run";
+set +e;
+output=$(PORT=9200 "${RUN_MODEL}" text --dry-run 2>&1);
+status=$?;
+set -e;
+assert_exit_code 0 "${status}" "Exits with code 0";
+assert_contains "${output}" "--port 9200" "Uses PORT with text";
+
+# Test 21c: MODEL env-var with text model
+echo "Test 21c: MODEL=/custom/model.gguf bin/run-model text --dry-run";
+set +e;
+output=$(MODEL="/custom/model.gguf" "${RUN_MODEL}" text --dry-run 2>&1);
+status=$?;
+set -e;
+assert_exit_code 0 "${status}" "Exits with code 0";
+assert_contains "${output}" "--model /custom/model.gguf" "Uses MODEL with text";
 
 # Test 22: HOST=0.0.0.0,:: run_model transcription --dry-run
 echo "Test 22: HOST=0.0.0.0,:: bin/run-model transcription --dry-run";

@@ -137,14 +137,12 @@ python3 -m unittest discover -s tests         # Whisper server unit tests + Open
 |----------|-------------|---------|
 | `HOST` | Bind address | `127.0.0.1` (set `0.0.0.0` for LAN, or `0.0.0.0,::` for dual-stack IPv4/IPv6) |
 | `PORT` | Network port | `8080` (text/multi), `8765` (transcription) |
-| `WHISPER_HOST` | Bind address override for Whisper server | `${HOST:-127.0.0.1}` |
-| `WHISPER_PORT` | Network port override for Whisper server | `${PORT:-8765}` |
-| `WHISPER_MODEL` | Whisper transcription model name | `turbo` |
+| `MODEL` | Override model path (text/multi) or Whisper model name | derived from quantization (text/multi), `turbo` (transcription) |
+| `DEVICE` | Compute device for Whisper transcription (`auto`, `mps`, `cuda`, `cpu`) | `auto` |
 | `MODELS_DIR` | Directory for downloaded GGUF models | `~/.cache/models` |
 | `CTX_SIZE` | Context window size in tokens | `65536` |
 | `N_GPU_LAYERS` | Layers offloaded to GPU | `-1` (all) |
 | `THREADS` | CPU threads for inference | `8` |
-| `WHISPER_DEVICE` | Compute device for Whisper transcription (`auto`, `mps`, `cuda`, `cpu`) | `auto` |
 
 Model-specific parameters (quantization, context size, sampling settings, etc.) are configured via flags in `bin/run-model`.
 
