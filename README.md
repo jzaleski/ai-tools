@@ -11,7 +11,7 @@ All model hosting is unified behind a single entrypoint `bin/run-model` with pur
 - **`jzaleski/multi`**: Qwen4-35B-A3B running on port 8080 with a self-contained BF16 multimodal projector (`<tag>.mmproj`, auto-downloaded). Vision-capable model with reasoning preservation (`--reasoning on --reasoning-effort high`), F16 KV cache, and self-contained MTP speculative decoding (`<tag>.mtp`, `draft-mtp`, auto-downloaded).
 - **`jzaleski/transcription`**: Persistent OpenAI-compatible Whisper HTTP server running on port 8765 (`lib/whisper_server.py`). Supports `/v1/audio/transcriptions` (both `multipart/form-data` uploads and JSON payloads with local file paths), `/health`, and `/v1/models` with hardware-accelerated inference (`cuda` -> `mps` -> `cpu`).
 
-Both LLMs support standard quantizations (`-q 2|3|4|5|6|8`, defaulting to `4`), a universal default context window (`65536` tokens, overrideable via `-c / --ctx-size` or `CTX_SIZE` up to 131072), and full unified memory optimizations (`--load-mode mlock`, `--cache-reuse 256`, `--cache-ram -1`). Bind address is controlled by the `HOST` env var (default `127.0.0.1`; set `HOST=0.0.0.0` to expose on the LAN, or `HOST=0.0.0.0,::` for dual-stack IPv4/IPv6). Listen ports default to `8080` (text/multi LLMs) and `8765` (transcription), overrideable via `PORT` or `-p / --port`.
+Both LLMs (`text` and `multi`) support standard quantizations (`-q 2|3|4|5|6|8`, defaulting to `4`), a universal default context window (`65536` tokens, overrideable via `-c / --ctx-size` or `CTX_SIZE`; up to 131072 for `text`, and 262144+ for `multi` depending on available memory), and full unified memory optimizations (`--load-mode mlock`, `--cache-reuse 256`, `--cache-ram -1`). Bind address is controlled by the `HOST` env var (default `127.0.0.1`; set `HOST=0.0.0.0` to expose on the LAN, or `HOST=0.0.0.0,::` for dual-stack IPv4/IPv6). Listen ports default to `8080` (text/multi LLMs) and `8765` (transcription), overrideable via `PORT` or `-p / --port`.
 
 Models are loaded from HuggingFace and quantized for efficient local inference.
 
@@ -604,7 +604,7 @@ Commit a `.opencode-config` JSON file to a repo root (or a subdirectory) to set 
 - GPU acceleration enabled with flash attention by default (`--flash-attn on`)
 - Standard quantization: `4` (default), `5`, `6`, `8` via `-q / --quantization`
 - KV cache quantization: `q8_0` for text, `f16` for multi
-- Universal context size: `65536` (64K tokens) by default; override with `-c <size>` or `CTX_SIZE` (up to 131072)
+- Universal context size: `65536` (64K tokens) by default; override with `-c <size>` or `CTX_SIZE` (up to 131072 for `text`, 262144+ for `multi`)
 - Batch/ubatch: `2048` / `1024` for text, `2048` / `512` for multi
 - Memory optimizations:
   - `--load-mode mlock`: pins model weights in RAM to prevent macOS memory compression latency and swapping
