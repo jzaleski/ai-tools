@@ -100,7 +100,7 @@ Purposes:
 
 Options:
   -h, --help                        Display this help message
-  -q, --quantization <4|5|6|8>      Model quantization (default: 4; text and multi)
+  -q, --quantization <2|3|4|5|6|8>  Model quantization (default: 4; text and multi)
   -H, --host <host>                 Host interface to bind to (default: 127.0.0.1 or HOST)
   -p, --port <port>                 Port to listen on (default: 8080 text/multi, 8765 transcription)
   -m, --model <path|name>           Override model path (text/multi) or Whisper model (default: turbo)
@@ -489,9 +489,9 @@ case "${purpose}" in
 esac
 
 case "${quantization}" in
-  4|5|6|8) ;;
+  2|3|4|5|6|8) ;;
   *)
-    echo "Error: unsupported quantization '${quantization}'. Must be 4, 5, 6, or 8." >&2;
+    echo "Error: unsupported quantization '${quantization}'. Must be 2, 3, 4, 5, 6, or 8." >&2;
     exit 1;
     ;;
 esac
@@ -552,6 +552,12 @@ if [[ "${purpose}" == "text" ]]; then
   hf_repo="unsloth/Mistral-Small-3.2-24B-Instruct-2506-GGUF";
   if [[ -z "${model}" ]]; then
     case "${quantization}" in
+      2)
+        hf_filename="Mistral-Small-3.2-24B-Instruct-2506-UD-Q2_K_XL.gguf";
+        ;;
+      3)
+        hf_filename="Mistral-Small-3.2-24B-Instruct-2506-UD-Q3_K_XL.gguf";
+        ;;
       4)
         hf_filename="Mistral-Small-3.2-24B-Instruct-2506-UD-Q4_K_XL.gguf";
         ;;
@@ -707,6 +713,14 @@ if [[ "${purpose}" == "multi" ]]; then
   num_parts=2;
   if [[ -z "${model}" ]]; then
     case "${quantization}" in
+      2)
+        base_model="${MODELS_DIR}/${hf_repo}/UD-Q2_K_XL/Qwen4-35B-A3B-UD-Q2_K_XL.gguf";
+        hf_base="UD-Q2_K_XL/Qwen4-35B-A3B-UD-Q2_K_XL.gguf";
+        ;;
+      3)
+        base_model="${MODELS_DIR}/${hf_repo}/UD-Q3_K_XL/Qwen4-35B-A3B-UD-Q3_K_XL.gguf";
+        hf_base="UD-Q3_K_XL/Qwen4-35B-A3B-UD-Q3_K_XL.gguf";
+        ;;
       4)
         base_model="${MODELS_DIR}/${hf_repo}/UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL.gguf";
         hf_base="UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL.gguf";

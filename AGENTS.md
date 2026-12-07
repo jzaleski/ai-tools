@@ -11,7 +11,7 @@ All model hosting is unified behind `bin/run-model` with purpose-oriented model 
 - **`jzaleski/multi`**: Qwen4-35B-A3B running on port 8080 with a self-contained BF16 multimodal projector (`<tag>.mmproj`, auto-downloaded). Vision-capable model with reasoning preservation (`--reasoning on --reasoning-effort high`), F16 KV cache, and self-contained MTP speculative decoding (`<tag>.mtp`, `draft-mtp`, auto-downloaded).
 - **`jzaleski/transcription`**: Persistent OpenAI-compatible Whisper HTTP server running on port 8765 (`lib/whisper_server.py`). Supports `/v1/audio/transcriptions`, `/health`, and `/v1/models` with hardware-accelerated inference (`cuda` -> `mps` -> `cpu`).
 
-Both LLMs support standard quantizations (`-q 4|5|6|8`, defaulting to `4`), universal default context (`65536` tokens, overrideable via `-c / --ctx-size` or `CTX_SIZE` up to 131072), and full unified memory optimizations (`--load-mode mlock`, `--cache-reuse 256`, `--cache-ram -1`). Bind address is controlled by the `HOST` env var (default `127.0.0.1`; set `HOST=0.0.0.0` to expose on the LAN, or `HOST=0.0.0.0,::` for dual-stack IPv4/IPv6). Listen ports default to `8080` (text/multi LLMs) and `8765` (transcription), overrideable via `PORT` or `-p / --port`.
+Both LLMs support standard quantizations (`-q 2|3|4|5|6|8`, defaulting to `4`), universal default context (`65536` tokens, overrideable via `-c / --ctx-size` or `CTX_SIZE` up to 131072), and full unified memory optimizations (`--load-mode mlock`, `--cache-reuse 256`, `--cache-ram -1`). Bind address is controlled by the `HOST` env var (default `127.0.0.1`; set `HOST=0.0.0.0` to expose on the LAN, or `HOST=0.0.0.0,::` for dual-stack IPv4/IPv6). Listen ports default to `8080` (text/multi LLMs) and `8765` (transcription), overrideable via `PORT` or `-p / --port`.
 
 **No code repositories** - utilities/config only.
 
@@ -82,7 +82,7 @@ Agent configurations are managed via the bootstrap system and integrate with the
 
 ## Build/Test Commands
 
-Scripts in `bin/` bind to `127.0.0.1` by default; set `HOST=0.0.0.0` to expose on the LAN. `run-model` launches models by purpose (`text`, `multi`, `transcription`; default `text`), with optional quantization (`-q 4|5|6|8`, default `4`):
+Scripts in `bin/` bind to `127.0.0.1` by default; set `HOST=0.0.0.0` to expose on the LAN. `run-model` launches models by purpose (`text`, `multi`, `transcription`; default `text`), with optional quantization (`-q 2|3|4|5|6|8`, default `4`):
 
 ```bash
 ./bin/run-model                               # text generation (Mistral 24B, Q4, port 8080)

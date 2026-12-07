@@ -77,6 +77,24 @@ set -e;
 assert_exit_code 0 "${status}" "Exits with code 0";
 assert_contains "${output}" "Mistral-Small-3.2-24B-Instruct-2506-UD-Q5_K_XL.gguf" "Selects Q5_K_XL Mistral model";
 
+# Test 2c: text -q 3 --dry-run
+echo "Test 2c: bin/run-model text -q 3 --dry-run";
+set +e;
+output=$("${RUN_MODEL}" text -q 3 --dry-run 2>&1);
+status=$?;
+set -e;
+assert_exit_code 0 "${status}" "Exits with code 0";
+assert_contains "${output}" "Mistral-Small-3.2-24B-Instruct-2506-UD-Q3_K_XL.gguf" "Selects Q3_K_XL Mistral model";
+
+# Test 2d: text -q 2 --dry-run
+echo "Test 2d: bin/run-model text -q 2 --dry-run";
+set +e;
+output=$("${RUN_MODEL}" text -q 2 --dry-run 2>&1);
+status=$?;
+set -e;
+assert_exit_code 0 "${status}" "Exits with code 0";
+assert_contains "${output}" "Mistral-Small-3.2-24B-Instruct-2506-UD-Q2_K_XL.gguf" "Selects Q2_K_XL Mistral model";
+
 # Test 3: text -q 8 --dry-run
 echo "Test 3: bin/run-model text -q 8 --dry-run";
 set +e;
@@ -137,6 +155,24 @@ set -e;
 assert_exit_code 0 "${status}" "Exits with code 0";
 assert_contains "${output}" "Qwen4-35B-A3B-UD-Q5_K_XL-00001-of-00002.gguf" "Selects Qwen4-35B-A3B Q5 part 1";
 
+# Test 6c: multi -q 3 --dry-run
+echo "Test 6c: bin/run-model multi -q 3 --dry-run";
+set +e;
+output=$("${RUN_MODEL}" multi -q 3 --dry-run 2>&1);
+status=$?;
+set -e;
+assert_exit_code 0 "${status}" "Exits with code 0";
+assert_contains "${output}" "Qwen4-35B-A3B-UD-Q3_K_XL-00001-of-00002.gguf" "Selects Qwen4-35B-A3B Q3 part 1";
+
+# Test 6d: multi -q 2 --dry-run
+echo "Test 6d: bin/run-model multi -q 2 --dry-run";
+set +e;
+output=$("${RUN_MODEL}" multi -q 2 --dry-run 2>&1);
+status=$?;
+set -e;
+assert_exit_code 0 "${status}" "Exits with code 0";
+assert_contains "${output}" "Qwen4-35B-A3B-UD-Q2_K_XL-00001-of-00002.gguf" "Selects Qwen4-35B-A3B Q2 part 1";
+
 # Test 7: multi -q 8 --dry-run
 echo "Test 7: bin/run-model multi -q 8 --dry-run";
 set +e;
@@ -182,6 +218,7 @@ output=$("${RUN_MODEL}" text -q 7 --dry-run 2>&1);
 status=$?;
 set -e;
 assert_exit_code 1 "${status}" "Rejects unsupported quantization with exit code 1";
+assert_contains "${output}" "Must be 2, 3, 4, 5, 6, or 8" "Error message specifies supported quantizations";
 
 # Test 12: speculative draft model flag propagates
 echo "Test 12: bin/run-model text -md /path/to/draft.gguf --dry-run";
