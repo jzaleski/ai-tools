@@ -591,17 +591,10 @@ if [[ "${purpose}" == "text" ]]; then
   fi
 
   expanded_model="${model/#\~/$HOME}";
-  local_dir="$(dirname "${expanded_model}")";
 
   mmproj="";
   if [[ -f "${expanded_model%.gguf}.mmproj" ]]; then
     mmproj="${expanded_model%.gguf}.mmproj";
-  elif compgen -G "${local_dir}/*.mmproj" >/dev/null 2>&1; then
-    mmproj="$(compgen -G "${local_dir}/*.mmproj" | head -n 1)";
-  fi
-
-  if [[ "${dry_run}" != "true" && -n "${mmproj}" && ! -f "${mmproj}" ]]; then
-    require_model "${mmproj}" "${hf_repo}" "mmproj-BF16.gguf";
   fi
 
   if [[ "${speculative}" != "false" && -z "${draft_model}" ]]; then
@@ -758,7 +751,6 @@ if [[ "${purpose}" == "multi" ]]; then
   fi
 
   expanded_model="${model/#\~/$HOME}";
-  local_dir="$(dirname "${expanded_model}")";
   expanded_base="${base_model:+"${base_model/#\~/$HOME}"}";
 
   if [[ -n "${expanded_base:-}" ]]; then

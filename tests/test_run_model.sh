@@ -129,6 +129,35 @@ set -e;
 assert_exit_code 0 "${status}" "Exits with code 0";
 assert_contains "${output}" "--ctx-size 262144" "Overrides ctx-size to 262144";
 
+# Test 4b: text ignores unrelated mmproj in same directory
+echo "Test 4b: text ignores unrelated mmproj in same directory";
+tmp_models="$(mktemp -d)";
+mkdir -p "${tmp_models}/unsloth";
+touch "${tmp_models}/unsloth/Mistral-Small-3.2-24B-Instruct-2506-UD-Q4_K_XL.gguf";
+touch "${tmp_models}/unsloth/Qwen3.8-27B-UD-Q4_K_XL.mmproj";
+set +e;
+output=$(MODELS_DIR="${tmp_models}" "${RUN_MODEL}" text --dry-run 2>&1);
+status=$?;
+set -e;
+rm -rf "${tmp_models}";
+assert_exit_code 0 "${status}" "Exits with code 0";
+assert_not_contains "${output}" "--mmproj" "Does not load unrelated mmproj from directory";
+
+# Test 4c: text loads matching per-tag mmproj when present
+echo "Test 4c: text loads matching per-tag mmproj when present";
+tmp_models="$(mktemp -d)";
+mkdir -p "${tmp_models}/unsloth";
+touch "${tmp_models}/unsloth/Mistral-Small-3.2-24B-Instruct-2506-UD-Q4_K_XL.gguf";
+touch "${tmp_models}/unsloth/Mistral-Small-3.2-24B-Instruct-2506-UD-Q4_K_XL.mmproj";
+set +e;
+output=$(MODELS_DIR="${tmp_models}" "${RUN_MODEL}" text --dry-run 2>&1);
+status=$?;
+set -e;
+rm -rf "${tmp_models}";
+assert_exit_code 0 "${status}" "Exits with code 0";
+assert_contains "${output}" "--mmproj" "Loads matching per-tag mmproj";
+assert_contains "${output}" "Mistral-Small-3.2-24B-Instruct-2506-UD-Q4_K_XL.mmproj" "Specifies exact matching mmproj path";
+
 # Test 5: multi --dry-run
 echo "Test 5: bin/run-model multi --dry-run";
 set +e;
