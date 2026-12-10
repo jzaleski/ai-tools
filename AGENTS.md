@@ -71,10 +71,19 @@ Agent configurations are managed via the bootstrap system and integrate with the
 │   │   ├── skills/                        # 21 vendored self-contained skills (analyze, backlog-shaping, coder, debugging, diagnosing-sessions, finisher, growth-research, handoff, ingest, planner, qa-verify, report, researcher, reviewer, security-audit, test-driven-development, triage, ux-spec, verification-before-completion, working-document, writing-skills)
 │   │   ├── plugins/model-curator/         # Local plugin: model allowlists, provider labels, alphabetical picker
 │   │   └── opencode.json                  # OpenCode V2 providers, agents, policies, experimental, plugins, MCP config
-│   ├── .local/lib/opencode.sh             # Opencode wrapper (clean sessions, config defaults, session persistence)
-│   ├── .cudarc                            # Shell environment for CUDA (bin, lib, CUDA_HOME/CUDA_PATH)
-│   ├── .opencoderc                        # Shell alias: opencode → ~/.local/lib/opencode.sh
-│   └── .pyenvrc                           # Shell environment for pyenv (bin, shims, rehash)
+│   ├── .jzaleski/
+│   │   └── init/
+│   │       ├── rc3/
+│   │       │   ├── cuda.bash                  # Shell environment for CUDA (bin, lib, CUDA_HOME/CUDA_PATH)
+│   │       │   └── cuda.zsh -> cuda.bash
+│   │       ├── rc4/
+│   │       │   ├── pyenv.bash                 # Shell environment for pyenv (bin, shims, rehash)
+│   │       │   └── pyenv.zsh -> pyenv.bash
+│   │       └── rc5/
+│   │           ├── opencode.bash              # Shell alias: opencode → ~/.local/lib/opencode.sh
+│   │           └── opencode.zsh -> opencode.bash
+│   ├── .jzaleskirc                            # Shell environment and custom init-scripts loader
+│   ├── .local/lib/opencode.sh                 # Opencode wrapper (clean sessions, config defaults, session persistence)
 ├── .default-python-version                # Default Python version for pyenv (3.14.3)
 └── requirements.txt                       # Python dependencies (openai-whisper, torch)
 ```
@@ -243,7 +252,7 @@ Set `"disabled": false` in `opencode.json` to activate. Chrome DevTools, Playwri
 
 ### Opencode Wrapper
 
-`home/.local/lib/opencode.sh` wraps the OpenCode 2.x `opencode` CLI. It is aliased via `home/.opencoderc`, which is sourced from `~/.bashrc` and `~/.zshrc` by the bootstrap system.
+`home/.local/lib/opencode.sh` wraps the OpenCode 2.x `opencode` CLI. It is aliased via `home/.jzaleski/init/rc5/opencode.bash`, which is sourced via `home/.jzaleskirc` by the bootstrap system.
 
 - Always adds `--standalone` (private server) for the TUI, `run`, and `mini`, unless `--standalone`/`--server` is passed; other subcommands pass through untouched
 - Clears `recent`, `favorite`, and `variant` in OpenCode's `model.json` on each invocation (configurable via `RESET_OPENCODE_HISTORY`)
@@ -271,9 +280,9 @@ Bootstrap scripts are defined as an explicit ordered array in `bin/bootstrap` an
 |--------|---------|
 | `bin/install-dependencies` | Installs Homebrew (if missing) and base packages (`ag`, `btop`, `cmake`, `curl`, `git`, `gitleaks`, `jq`, `htop`, `llama.cpp`, `nvtop`, `openssl`, `osv-scanner`, `readline`, `sqlite`, `wget`, `zsh`) |
 | `bin/configure-git` | Configures global git settings — sets `core.excludesfile` to `~/.gitignore` if not already set |
-| `bin/configure-python` | Sets up `pyenv` at `~/.pyenv`, installs Python version from `.default-python-version` (`3.14.3`), and installs pip packages from `requirements.txt` (`openai-whisper`, `torch`); appends `.pyenvrc` sourcing to `~/.bashrc` and `~/.zshrc` |
-| `bin/configure-opencode` | Adds the `anomalyco/tap` Homebrew tap (if not already tapped) and trusts and installs/upgrades `anomalyco/tap/opencode-v2`; disables the shared background service (`opencode service set disabled true`) so CLI sessions run with private servers; pre-dismisses the TUI's "Getting started" sidebar card; appends `.opencoderc` sourcing to `~/.bashrc` and `~/.zshrc` |
-| `bin/configure-llama-dot-cpp` | Sources and configures `~/.cudarc` in `~/.bashrc` and `~/.zshrc` when CUDA is present; clones and compiles upstream `llama.cpp` locally (Metal on Apple Silicon, CUDA on NVIDIA) and installs symlinks for `llama-server` and `llama-cli` in `~/.local/bin/` (guarded by `EXTENDED_BOOTSTRAP=true`) |
+| `bin/configure-python` | Sets up `pyenv` at `~/.pyenv`, installs Python version from `.default-python-version` (`3.14.3`), and installs pip packages from `requirements.txt` (`openai-whisper`, `torch`); appends `.jzaleskirc` sourcing to `~/.bashrc` and `~/.zshrc` |
+| `bin/configure-opencode` | Adds the `anomalyco/tap` Homebrew tap (if not already tapped) and trusts and installs/upgrades `anomalyco/tap/opencode-v2`; disables the shared background service (`opencode service set disabled true`) so CLI sessions run with private servers; pre-dismisses the TUI's "Getting started" sidebar card; appends `.jzaleskirc` sourcing to `~/.bashrc` and `~/.zshrc` |
+| `bin/configure-llama-dot-cpp` | Sources and configures `~/.jzaleski/init/rc3/cuda.bash` in `~/.bashrc` and `~/.zshrc` via `.jzaleskirc` when CUDA is present; clones and compiles upstream `llama.cpp` locally (Metal on Apple Silicon, CUDA on NVIDIA) and installs symlinks for `llama-server` and `llama-cli` in `~/.local/bin/` (guarded by `EXTENDED_BOOTSTRAP=true`) |
 
 To run only a subset of scripts, use `BOOTSTRAP_SCRIPTS`:
 ```bash

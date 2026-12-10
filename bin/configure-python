@@ -85,7 +85,7 @@ for shell_init_script in "$HOME/.bashrc" "$HOME/.zshrc"; do
     touch "$shell_init_script";
   fi
 
-  if ! ${grep_cmd} "source \$HOME/.pyenvrc" "$shell_init_script" > /dev/null 2>&1; then
-    echo -e "\n# \`pyenv\` specific initialization\n[[ -e \"\$HOME/.pyenvrc\" ]] && source \$HOME/.pyenvrc;" >> "$shell_init_script";
+  if ! ${grep_cmd} "source \$HOME/.jzaleskirc" "$shell_init_script" > /dev/null 2>&1; then
+    echo -e "\n# _jzaleski_ specific initialization\n[[ -e \"\$HOME/.jzaleskirc\" ]] && JZALESKI_BASE_PATH=\$PATH source \$HOME/.jzaleskirc;" >> "$shell_init_script";
   fi
 done

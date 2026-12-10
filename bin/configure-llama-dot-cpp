@@ -4,22 +4,22 @@ set -e;
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)";
 
-# Source .cudarc if available (either in $HOME or repo)
-if [ -f "$HOME/.cudarc" ]; then
-  source "$HOME/.cudarc";
-elif [ -f "${repo_root}/home/.cudarc" ]; then
-  source "${repo_root}/home/.cudarc";
+# Source cuda init script if available (either in $HOME or repo)
+if [ -f "$HOME/.jzaleski/init/rc3/cuda.bash" ]; then
+  source "$HOME/.jzaleski/init/rc3/cuda.bash";
+elif [ -f "${repo_root}/home/.jzaleski/init/rc3/cuda.bash" ]; then
+  source "${repo_root}/home/.jzaleski/init/rc3/cuda.bash";
 fi
 
-# Configure shell init for .cudarc if .cudarc exists
-if [ -f "$HOME/.cudarc" ] || [ -f "${repo_root}/home/.cudarc" ]; then
+# Configure shell init for .jzaleskirc if it exists
+if [ -e "$HOME/.jzaleskirc" ] || [ -e "${repo_root}/home/.jzaleskirc" ]; then
   for shell_init_script in "$HOME/.bashrc" "$HOME/.zshrc"; do
     if [ ! -e "$shell_init_script" ]; then
       touch "$shell_init_script";
     fi
 
-    if ! grep "source \$HOME/.cudarc" "$shell_init_script" > /dev/null 2>&1; then
-      echo -e "\n# \`cuda\` specific initialization\n[[ -e \"\$HOME/.cudarc\" ]] && source \$HOME/.cudarc;" >> "$shell_init_script";
+    if ! grep "source \$HOME/.jzaleskirc" "$shell_init_script" > /dev/null 2>&1; then
+      echo -e "\n# _jzaleski_ specific initialization\n[[ -e \"\$HOME/.jzaleskirc\" ]] && JZALESKI_BASE_PATH=\$PATH source \$HOME/.jzaleskirc;" >> "$shell_init_script";
     fi
   done
 fi
