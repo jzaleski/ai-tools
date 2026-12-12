@@ -17,9 +17,10 @@ Running Qwen4-35B-A3B NVFP4 directly via vLLM with native NVFP4 KV cache, FlashI
 ## Goals, Non-Goals & Anti-Goals
 
 ### Goals
-- Add a self-contained `bin/configure-vllm` script (wired into `bin/bootstrap` and gated by `EXTENDED_BOOTSTRAP=true` + Linux/CUDA detection) that installs vLLM into an isolated Python virtual environment and symlinks `vllm` and `hf` into `~/.local/bin/`.
-- Add a clean `--vllm` fork for `multi` inside `bin/run-model` that downloads (with resumable verification) and serves `primitive-ai/Qwen4-35B-A3B-NVFP4A16` as `jzaleski/multi` with DGX Spark-tuned multimodal, tool-calling, reasoning, NVFP4 KV cache, and MTP speculative decoding defaults.
-- Preserve 100% compatibility with macOS, non-CUDA hosts, and all existing `bin/run-model` paths (`text`, `multi` GGUF, `transcription`) — no changes to `requirements.txt`, no extra `requirements-*.txt` files, and clean skip when `EXTENDED_BOOTSTRAP` is unset or CUDA is absent.
+- Add `huggingface_hub` (providing the `hf` CLI) to `requirements.txt` so it is installed and updated system-wide via `bin/configure-python` on all platforms.
+- Add a self-contained `bin/configure-vllm` script (wired into `bin/bootstrap` and gated by `EXTENDED_BOOTSTRAP=true` + Linux/CUDA detection) that installs vLLM into an isolated Python virtual environment and symlinks `vllm` into `~/.local/bin/`.
+- Add a clean `--vllm` fork for `multi` inside `bin/run-model` that downloads (with resumable verification via `hf download`) and serves `primitive-ai/Qwen4-35B-A3B-NVFP4A16` as `jzaleski/multi` with DGX Spark-tuned multimodal, tool-calling, reasoning, NVFP4 KV cache, and MTP speculative decoding defaults.
+- Preserve 100% compatibility with macOS, non-CUDA hosts, and all existing `bin/run-model` paths (`text`, `multi` GGUF, `transcription`) — no extra `requirements-*.txt` files, and clean skip when `EXTENDED_BOOTSTRAP` is unset or CUDA is absent.
 - Cover both `bin/configure-vllm` and `bin/run-model multi --vllm` with fast, offline, stub-based Bash tests (`tests/test_vllm.sh`) and update `README.md` and `AGENTS.md`.
 
 ### Non-Goals
@@ -51,7 +52,7 @@ Running Qwen4-35B-A3B NVFP4 directly via vLLM with native NVFP4 KV cache, FlashI
 
 | Approach | Summary | Tradeoffs |
 |---|---|---|
-| **1. `bin/configure-vllm` (isolated venv + `~/.local/bin` symlinks) + `bin/run-model multi --vllm` fork (Selected)** | Self-contained venv under `~/.local/share/vllm/venv`, symlinks `vllm` and `hf` to `~/.local/bin/`, and a focused `--vllm` branch inside `bin/run-model`'s `multi` block serving `primitive-ai/Qwen4-35B-A3B-NVFP4A16` as `jzaleski/multi`. | Single unified launcher (`bin/run-model`) matches repo ergonomics without introducing a separate `run-vllm` script; isolated venv keeps global `pyenv`/`requirements.txt` clean with zero extra requirements files; small, self-contained branch in `bin/run-model` avoids llama.cpp flag bloat and preserves all 59 existing tests. |
+| **1. `bin/configure-vllm` (isolated venv + `~/.local/bin/vllm` symlink) + `huggingface_hub` in `requirements.txt` + `bin/run-model multi --vllm` fork (Selected)** | Self-contained vLLM venv under `~/.local/share/vllm/venv` with `~/.local/bin/vllm` symlink; `huggingface_hub` (`hf` CLI) installed system-wide via `requirements.txt`; focused `--vllm` branch inside `bin/run-model`'s `multi` block serving `primitive-ai/Qwen4-35B-A3B-NVFP4A16` as `jzaleski/multi`. | Single unified launcher (`bin/run-model`) matches repo ergonomics without introducing a separate `run-vllm` script; `hf` is available system-wide on macOS and Linux; isolated vLLM venv keeps global `pyenv`/`torch`/`whisper` clean with zero extra requirements files; small, self-contained branch in `bin/run-model` preserves all 59 existing tests. |
 | **2. Standalone `bin/run-vllm` + `bin/configure-vllm` (isolated venv)** | Separate launcher script alongside `bin/run-model`. | Clean separation, but splits model launching across two top-level `bin/run-*` scripts when `bin/run-model` is already the repo's unified launcher. |
 | **3. Shared `pyenv` Python + `requirements-cuda.txt` + `bin/run-vllm`** | Install vLLM directly into global `pyenv` via a conditional `requirements-cuda.txt`. | Simpler single Python environment, but pins/downgrades global `torch` (`2.14.0` vs `2.15.0`), risks dependency drift with `openai-whisper`, and adds another requirements manifest to maintain. |
 
@@ -62,27 +63,33 @@ Running Qwen4-35B-A3B NVFP4 directly via vLLM with native NVFP4 KV cache, FlashI
 ## Architecture, Components & Data Flow
 
 ```
-bin/bootstrap (EXTENDED_BOOTSTRAP=true on Linux + CUDA)
-  └── bin/configure-vllm
+bin/bootstrap
+  ├── bin/configure-python
+  │     └── installs requirements.txt (huggingface_hub, openai-whisper, torch) -> system-wide `hf` CLI
+  └── bin/configure-vllm (EXTENDED_BOOTSTRAP=true on Linux + CUDA)
         ├── sources rc3/cuda.bash & rc4/pyenv.bash
         ├── creates/updates venv: ~/.local/share/vllm/venv
         ├── resolves vLLM (>= 0.36.0 stable on PyPI, else latest nightly wheel for arch)
-        ├── installs vllm + huggingface_hub into venv
+        ├── installs vllm into venv
         ├── preloads FlashInfer kernels (flashinfer download-kernels, non-fatal)
-        └── symlinks ~/.local/bin/vllm & ~/.local/bin/hf
+        └── symlinks ~/.local/bin/vllm
 
 bin/run-model multi --vllm
-  ├── resolves vllm & hf binaries (~/.local/bin -> venv -> PATH)
+  ├── resolves vllm (~/.local/bin -> venv -> PATH) & hf (PATH / pyenv -> ~/.local/bin -> venv)
   ├── downloads primitive-ai/Qwen4-35B-A3B-NVFP4A16 -> ~/.cache/models/<repo>
   │     (resumable hf download; writes .download-complete sentinel on success)
   └── exec vllm serve <model-dir> --served-model-name jzaleski/multi ...
         └── OpenAI-compatible HTTP API on HOST:8080 (consumed by OpenCode local-multi)
 ```
 
+### Component 0: `requirements.txt`
+
+- Add `huggingface_hub` alongside `openai-whisper` and `torch` so `bin/configure-python` installs and maintains the cross-platform `hf` CLI system-wide.
+
 ### Component 1: `bin/configure-vllm`
 
 - **Gates (evaluated in order):**
-  1. CLI parsing: supports `-h/--help` and `--dry-run` (prints planned Python binary, venv path, install mode, FlashInfer kernel preload, and `~/.local/bin` symlinks without network calls or filesystem mutations, then exits `0`).
+  1. CLI parsing: supports `-h/--help` and `--dry-run` (prints planned Python binary, venv path, install mode, FlashInfer kernel preload, and `~/.local/bin/vllm` symlink without network calls or filesystem mutations, then exits `0`).
   2. `EXTENDED_BOOTSTRAP`: if unset/empty, logs skip message and exits `0` (identical to `bin/configure-llama-dot-cpp`).
   3. OS & CUDA check: if `uname -s` is not `Linux`, logs skip message and exits `0`. If neither `nvcc`, `/usr/local/cuda/bin/nvcc`, nor `nvidia-smi` is present, logs skip message and exits `0` (overridable for testing via `VLLM_FORCE_CUDA=true`).
 - **Shell init:** Sources `rc3/cuda.bash` and `rc4/pyenv.bash` if present (home first, repo fallback); ensures `.jzaleskirc` sourcing in `~/.bashrc` and `~/.zshrc` (unless `--dry-run`).
@@ -90,19 +97,17 @@ bin/run-model multi --vllm
   - `VLLM_VENV_DIR="${VLLM_VENV_DIR:-"$HOME/.local/share/vllm/venv"}"`
   - Locates Python via `VLLM_PYTHON` override → `pyenv which python3` → `python3`, verifying `3.11 <= version < 3.15`.
   - Creates `"${VLLM_VENV_DIR}"` if missing and upgrades `pip` inside the venv.
-- **vLLM & `huggingface_hub` installation:**
+- **vLLM installation:**
   - Resolution order:
     1. `VLLM_WHEEL_URL` set → install that wheel directly.
     2. `VLLM_VERSION` set → install `vllm==${VLLM_VERSION}` (or raw specifier if it already contains comparison operators).
     3. `VLLM_USE_NIGHTLY="false"` → install `vllm>=0.36.0` from PyPI.
     4. Default (`VLLM_USE_NIGHTLY="auto"`): inline Python helper queries PyPI (`https://pypi.org/pypi/vllm/json`) for any non-yanked stable release `>= 0.36.0`; if found, installs `vllm>=0.36.0`. Otherwise fetches `${VLLM_NIGHTLY_INDEX_URL}/vllm/` (default `https://wheels.vllm.ai/nightly`) and selects the latest wheel matching `uname -m` (`aarch64` or `x86_64`, excluding `+cpu`/`+rocm`/`+xpu`), installing the resolved wheel URL directly so PEP 440 ordering (`0.35.0rc1.dev* < 0.35.0`) never downgrades to stable `0.35.0`.
-  - Installs/ensures `huggingface_hub` inside the venv so the `hf` CLI is always present.
 - **FlashInfer kernel preload:**
   - Unless `VLLM_SKIP_FLASHINFER_KERNELS="true"`, runs `"${VLLM_VENV_DIR}/bin/flashinfer" download-kernels` if executable exists; logs a warning and continues on failure so offline/transient errors don't abort setup.
-- **Symlinks:**
+- **Symlink:**
   - `mkdir -p "$HOME/.local/bin"`
   - `ln -sf "${VLLM_VENV_DIR}/bin/vllm" "$HOME/.local/bin/vllm"`
-  - `ln -sf "${VLLM_VENV_DIR}/bin/hf" "$HOME/.local/bin/hf"`
   - Prints installed `vllm --version` at completion.
 
 ### Component 2: `bin/bootstrap`
@@ -119,7 +124,7 @@ bin/run-model multi --vllm
   | — | `--download-only` | download/verify HF model into `${MODELS_DIR}/${model}` and exit `0` |
   | `VLLM_VENV_DIR` | — | `~/.local/share/vllm/venv` |
   | `VLLM_BIN` | — | auto-detected (`~/.local/bin/vllm` → venv → `PATH`) |
-  | `HF_BIN` | — | auto-detected (`~/.local/bin/hf` → venv → `PATH`) |
+  | `HF_BIN` | — | auto-detected (`PATH`/pyenv → `~/.local/bin/hf` → venv fallback) |
   | `VLLM_USE_RUST_FRONTEND` | — | `1` |
   | `VLLM_ENGINE_READY_TIMEOUT_S` | — | `1800` |
 - **Existing `bin/run-model` Flags & Env Vars reused by `multi --vllm`:**
@@ -171,7 +176,8 @@ bin/run-model multi --vllm
 ### Error Handling
 - `--vllm` on `text`/`transcription`, `--vllm` with `--cli`, or `--download-only` without `--vllm` → clear stderr error and exit `1`.
 - Missing required option value or unknown flag → stderr message and exit `1`.
-- Missing `vllm` or `hf` binary (when not `--dry-run`) → stderr message directing the user to run `EXTENDED_BOOTSTRAP=true bin/configure-vllm` and exit `1`.
+- Missing `vllm` binary (when not `--dry-run`) → stderr message directing the user to run `EXTENDED_BOOTSTRAP=true bin/configure-vllm` and exit `1`.
+- Missing `hf` binary (when download is required and not `--dry-run`) → stderr message directing the user to run `bin/configure-python` (or `pip install -r requirements.txt`) and exit `1`.
 - Failed `hf download` → stderr message and exit `1`; sentinel `.download-complete` is NOT created so the next run cleanly resumes.
 - Unsuitable Python version in `bin/configure-vllm` (`< 3.11` or `>= 3.15`) → stderr message directing to `bin/configure-python` and exit `1`.
 - Failed nightly wheel index fetch or no matching architecture wheel → stderr message suggesting `VLLM_WHEEL_URL` override and exit `1`.
@@ -190,7 +196,7 @@ Offline, deterministic Bash test harness (no GPU or network access required) mat
 5. Error cases: `text --vllm`, `transcription --vllm`, `multi --vllm --cli`, `--download-only` without `--vllm`, `--download-only` on local path, missing `vllm` binary.
 6. `bin/configure-vllm`:
    - Exits `0` with skip notice when `EXTENDED_BOOTSTRAP` is unset.
-   - `--dry-run` with `EXTENDED_BOOTSTRAP=true` and `VLLM_FORCE_CUDA=true` prints planned venv path and `~/.local/bin/{vllm,hf}` symlinks without network calls or filesystem mutations.
+   - `--dry-run` with `EXTENDED_BOOTSTRAP=true` and `VLLM_FORCE_CUDA=true` prints planned venv path and `~/.local/bin/vllm` symlink without network calls or filesystem mutations.
    - `bin/bootstrap` contains `configure-vllm` in `bin_scripts`.
 7. Existing suites (`bash tests/test_run_model.sh`, `bash tests/test_opencode_wrapper.sh`, `python3 -m unittest discover -s tests`) continue passing with zero regressions.
 
@@ -200,14 +206,15 @@ Offline, deterministic Bash test harness (no GPU or network access required) mat
 
 - **User-decided:**
   - `bin/configure-vllm` script name, wired into `bin/bootstrap` under `EXTENDED_BOOTSTRAP`.
-  - Self-contained isolated Python venv with `~/.local/bin/` symlinks (no `requirements-cuda.txt`).
+  - Self-contained isolated Python venv for vLLM with `~/.local/bin/vllm` symlink (no `requirements-cuda.txt`).
+  - `huggingface_hub` (`hf` CLI) added to `requirements.txt` for system-wide installation via `bin/configure-python`.
   - Fork `multi` to vLLM via a flag inside `bin/run-model` (`bin/run-model multi --vllm`) rather than a separate `bin/run-vllm` script.
   - Default checkpoint: `primitive-ai/Qwen4-35B-A3B-NVFP4A16` with multimodal vision + built-in MTP speculative decoding, served as `jzaleski/multi`.
   - Keep it focused (no preset/spec-mode switching flag matrix).
   - Host NVIDIA driver will be upgraded to R595+ by the user.
 - **Author's calls (left clean and overridable via env vars):**
   - Flag name `--vllm` in `bin/run-model` (with `--gpu-memory-utilization` and `--download-only`).
-  - Isolated venv located at `~/.local/share/vllm/venv` (`VLLM_VENV_DIR` override) and symlinks both `vllm` and `hf` into `~/.local/bin/`.
+  - Isolated venv located at `~/.local/share/vllm/venv` (`VLLM_VENV_DIR` override) and symlinks `vllm` into `~/.local/bin/vllm`.
   - Default port `8080` (matches `bin/run-model multi` and `AGENTS.md`; pass `-p 8081` or `PORT=8081` to match `opencode.json` when running alongside `local-text`).
   - Default `--max-model-len auto` for `--vllm` (vLLM DGX Spark recipe default; pass `-c 65536` or `CTX_SIZE=65536` to pin; `llama-server` retains `65536` default).
   - Models stored under `${MODELS_DIR}/<hf-repo>` with a `.download-complete` sentinel for resumable downloads and fast offline restarts.
