@@ -591,12 +591,14 @@ assert_contains "${output}" "--max-model-len auto" "Defaults --max-model-len to 
 assert_contains "${output}" "--disable-flashinfer-autotune" "Includes --disable-flashinfer-autotune";
 assert_contains "${output}" "--kv-cache-dtype nvfp4" "Includes --kv-cache-dtype nvfp4";
 assert_contains "${output}" "--attention-config.indexer_kv_dtype fp8" "Includes --attention-config.indexer_kv_dtype fp8";
-assert_contains "${output}" "--gpu-memory-utilization 0.75" "Defaults --gpu-memory-utilization to 0.75";
+assert_contains "${output}" "--gpu-memory-utilization 0.65" "Defaults --gpu-memory-utilization to 0.65";
+assert_contains "${output}" "--quantization-config" "Includes --quantization-config for lm_head";
+assert_contains "${output}" '"*lm_head":{"weight":"int4_per_group_32_asym"}' "Quantizes shared lm_head to int4_per_group_32_asym";
 assert_contains "${output}" "--enable-auto-tool-choice" "Includes --enable-auto-tool-choice";
 assert_contains "${output}" "--tool-call-parser qwen4" "Includes --tool-call-parser qwen4";
 assert_contains "${output}" "--reasoning-parser qwen4" "Includes --reasoning-parser qwen4";
 assert_contains "${output}" '"method":"mtp"' "Includes MTP speculative method";
-assert_contains "${output}" '"num_speculative_tokens":3' "Includes 3 speculative tokens";
+assert_contains "${output}" '"num_speculative_tokens":4' "Includes 4 speculative tokens";
 assert_contains "${output}" '"index_share_for_mtp_iteration":true' "Includes index_share_for_mtp_iteration";
 
 # Test 11: Dual-stack HOST normalization under --vllm

@@ -162,7 +162,7 @@ Options:
   --dry-run                         Print the command without executing
   --cli                             Run interactive llama-cli instead of llama-server (text, multi)
   --vllm                            Serve 'multi' via vLLM (Qwen4-35B-A3B NVFP4A16, Linux/CUDA)
-  --gpu-memory-utilization <frac>   vLLM GPU memory fraction (default: 0.75 or GPU_MEMORY_UTILIZATION)
+  --gpu-memory-utilization <frac>   vLLM GPU memory fraction (default: 0.65 or GPU_MEMORY_UTILIZATION)
   --download-only                   Download/verify Hugging Face model for --vllm and exit
   --purpose <purpose>               Explicit purpose (text, multi, transcription)
   --text, --multi, --transcription  Shorthand purpose flags
@@ -201,7 +201,7 @@ device_cli="";
 cli_mode="false";
 dry_run="false";
 use_vllm="false";
-gpu_memory_utilization="${GPU_MEMORY_UTILIZATION:-"0.75"}";
+gpu_memory_utilization="${GPU_MEMORY_UTILIZATION:-"0.65"}";
 download_only="false";
 extra_args=();
 load_mode="${LOAD_MODE:-"mmap"}";
@@ -860,10 +860,11 @@ if [[ "${purpose}" == "multi" ]]; then
       --kv-cache-dtype nvfp4
       --attention-config.indexer_kv_dtype fp8
       --gpu-memory-utilization "${gpu_memory_utilization}"
+      --quantization-config '{"targets":{"*lm_head":{"weight":"int4_per_group_32_asym"}}}'
       --enable-auto-tool-choice
       --tool-call-parser qwen4
       --reasoning-parser qwen4
-      --speculative-config '{"method":"mtp","num_speculative_tokens":3,"index_share_for_mtp_iteration":true}'
+      --speculative-config '{"method":"mtp","num_speculative_tokens":4,"index_share_for_mtp_iteration":true}'
     );
 
     if [[ "${dry_run}" == "true" ]]; then
