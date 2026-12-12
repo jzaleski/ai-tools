@@ -74,12 +74,25 @@ validate_python_version() {
   fi
 }
 
+validate_use_nightly() {
+  local val="${1}";
+  case "${val}" in
+    auto|true|false) ;;
+    *)
+      echo "Error: Invalid VLLM_USE_NIGHTLY='${val}'. Expected one of: auto, true, false." >&2;
+      exit 1;
+      ;;
+  esac
+}
+
 resolve_vllm_spec() {
   local py_bin="${1}";
   local arch="${VLLM_UNAME_M:-"$(uname -m 2>/dev/null || echo "unknown")"}";
   local nightly_index="${VLLM_NIGHTLY_INDEX_URL:-"https://wheels.vllm.ai/nightly"}";
   local pypi_json="${VLLM_PYPI_JSON_URL:-"https://pypi.org/pypi/vllm/json"}";
   local use_nightly="${VLLM_USE_NIGHTLY:-"auto"}";
+
+  validate_use_nightly "${use_nightly}";
 
   VLLM_RESOLVE_ARCH="${arch}" \
   VLLM_RESOLVE_NIGHTLY_INDEX="${nightly_index}" \
@@ -103,6 +116,12 @@ use_nightly = os.environ.get("VLLM_RESOLVE_USE_NIGHTLY", "auto").strip().lower()
 nightly_index = os.environ.get("VLLM_RESOLVE_NIGHTLY_INDEX", "https://wheels.vllm.ai/nightly").strip()
 pypi_json_url = os.environ.get("VLLM_RESOLVE_PYPI_JSON", "https://pypi.org/pypi/vllm/json").strip()
 arch = os.environ.get("VLLM_RESOLVE_ARCH", "unknown").strip()
+
+if use_nightly not in ("auto", "true", "false"):
+    sys.stderr.write(
+        f"Error: Invalid VLLM_USE_NIGHTLY='{use_nightly}'. Expected one of: auto, true, false.\n"
+    )
+    sys.exit(1)
 
 MIN_STABLE = (0, 36, 0)
 STABLE_SPEC = "vllm>=0.36.0"
@@ -216,49 +235,108 @@ except Exception as exc:
 parser = LinkExtractor()
 parser.feed(html_text)
 
-wheel_re = re.compile(rf"^vllm-.*manylinux.*_{re.escape(arch)}\.whl$")
-ver_re = re.compile(r"^vllm-(\d+)\.(\d+)\.(\d+)(?:rc(\d+))?(?:\.dev(\d+))?")
-excluded_tags = ("+cpu", "+rocm", "+xpu")
+py_major, py_minor = sys.version_info.major, sys.version_info.minor
+target_cp = f"cp{py_major}{py_minor}"
+target_cp_major = f"cp{py_major}"
+target_py_major = f"py{py_major}"
+target_py_exact = f"py{py_major}{py_minor}"
+plat_re = re.compile(rf"^manylinux.*_{re.escape(arch.lower())}$")
+cp_tag_re = re.compile(r"^cp(\d)(\d+)$")
+excluded_tag_re = re.compile(r"[.+](?:cpu|rocm|xpu)(?:[.\-_0-9]|$)")
+ver_re = re.compile(
+    r"^vllm-(?:(\d+)!)?(\d+)\.(\d+)(?:\.(\d+))?"
+    r"(?:(a|b|rc)(\d+))?"
+    r"(?:\.post(\d+))?"
+    r"(?:\.dev(\d+))?"
+    r"(?=[-+])",
+    re.IGNORECASE,
+)
+stage_map = {"a": 1, "b": 2, "rc": 3}
+
+
+def is_compatible_wheel(filename: str) -> bool:
+    lower_name = filename.lower()
+    if not lower_name.startswith("vllm-") or not lower_name.endswith(".whl"):
+        return False
+    if excluded_tag_re.search(lower_name):
+        return False
+    parts = lower_name[:-4].split("-")
+    if len(parts) < 5:
+        return False
+    py_tags = parts[-3].split(".")
+    abi_tags = parts[-2].split(".")
+    plat_tags = parts[-1].split(".")
+    if not any(plat_re.match(p) for p in plat_tags):
+        return False
+    if "abi3" in abi_tags:
+        for pt in py_tags:
+            if pt in (target_cp_major, target_py_major, target_py_exact):
+                return True
+            m_cp = cp_tag_re.match(pt)
+            if m_cp and int(m_cp.group(1)) == py_major and int(m_cp.group(2)) <= py_minor:
+                return True
+        return False
+    if "none" in abi_tags:
+        return any(
+            pt in (target_py_major, target_py_exact, target_cp_major, target_cp)
+            for pt in py_tags
+        )
+    return target_cp in abi_tags and any(
+        pt in (target_cp, target_cp_major, target_py_major) for pt in py_tags
+    )
+
 
 matches = []
 for idx, href in enumerate(parser.hrefs):
     clean_href = urllib.parse.urldefrag(href).url
     filename = urllib.parse.unquote(os.path.basename(urllib.parse.urlparse(clean_href).path))
-    if not wheel_re.match(filename):
-        continue
-    lower_name = filename.lower()
-    if any(tag in lower_name for tag in excluded_tags):
+    if not is_compatible_wheel(filename):
         continue
     full_url = urllib.parse.urljoin(base_url, clean_href)
     m = ver_re.match(filename)
     if m:
-        rc = int(m.group(4)) if m.group(4) is not None else None
-        dev = int(m.group(5)) if m.group(5) is not None else None
-        if rc is None and dev is not None:
-            stage_rank, rc_num = 0, 0
-        elif rc is not None:
-            stage_rank, rc_num = 1, rc
+        epoch = int(m.group(1)) if m.group(1) is not None else 0
+        major = int(m.group(2))
+        minor = int(m.group(3))
+        patch = int(m.group(4)) if m.group(4) is not None else 0
+        pre_type = m.group(5).lower() if m.group(5) is not None else None
+        pre_num = int(m.group(6)) if m.group(6) is not None else 0
+        post = int(m.group(7)) if m.group(7) is not None else None
+        dev = int(m.group(8)) if m.group(8) is not None else None
+
+        if pre_type is None and post is None and dev is not None:
+            stage_rank = 0
+        elif pre_type is not None:
+            stage_rank = stage_map[pre_type]
         else:
-            stage_rank, rc_num = 2, 0
+            stage_rank = 4
+
+        post_rank = 1 if post is not None else 0
+        post_num = post if post is not None else 0
         dev_rank = 0 if dev is not None else 1
         dev_num = dev if dev is not None else 0
+
         sort_key = (
-            int(m.group(1)),
-            int(m.group(2)),
-            int(m.group(3)),
+            epoch,
+            major,
+            minor,
+            patch,
             stage_rank,
-            rc_num,
+            pre_num,
+            post_rank,
+            post_num,
             dev_rank,
             dev_num,
             idx,
         )
     else:
-        sort_key = (0, 0, 0, -1, 0, 0, 0, idx)
+        sort_key = (-1, 0, 0, 0, -1, 0, 0, 0, 0, 0, idx)
     matches.append((sort_key, full_url))
 
 if not matches:
     sys.stderr.write(
-        f"Error: No matching CUDA vLLM nightly wheel found for architecture '{arch}' in '{nightly_index}'.\n"
+        f"Error: No matching CUDA vLLM nightly wheel found for architecture '{arch}' "
+        f"(Python {py_major}.{py_minor}) in '{nightly_index}'.\n"
         "Set VLLM_WHEEL_URL=<wheel-url> to install a specific wheel directly.\n"
     )
     sys.exit(1)
@@ -359,13 +437,43 @@ python_bin="$(find_python)";
 validate_python_version "${python_bin}";
 
 VLLM_VENV_DIR="${VLLM_VENV_DIR:-"$HOME/.local/share/vllm/venv"}";
+case "${VLLM_VENV_DIR}" in
+  "~")
+    VLLM_VENV_DIR="${HOME}";
+    ;;
+  "~/"*)
+    VLLM_VENV_DIR="${HOME}/${VLLM_VENV_DIR#\~/}";
+    ;;
+  /*)
+    ;;
+  ".")
+    VLLM_VENV_DIR="${PWD}";
+    ;;
+  "./"*)
+    VLLM_VENV_DIR="${PWD}/${VLLM_VENV_DIR#./}";
+    ;;
+  *)
+    VLLM_VENV_DIR="${PWD}/${VLLM_VENV_DIR}";
+    ;;
+esac
+if [ "${VLLM_VENV_DIR}" != "/" ]; then
+  VLLM_VENV_DIR="${VLLM_VENV_DIR%/}";
+fi
+
+use_nightly="${VLLM_USE_NIGHTLY:-auto}";
+validate_use_nightly "${use_nightly}";
+nightly_index="${VLLM_NIGHTLY_INDEX_URL:-https://wheels.vllm.ai/nightly}";
 
 if [ -n "${VLLM_WHEEL_URL:-}" ]; then
   install_mode="direct wheel (${VLLM_WHEEL_URL})";
 elif [ -n "${VLLM_VERSION:-}" ]; then
   install_mode="pinned version (${VLLM_VERSION})";
+elif [ "${use_nightly}" = "false" ]; then
+  install_mode="VLLM_USE_NIGHTLY=false (PyPI vllm>=0.36.0)";
+elif [ "${use_nightly}" = "true" ]; then
+  install_mode="VLLM_USE_NIGHTLY=true (nightly wheel from ${nightly_index})";
 else
-  install_mode="VLLM_USE_NIGHTLY=${VLLM_USE_NIGHTLY:-auto} (PyPI >=0.36.0 else ${VLLM_NIGHTLY_INDEX_URL:-https://wheels.vllm.ai/nightly})";
+  install_mode="VLLM_USE_NIGHTLY=auto (PyPI >=0.36.0 else nightly from ${nightly_index})";
 fi
 
 if [ "${VLLM_SKIP_FLASHINFER_KERNELS:-}" = "true" ]; then

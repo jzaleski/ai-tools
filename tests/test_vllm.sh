@@ -180,7 +180,11 @@ echo "Test 7: bin/configure-vllm --dry-run";
 dry_home="${TEST_TMP_DIR}/dry-run-home";
 mkdir -p "${dry_home}";
 set +e;
-output=$(HOME="${dry_home}" EXTENDED_BOOTSTRAP=true VLLM_UNAME_S=Linux VLLM_FORCE_CUDA=true "${CONFIGURE_VLLM}" --dry-run 2>&1);
+output=$(
+  env -u VLLM_WHEEL_URL -u VLLM_VERSION -u VLLM_USE_NIGHTLY -u VLLM_NIGHTLY_INDEX_URL -u VLLM_VENV_DIR -u VLLM_PYTHON \
+  HOME="${dry_home}" EXTENDED_BOOTSTRAP=true VLLM_UNAME_S=Linux VLLM_FORCE_CUDA=true \
+  "${CONFIGURE_VLLM}" --dry-run 2>&1
+);
 status=$?;
 set -e;
 assert_exit_code 0 "${status}" "Exits with code 0 on --dry-run";
@@ -202,11 +206,92 @@ echo "3 10"
 EOF
 chmod +x "${fake_py}";
 set +e;
-output=$(HOME="${bad_py_home}" EXTENDED_BOOTSTRAP=true VLLM_UNAME_S=Linux VLLM_FORCE_CUDA=true VLLM_PYTHON="${fake_py}" "${CONFIGURE_VLLM}" --dry-run 2>&1);
+output=$(
+  env -u VLLM_WHEEL_URL -u VLLM_VERSION -u VLLM_USE_NIGHTLY -u VLLM_VENV_DIR \
+  HOME="${bad_py_home}" EXTENDED_BOOTSTRAP=true VLLM_UNAME_S=Linux VLLM_FORCE_CUDA=true VLLM_PYTHON="${fake_py}" \
+  "${CONFIGURE_VLLM}" --dry-run 2>&1
+);
 status=$?;
 set -e;
 assert_exit_code 1 "${status}" "Rejects Python 3.10 with exit code 1";
 assert_contains "${output}" "bin/configure-python" "Error message directs user to bin/configure-python";
+
+# Test 7c: --dry-run install_mode wording per VLLM_USE_NIGHTLY value
+echo "Test 7c: bin/configure-vllm --dry-run install_mode wording";
+set +e;
+output=$(
+  env -u VLLM_WHEEL_URL -u VLLM_VERSION -u VLLM_NIGHTLY_INDEX_URL -u VLLM_VENV_DIR -u VLLM_PYTHON \
+  HOME="${dry_home}" EXTENDED_BOOTSTRAP=true VLLM_UNAME_S=Linux VLLM_FORCE_CUDA=true VLLM_USE_NIGHTLY=false \
+  "${CONFIGURE_VLLM}" --dry-run 2>&1
+);
+status=$?;
+set -e;
+assert_exit_code 0 "${status}" "--dry-run with VLLM_USE_NIGHTLY=false exits with code 0";
+assert_contains "${output}" "PyPI vllm>=0.36.0" "--dry-run with VLLM_USE_NIGHTLY=false describes PyPI vllm>=0.36.0";
+assert_not_contains "${output}" "wheels.vllm.ai" "--dry-run with VLLM_USE_NIGHTLY=false omits nightly URL";
+
+set +e;
+output=$(
+  env -u VLLM_WHEEL_URL -u VLLM_VERSION -u VLLM_NIGHTLY_INDEX_URL -u VLLM_VENV_DIR -u VLLM_PYTHON \
+  HOME="${dry_home}" EXTENDED_BOOTSTRAP=true VLLM_UNAME_S=Linux VLLM_FORCE_CUDA=true VLLM_USE_NIGHTLY=true \
+  "${CONFIGURE_VLLM}" --dry-run 2>&1
+);
+status=$?;
+set -e;
+assert_exit_code 0 "${status}" "--dry-run with VLLM_USE_NIGHTLY=true exits with code 0";
+assert_contains "${output}" "nightly wheel from https://wheels.vllm.ai/nightly" "--dry-run with VLLM_USE_NIGHTLY=true describes nightly wheel";
+assert_not_contains "${output}" "PyPI" "--dry-run with VLLM_USE_NIGHTLY=true omits PyPI";
+
+set +e;
+output=$(
+  env -u VLLM_WHEEL_URL -u VLLM_VERSION -u VLLM_NIGHTLY_INDEX_URL -u VLLM_VENV_DIR -u VLLM_PYTHON \
+  HOME="${dry_home}" EXTENDED_BOOTSTRAP=true VLLM_UNAME_S=Linux VLLM_FORCE_CUDA=true VLLM_USE_NIGHTLY=auto \
+  "${CONFIGURE_VLLM}" --dry-run 2>&1
+);
+status=$?;
+set -e;
+assert_exit_code 0 "${status}" "--dry-run with VLLM_USE_NIGHTLY=auto exits with code 0";
+assert_contains "${output}" "PyPI >=0.36.0 else nightly from https://wheels.vllm.ai/nightly" "--dry-run with VLLM_USE_NIGHTLY=auto describes PyPI else nightly";
+
+# Test 7d: --dry-run rejects invalid VLLM_USE_NIGHTLY
+echo "Test 7d: bin/configure-vllm --dry-run rejects invalid VLLM_USE_NIGHTLY";
+bad_nightly_err="${TEST_TMP_DIR}/dry-run-bad-nightly.err";
+set +e;
+output=$(
+  env -u VLLM_WHEEL_URL -u VLLM_VERSION -u VLLM_VENV_DIR -u VLLM_PYTHON \
+  HOME="${dry_home}" EXTENDED_BOOTSTRAP=true VLLM_UNAME_S=Linux VLLM_FORCE_CUDA=true VLLM_USE_NIGHTLY=fasle \
+  "${CONFIGURE_VLLM}" --dry-run 2>"${bad_nightly_err}"
+);
+status=$?;
+set -e;
+stderr_out="$(cat "${bad_nightly_err}")";
+assert_exit_code 1 "${status}" "--dry-run rejects VLLM_USE_NIGHTLY=fasle with exit code 1";
+assert_contains "${stderr_out}" "VLLM_USE_NIGHTLY" "--dry-run writes VLLM_USE_NIGHTLY error to stderr";
+
+# Test 7e: Relative and tilde VLLM_VENV_DIR resolve to absolute paths
+echo "Test 7e: bin/configure-vllm resolves relative and tilde VLLM_VENV_DIR";
+set +e;
+output=$(
+  cd "${TEST_TMP_DIR}" && \
+  env -u VLLM_WHEEL_URL -u VLLM_VERSION -u VLLM_USE_NIGHTLY -u VLLM_PYTHON \
+  HOME="${dry_home}" EXTENDED_BOOTSTRAP=true VLLM_UNAME_S=Linux VLLM_FORCE_CUDA=true VLLM_VENV_DIR="rel-venv" \
+  "${CONFIGURE_VLLM}" --dry-run 2>&1
+);
+status=$?;
+set -e;
+assert_exit_code 0 "${status}" "--dry-run with relative VLLM_VENV_DIR exits with code 0";
+assert_contains "${output}" "-> ${TEST_TMP_DIR}/rel-venv/bin/vllm" "Resolves relative VLLM_VENV_DIR to absolute path for symlink";
+
+set +e;
+output=$(
+  env -u VLLM_WHEEL_URL -u VLLM_VERSION -u VLLM_USE_NIGHTLY -u VLLM_PYTHON \
+  HOME="${dry_home}" EXTENDED_BOOTSTRAP=true VLLM_UNAME_S=Linux VLLM_FORCE_CUDA=true VLLM_VENV_DIR="~/tilde-venv" \
+  "${CONFIGURE_VLLM}" --dry-run 2>&1
+);
+status=$?;
+set -e;
+assert_exit_code 0 "${status}" "--dry-run with tilde VLLM_VENV_DIR exits with code 0";
+assert_contains "${output}" "-> ${dry_home}/tilde-venv/bin/vllm" "Expands tilde in VLLM_VENV_DIR to absolute path for symlink";
 
 # Test 8: --resolve-spec offline fixtures
 echo "Test 8: bin/configure-vllm --resolve-spec offline fixtures";
@@ -236,7 +321,8 @@ cat > "${fixtures_dir}/nightly/vllm/index.html" <<'EOF'
 <body>
   <a href="vllm-0.35.0rc1.dev800%2Bg111111111-cp38-abi3-manylinux_2_28_aarch64.whl">older aarch64</a>
   <a href="vllm-0.35.0rc1.dev863%2Bga7369709c-cp38-abi3-manylinux_2_28_aarch64.whl">latest aarch64 cuda</a>
-  <a href="vllm-0.35.0rc1.dev863%2Bga7369709c%2Bcpu-cp38-abi3-manylinux_2_39_aarch64.whl">aarch64 cpu</a>
+  <a href="vllm-0.35.0rc1.dev863%2Bga7369709c.cpu-cp38-abi3-manylinux_2_39_aarch64.whl">aarch64 dot-cpu</a>
+  <a href="vllm-0.35.0rc1.dev863%2Bga7369709c%2Bcpu-cp38-abi3-manylinux_2_39_aarch64.whl">aarch64 plus-cpu</a>
   <a href="vllm-0.35.0rc1.dev863%2Bga7369709c-cp38-abi3-manylinux_2_28_x86_64.whl">x86_64 cuda</a>
 </body>
 </html>
@@ -244,6 +330,7 @@ EOF
 
 set +e;
 output=$(
+  env -u VLLM_WHEEL_URL -u VLLM_VERSION -u VLLM_USE_NIGHTLY -u VLLM_UNAME_M \
   VLLM_PYPI_JSON_URL="file://${fixtures_dir}/pypi-0.35.0.json" \
   VLLM_NIGHTLY_INDEX_URL="file://${fixtures_dir}/nightly" \
   VLLM_UNAME_M="aarch64" \
@@ -254,7 +341,7 @@ status=$?;
 set -e;
 assert_exit_code 0 "${status}" "Fixture A exits with code 0";
 assert_contains "${output}" "vllm-0.35.0rc1.dev863%2Bga7369709c-cp38-abi3-manylinux_2_28_aarch64.whl" "Fixture A selects latest CUDA aarch64 nightly wheel";
-assert_not_contains "${output}" "cpu" "Fixture A excludes +cpu wheel";
+assert_not_contains "${output}" "cpu" "Fixture A excludes +cpu and .cpu wheels";
 assert_not_contains "${output}" "x86_64" "Fixture A excludes x86_64 wheel";
 assert_not_contains "${output}" "dev800" "Fixture A prefers latest dev863 over dev800";
 
@@ -274,6 +361,7 @@ EOF
 
 set +e;
 output=$(
+  env -u VLLM_WHEEL_URL -u VLLM_VERSION -u VLLM_USE_NIGHTLY -u VLLM_UNAME_M \
   VLLM_PYPI_JSON_URL="file://${fixtures_dir}/pypi-0.36.0.json" \
   VLLM_NIGHTLY_INDEX_URL="file://${fixtures_dir}/nightly" \
   VLLM_UNAME_M="aarch64" \
@@ -288,6 +376,7 @@ assert_contains "${output}" "vllm>=0.36.0" "Fixture B selects vllm>=0.36.0 when 
 # Fixture C: VLLM_WHEEL_URL override
 set +e;
 output=$(
+  env -u VLLM_VERSION -u VLLM_USE_NIGHTLY -u VLLM_UNAME_M \
   VLLM_WHEEL_URL="https://example.test/custom.whl" \
   "${CONFIGURE_VLLM}" --resolve-spec 2>&1
 );
@@ -299,6 +388,7 @@ assert_contains "${output}" "https://example.test/custom.whl" "Fixture C returns
 # Fixture D: VLLM_VERSION pin
 set +e;
 output=$(
+  env -u VLLM_WHEEL_URL -u VLLM_USE_NIGHTLY -u VLLM_UNAME_M \
   VLLM_VERSION="0.36.1" \
   "${CONFIGURE_VLLM}" --resolve-spec 2>&1
 );
@@ -310,6 +400,7 @@ assert_contains "${output}" "vllm==0.36.1" "Fixture D formats plain VLLM_VERSION
 # Fixture D2: VLLM_VERSION with comparison operator
 set +e;
 output=$(
+  env -u VLLM_WHEEL_URL -u VLLM_USE_NIGHTLY -u VLLM_UNAME_M \
   VLLM_VERSION=">=0.36.0" \
   "${CONFIGURE_VLLM}" --resolve-spec 2>&1
 );
@@ -321,6 +412,7 @@ assert_contains "${output}" "vllm>=0.36.0" "Fixture D2 preserves comparison oper
 # Fixture E: VLLM_USE_NIGHTLY=false forces stable specifier
 set +e;
 output=$(
+  env -u VLLM_WHEEL_URL -u VLLM_VERSION -u VLLM_UNAME_M \
   VLLM_USE_NIGHTLY="false" \
   "${CONFIGURE_VLLM}" --resolve-spec 2>&1
 );
@@ -332,6 +424,7 @@ assert_contains "${output}" "vllm>=0.36.0" "Fixture E returns vllm>=0.36.0 when 
 # Fixture F: Missing matching architecture wheel exits 1 with VLLM_WHEEL_URL hint
 set +e;
 output=$(
+  env -u VLLM_WHEEL_URL -u VLLM_VERSION -u VLLM_USE_NIGHTLY -u VLLM_UNAME_M \
   VLLM_PYPI_JSON_URL="file://${fixtures_dir}/pypi-0.35.0.json" \
   VLLM_NIGHTLY_INDEX_URL="file://${fixtures_dir}/nightly" \
   VLLM_UNAME_M="s390x" \
@@ -342,6 +435,120 @@ status=$?;
 set -e;
 assert_exit_code 1 "${status}" "Fixture F exits with code 1 when no wheel matches arch";
 assert_contains "${output}" "VLLM_WHEEL_URL" "Fixture F suggests VLLM_WHEEL_URL override";
+
+# Fixture G: PEP 440 pre-release ordering (rc1.dev863 beats a1.dev10)
+mkdir -p "${fixtures_dir}/nightly-pep440/vllm";
+cat > "${fixtures_dir}/nightly-pep440/vllm/index.html" <<'EOF'
+<!DOCTYPE html>
+<html>
+<body>
+  <a href="vllm-0.35.0rc1.dev863%2Bga7369709c-cp38-abi3-manylinux_2_28_aarch64.whl">rc1 dev863</a>
+  <a href="vllm-0.35.0a1.dev10%2Bg123-cp38-abi3-manylinux_2_28_aarch64.whl">a1 dev10</a>
+</body>
+</html>
+EOF
+
+set +e;
+output=$(
+  env -u VLLM_WHEEL_URL -u VLLM_VERSION -u VLLM_USE_NIGHTLY -u VLLM_UNAME_M \
+  VLLM_PYPI_JSON_URL="file://${fixtures_dir}/pypi-0.35.0.json" \
+  VLLM_NIGHTLY_INDEX_URL="file://${fixtures_dir}/nightly-pep440" \
+  VLLM_UNAME_M="aarch64" \
+  VLLM_USE_NIGHTLY="true" \
+  "${CONFIGURE_VLLM}" --resolve-spec 2>&1
+);
+status=$?;
+set -e;
+assert_exit_code 0 "${status}" "Fixture G exits with code 0";
+assert_contains "${output}" "vllm-0.35.0rc1.dev863%2Bga7369709c-cp38-abi3-manylinux_2_28_aarch64.whl" "Fixture G ranks 0.35.0rc1.dev863 above 0.35.0a1.dev10";
+assert_not_contains "${output}" "0.35.0a1.dev10" "Fixture G does not select 0.35.0a1.dev10";
+
+# Fixture H: Invalid VLLM_USE_NIGHTLY exits 1 with stderr error
+bad_spec_err="${TEST_TMP_DIR}/resolve-bad-nightly.err";
+set +e;
+output=$(
+  env -u VLLM_WHEEL_URL -u VLLM_VERSION -u VLLM_UNAME_M \
+  VLLM_PYPI_JSON_URL="file://${fixtures_dir}/pypi-0.35.0.json" \
+  VLLM_NIGHTLY_INDEX_URL="file://${fixtures_dir}/nightly" \
+  VLLM_UNAME_M="aarch64" \
+  VLLM_USE_NIGHTLY="fasle" \
+  "${CONFIGURE_VLLM}" --resolve-spec 2>"${bad_spec_err}"
+);
+status=$?;
+set -e;
+stderr_out="$(cat "${bad_spec_err}")";
+assert_exit_code 1 "${status}" "Fixture H rejects VLLM_USE_NIGHTLY=fasle with exit code 1";
+assert_contains "${stderr_out}" "VLLM_USE_NIGHTLY" "Fixture H prints VLLM_USE_NIGHTLY error to stderr";
+
+bad_spec_err2="${TEST_TMP_DIR}/resolve-bad-nightly2.err";
+set +e;
+output=$(
+  env -u VLLM_WHEEL_URL -u VLLM_VERSION -u VLLM_UNAME_M \
+  VLLM_USE_NIGHTLY="0" \
+  "${CONFIGURE_VLLM}" --resolve-spec 2>"${bad_spec_err2}"
+);
+status=$?;
+set -e;
+stderr_out2="$(cat "${bad_spec_err2}")";
+assert_exit_code 1 "${status}" "Fixture H2 rejects VLLM_USE_NIGHTLY=0 with exit code 1";
+assert_contains "${stderr_out2}" "VLLM_USE_NIGHTLY" "Fixture H2 prints VLLM_USE_NIGHTLY error to stderr";
+
+# Fixture I: Python/ABI tag filtering rejects incompatible cp312-cp312 wheel and accepts matching cp tag
+py_mm="$(python3 -c 'import sys; print(f"{sys.version_info[0]}{sys.version_info[1]}")')";
+incompat_cp="cp312";
+if [[ "${py_mm}" == "312" ]]; then
+  incompat_cp="cp311";
+fi
+mkdir -p "${fixtures_dir}/nightly-abi/vllm";
+cat > "${fixtures_dir}/nightly-abi/vllm/index.html" <<EOF
+<!DOCTYPE html>
+<html>
+<body>
+  <a href="vllm-0.35.0rc1.dev863%2Bga7369709c-cp38-abi3-manylinux_2_28_aarch64.whl">abi3 wheel</a>
+  <a href="vllm-0.35.0rc1.dev999%2Bgdeadbeef-${incompat_cp}-${incompat_cp}-manylinux_2_28_aarch64.whl">incompatible cp wheel</a>
+</body>
+</html>
+EOF
+
+set +e;
+output=$(
+  env -u VLLM_WHEEL_URL -u VLLM_VERSION -u VLLM_USE_NIGHTLY -u VLLM_UNAME_M -u VLLM_PYTHON \
+  VLLM_PYPI_JSON_URL="file://${fixtures_dir}/pypi-0.35.0.json" \
+  VLLM_NIGHTLY_INDEX_URL="file://${fixtures_dir}/nightly-abi" \
+  VLLM_UNAME_M="aarch64" \
+  VLLM_USE_NIGHTLY="true" \
+  "${CONFIGURE_VLLM}" --resolve-spec 2>&1
+);
+status=$?;
+set -e;
+assert_exit_code 0 "${status}" "Fixture I exits with code 0";
+assert_contains "${output}" "vllm-0.35.0rc1.dev863%2Bga7369709c-cp38-abi3-manylinux_2_28_aarch64.whl" "Fixture I selects compatible cp38-abi3 wheel";
+assert_not_contains "${output}" "${incompat_cp}-${incompat_cp}" "Fixture I rejects incompatible ${incompat_cp}-${incompat_cp} wheel";
+
+mkdir -p "${fixtures_dir}/nightly-abi-match/vllm";
+cat > "${fixtures_dir}/nightly-abi-match/vllm/index.html" <<EOF
+<!DOCTYPE html>
+<html>
+<body>
+  <a href="vllm-0.35.0rc1.dev863%2Bga7369709c-cp38-abi3-manylinux_2_28_aarch64.whl">abi3 wheel</a>
+  <a href="vllm-0.35.0rc1.dev999%2Bg12345678-cp${py_mm}-cp${py_mm}-manylinux_2_28_aarch64.whl">matching cp wheel</a>
+</body>
+</html>
+EOF
+
+set +e;
+output=$(
+  env -u VLLM_WHEEL_URL -u VLLM_VERSION -u VLLM_USE_NIGHTLY -u VLLM_UNAME_M -u VLLM_PYTHON \
+  VLLM_PYPI_JSON_URL="file://${fixtures_dir}/pypi-0.35.0.json" \
+  VLLM_NIGHTLY_INDEX_URL="file://${fixtures_dir}/nightly-abi-match" \
+  VLLM_UNAME_M="aarch64" \
+  VLLM_USE_NIGHTLY="true" \
+  "${CONFIGURE_VLLM}" --resolve-spec 2>&1
+);
+status=$?;
+set -e;
+assert_exit_code 0 "${status}" "Fixture I2 exits with code 0";
+assert_contains "${output}" "cp${py_mm}-cp${py_mm}" "Fixture I2 accepts higher-version wheel matching target cp${py_mm}";
 
 # =============================================================================
 # Section 2: bin/run-model multi --vllm
@@ -609,6 +816,44 @@ else
   echo "  [FAIL] --download-only unexpectedly invoked vllm: '${vllm_log_content}'";
   FAILED=$((FAILED + 1));
 fi
+
+# 15e: Missing vllm fails fast BEFORE hf download when sentinel is absent; --download-only still works
+models_fast_fail="${TEST_TMP_DIR}/models-fast-fail";
+fast_fail_model_dir="${models_fast_fail}/primitive-ai/Qwen4-35B-A3B-NVFP4A16";
+: > "${hf_log}";
+set +e;
+output=$(
+  MODELS_DIR="${models_fast_fail}" HF_BIN="${stub_hf}" VLLM_BIN="/nonexistent/vllm" \
+  STUB_HF_LOG="${hf_log}" \
+  "${RUN_MODEL}" multi --vllm 2>&1
+);
+status=$?;
+set -e;
+hf_log_content="$(cat "${hf_log}")";
+assert_exit_code 1 "${status}" "Missing vllm without sentinel exits with code 1";
+assert_contains "${output}" "EXTENDED_BOOTSTRAP=true bin/configure-vllm" "Missing vllm without sentinel directs to configure-vllm";
+if [[ -z "${hf_log_content}" ]]; then
+  echo "  [PASS] Missing vllm fails fast without invoking hf download";
+  PASSED=$((PASSED + 1));
+else
+  echo "  [FAIL] Missing vllm unexpectedly invoked hf before failing: '${hf_log_content}'";
+  FAILED=$((FAILED + 1));
+fi
+assert_not_exists "${fast_fail_model_dir}/.download-complete" "Missing vllm does not create download sentinel";
+
+: > "${hf_log}";
+set +e;
+output=$(
+  MODELS_DIR="${models_fast_fail}" HF_BIN="${stub_hf}" VLLM_BIN="/nonexistent/vllm" \
+  STUB_HF_LOG="${hf_log}" \
+  "${RUN_MODEL}" multi --vllm --download-only 2>&1
+);
+status=$?;
+set -e;
+hf_log_content="$(cat "${hf_log}")";
+assert_exit_code 0 "${status}" "--download-only succeeds even when vllm binary is missing";
+assert_contains "${hf_log_content}" "download primitive-ai/Qwen4-35B-A3B-NVFP4A16 --local-dir ${fast_fail_model_dir}" "--download-only with missing vllm still invokes hf download";
+assert_exists "${fast_fail_model_dir}/.download-complete" "--download-only with missing vllm writes sentinel";
 
 # Test 16: Error cases
 echo "Test 16: bin/run-model --vllm error cases";

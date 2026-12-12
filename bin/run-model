@@ -54,9 +54,6 @@ find_hf() {
   fi
 }
 
-VLLM_BIN="${VLLM_BIN:-"$(find_vllm)"}";
-HF_BIN="${HF_BIN:-"$(find_hf)"}";
-
 find_python() {
   if [[ -x "${repo_root}/.venv/bin/python" ]]; then
     echo "${repo_root}/.venv/bin/python";
@@ -786,6 +783,8 @@ fi
 
 if [[ "${purpose}" == "multi" ]]; then
   if [[ "${use_vllm}" == "true" ]]; then
+    VLLM_BIN="${VLLM_BIN:-"$(find_vllm)"}";
+    HF_BIN="${HF_BIN:-"$(find_hf)"}";
     port="${port:-${PORT:-8080}}";
     alias_name="jzaleski/multi";
     vllm_ctx_size="auto";
@@ -796,6 +795,13 @@ if [[ "${purpose}" == "multi" ]]; then
     if [[ "${host}" == "0.0.0.0,::" || "${host}" == "::,0.0.0.0" ]]; then
       echo "Notice: normalizing HOST='${host}' to '::' for vLLM dual-stack bind." >&2;
       host="::";
+    fi
+
+    if [[ "${dry_run}" != "true" && "${download_only}" != "true" ]]; then
+      if ! command -v "${VLLM_BIN}" >/dev/null 2>&1 && [[ ! -x "${VLLM_BIN}" ]]; then
+        echo "Error: vllm not found. Please run: EXTENDED_BOOTSTRAP=true bin/configure-vllm" >&2;
+        exit 1;
+      fi
     fi
 
     vllm_model="${model:-"primitive-ai/Qwen4-35B-A3B-NVFP4A16"}";
@@ -863,11 +869,6 @@ if [[ "${purpose}" == "multi" ]]; then
     if [[ "${dry_run}" == "true" ]]; then
       echo "VLLM_USE_RUST_FRONTEND=${vllm_use_rust_frontend}" "VLLM_ENGINE_READY_TIMEOUT_S=${vllm_engine_ready_timeout_s}" "${VLLM_BIN}" "${cmd_args[@]}" "${extra_args[@]}";
       exit 0;
-    fi
-
-    if ! command -v "${VLLM_BIN}" >/dev/null 2>&1 && [[ ! -x "${VLLM_BIN}" ]]; then
-      echo "Error: vllm not found. Please run: EXTENDED_BOOTSTRAP=true bin/configure-vllm" >&2;
-      exit 1;
     fi
 
     VLLM_USE_RUST_FRONTEND="${vllm_use_rust_frontend}" \
