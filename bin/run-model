@@ -22,6 +22,40 @@ find_binary() {
 
 LLAMA_SERVER="${LLAMA_SERVER:-"$(find_binary llama-server)"}";
 LLAMA_CLI="${LLAMA_CLI:-"$(find_binary llama-cli)"}";
+VLLM_VENV_DIR="${VLLM_VENV_DIR:-"$HOME/.local/share/vllm/venv"}";
+
+find_vllm() {
+  if [[ -x "$HOME/.local/bin/vllm" ]]; then
+    echo "$HOME/.local/bin/vllm";
+  elif [[ -x "${VLLM_VENV_DIR}/bin/vllm" ]]; then
+    echo "${VLLM_VENV_DIR}/bin/vllm";
+  elif [[ -x "/usr/local/bin/vllm" ]]; then
+    echo "/usr/local/bin/vllm";
+  elif [[ -x "/opt/homebrew/bin/vllm" ]]; then
+    echo "/opt/homebrew/bin/vllm";
+  elif command -v vllm >/dev/null 2>&1; then
+    command -v vllm;
+  else
+    echo "vllm";
+  fi
+}
+
+find_hf() {
+  if command -v hf >/dev/null 2>&1; then
+    command -v hf;
+  elif command -v pyenv >/dev/null 2>&1 && pyenv which hf >/dev/null 2>&1; then
+    pyenv which hf;
+  elif [[ -x "$HOME/.local/bin/hf" ]]; then
+    echo "$HOME/.local/bin/hf";
+  elif [[ -x "${VLLM_VENV_DIR}/bin/hf" ]]; then
+    echo "${VLLM_VENV_DIR}/bin/hf";
+  else
+    echo "hf";
+  fi
+}
+
+VLLM_BIN="${VLLM_BIN:-"$(find_vllm)"}";
+HF_BIN="${HF_BIN:-"$(find_hf)"}";
 
 find_python() {
   if [[ -x "${repo_root}/.venv/bin/python" ]]; then
@@ -105,7 +139,7 @@ Options:
   -H, --host <host>                 Host interface to bind to (default: 127.0.0.1 or HOST)
   -p, --port <port>                 Port to listen on (default: 8080 text/multi, 8765 transcription or PORT)
   -m, --model <path|name>           Override model path (text/multi) or Whisper model (default: turbo or MODEL)
-  -c, --ctx-size <size>             Context window size in tokens (default: 65536 or CTX_SIZE)
+  -c, --ctx-size <size>             Context window size in tokens (default: 65536 or CTX_SIZE; auto for --vllm)
   -ngl, --n-gpu-layers <n>          Number of layers to offload to GPU (default: -1 or N_GPU_LAYERS)
   -t, --threads <n>                 Number of CPU threads to use (default: 8 or THREADS)
   --temp <temp>                     Sampling temperature (default: 0.15 text, 1.0 multi)
@@ -130,6 +164,9 @@ Options:
   -d, --device <device>             Inference device for transcription: auto, mps, cuda, cpu (default: auto or DEVICE)
   --dry-run                         Print the command without executing
   --cli                             Run interactive llama-cli instead of llama-server (text, multi)
+  --vllm                            Serve 'multi' via vLLM (Qwen4-35B-A3B NVFP4A16, Linux/CUDA)
+  --gpu-memory-utilization <frac>   vLLM GPU memory fraction (default: 0.75 or GPU_MEMORY_UTILIZATION)
+  --download-only                   Download/verify Hugging Face model for --vllm and exit
   --purpose <purpose>               Explicit purpose (text, multi, transcription)
   --text, --multi, --transcription  Shorthand purpose flags
 EOF
@@ -144,6 +181,10 @@ port_cli="";
 model="${MODEL:-""}";
 model_cli="";
 ctx_size="${CTX_SIZE:-"65536"}";
+ctx_size_set="false";
+if [[ -n "${CTX_SIZE:-}" ]]; then
+  ctx_size_set="true";
+fi
 n_gpu_layers="${N_GPU_LAYERS:-"999"}";
 threads="${THREADS:-"8"}";
 temp="";
@@ -162,6 +203,9 @@ device="${DEVICE:-"auto"}";
 device_cli="";
 cli_mode="false";
 dry_run="false";
+use_vllm="false";
+gpu_memory_utilization="${GPU_MEMORY_UTILIZATION:-"0.75"}";
+download_only="false";
 extra_args=();
 load_mode="${LOAD_MODE:-"mmap"}";
 reasoning="on";
@@ -222,10 +266,12 @@ while [[ $# -gt 0 ]]; do
     -c|--ctx-size)
       if [[ $# -lt 2 ]]; then echo "Error: ${1} requires an argument." >&2; exit 1; fi
       ctx_size="${2}";
+      ctx_size_set="true";
       shift 2;
       ;;
     --ctx-size=*|-c=*)
       ctx_size="${1#*=}";
+      ctx_size_set="true";
       shift;
       ;;
     -ngl|--n-gpu-layers|--gpu-layers)
@@ -441,6 +487,23 @@ while [[ $# -gt 0 ]]; do
       cli_mode="true";
       shift;
       ;;
+    --vllm)
+      use_vllm="true";
+      shift;
+      ;;
+    --gpu-memory-utilization)
+      if [[ $# -lt 2 ]]; then echo "Error: ${1} requires an argument." >&2; exit 1; fi
+      gpu_memory_utilization="${2}";
+      shift 2;
+      ;;
+    --gpu-memory-utilization=*)
+      gpu_memory_utilization="${1#*=}";
+      shift;
+      ;;
+    --download-only)
+      download_only="true";
+      shift;
+      ;;
     --purpose)
       if [[ $# -lt 2 ]]; then echo "Error: ${1} requires an argument." >&2; exit 1; fi
       purpose="${2}";
@@ -494,6 +557,21 @@ case "${purpose}" in
     exit 1;
     ;;
 esac
+
+if [[ "${use_vllm}" == "true" && "${purpose}" != "multi" ]]; then
+  echo "Error: --vllm is currently only supported for 'multi'. Use: bin/run-model multi --vllm" >&2;
+  exit 1;
+fi
+
+if [[ "${use_vllm}" == "true" && "${cli_mode}" == "true" ]]; then
+  echo "Error: --cli is not supported with --vllm." >&2;
+  exit 1;
+fi
+
+if [[ "${download_only}" == "true" && "${use_vllm}" != "true" ]]; then
+  echo "Error: --download-only is only supported with --vllm." >&2;
+  exit 1;
+fi
 
 case "${quantization}" in
   2|3|4|5|6|8) ;;
@@ -707,6 +785,96 @@ if [[ "${purpose}" == "text" ]]; then
 fi
 
 if [[ "${purpose}" == "multi" ]]; then
+  if [[ "${use_vllm}" == "true" ]]; then
+    port="${port:-${PORT:-8080}}";
+    alias_name="jzaleski/multi";
+    vllm_ctx_size="auto";
+    if [[ "${ctx_size_set}" == "true" ]]; then
+      vllm_ctx_size="${ctx_size}";
+    fi
+
+    if [[ "${host}" == "0.0.0.0,::" || "${host}" == "::,0.0.0.0" ]]; then
+      echo "Notice: normalizing HOST='${host}' to '::' for vLLM dual-stack bind." >&2;
+      host="::";
+    fi
+
+    vllm_model="${model:-"primitive-ai/Qwen4-35B-A3B-NVFP4A16"}";
+    is_local_model="false";
+    if [[ "${vllm_model}" == /* || "${vllm_model}" == ./* || "${vllm_model}" == ../* || "${vllm_model}" == "~"* || -d "${vllm_model}" ]]; then
+      is_local_model="true";
+    fi
+
+    if [[ "${is_local_model}" == "true" ]]; then
+      local_model_dir="${vllm_model/#\~/$HOME}";
+      if [[ "${download_only}" == "true" ]]; then
+        echo "Error: --download-only cannot be used with a local model directory ('${local_model_dir}')." >&2;
+        exit 1;
+      fi
+      if [[ "${dry_run}" != "true" && ! -d "${local_model_dir}" ]]; then
+        echo "Error: local model directory not found: ${local_model_dir}" >&2;
+        exit 1;
+      fi
+    else
+      local_model_dir="${MODELS_DIR}/${vllm_model}";
+      sentinel="${local_model_dir}/.download-complete";
+      if [[ "${dry_run}" != "true" ]] && [[ "${download_only}" == "true" || ! -f "${sentinel}" ]]; then
+        if ! command -v "${HF_BIN}" >/dev/null 2>&1 && [[ ! -x "${HF_BIN}" ]]; then
+          echo "Error: Hugging Face CLI ('hf') not found." >&2;
+          echo "Please run bin/configure-python or install dependencies with: pip install -r requirements.txt" >&2;
+          exit 1;
+        fi
+        echo "Downloading ${vllm_model} -> ${local_model_dir} ...";
+        "${HF_BIN}" download "${vllm_model}" --local-dir "${local_model_dir}" || {
+          echo "Error: Hugging Face model download failed for '${vllm_model}'." >&2;
+          exit 1;
+        };
+        touch "${sentinel}";
+      fi
+      if [[ "${download_only}" == "true" ]]; then
+        if [[ "${dry_run}" == "true" ]]; then
+          echo "${HF_BIN}" download "${vllm_model}" --local-dir "${local_model_dir}";
+        fi
+        exit 0;
+      fi
+    fi
+
+    vllm_use_rust_frontend="${VLLM_USE_RUST_FRONTEND:-"1"}";
+    vllm_engine_ready_timeout_s="${VLLM_ENGINE_READY_TIMEOUT_S:-"1800"}";
+
+    cmd_args=(
+      serve "${local_model_dir}"
+      --served-model-name "${alias_name}"
+      --host "${host}"
+      --port "${port}"
+      --trust-remote-code
+      --enable-prefix-caching
+      --tensor-parallel-size 1
+      --max-model-len "${vllm_ctx_size}"
+      --disable-flashinfer-autotune
+      --kv-cache-dtype nvfp4
+      --attention-config.indexer_kv_dtype fp8
+      --gpu-memory-utilization "${gpu_memory_utilization}"
+      --enable-auto-tool-choice
+      --tool-call-parser qwen4
+      --reasoning-parser qwen4
+      --speculative-config '{"method":"mtp","num_speculative_tokens":3,"index_share_for_mtp_iteration":true}'
+    );
+
+    if [[ "${dry_run}" == "true" ]]; then
+      echo "VLLM_USE_RUST_FRONTEND=${vllm_use_rust_frontend}" "VLLM_ENGINE_READY_TIMEOUT_S=${vllm_engine_ready_timeout_s}" "${VLLM_BIN}" "${cmd_args[@]}" "${extra_args[@]}";
+      exit 0;
+    fi
+
+    if ! command -v "${VLLM_BIN}" >/dev/null 2>&1 && [[ ! -x "${VLLM_BIN}" ]]; then
+      echo "Error: vllm not found. Please run: EXTENDED_BOOTSTRAP=true bin/configure-vllm" >&2;
+      exit 1;
+    fi
+
+    VLLM_USE_RUST_FRONTEND="${vllm_use_rust_frontend}" \
+    VLLM_ENGINE_READY_TIMEOUT_S="${vllm_engine_ready_timeout_s}" \
+    exec "${VLLM_BIN}" "${cmd_args[@]}" "${extra_args[@]}";
+  fi
+
   port="${port:-${PORT:-8080}}";
   alias_name="jzaleski/multi";
   temp="${temp:-1.0}";

@@ -4,6 +4,7 @@ set -e;
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)";
 CONFIGURE_VLLM="${REPO_ROOT}/bin/configure-vllm";
+RUN_MODEL="${REPO_ROOT}/bin/run-model";
 BOOTSTRAP="${REPO_ROOT}/bin/bootstrap";
 REQUIREMENTS="${REPO_ROOT}/requirements.txt";
 
@@ -59,6 +60,19 @@ assert_exit_code() {
     PASSED=$((PASSED + 1));
   else
     echo "  [FAIL] ${description} (expected ${expected}, got ${actual})";
+    FAILED=$((FAILED + 1));
+  fi
+}
+
+assert_exists() {
+  local target="${1}";
+  local description="${2}";
+
+  if [[ -e "${target}" || -L "${target}" ]]; then
+    echo "  [PASS] ${description}";
+    PASSED=$((PASSED + 1));
+  else
+    echo "  [FAIL] ${description} (expected to exist: ${target})";
     FAILED=$((FAILED + 1));
   fi
 }
@@ -328,6 +342,336 @@ status=$?;
 set -e;
 assert_exit_code 1 "${status}" "Fixture F exits with code 1 when no wheel matches arch";
 assert_contains "${output}" "VLLM_WHEEL_URL" "Fixture F suggests VLLM_WHEEL_URL override";
+
+# =============================================================================
+# Section 2: bin/run-model multi --vllm
+# =============================================================================
+
+# Test 9: bin/run-model --help documents --vllm, --gpu-memory-utilization, --download-only
+echo "Test 9: bin/run-model --help documents vLLM flags";
+set +e;
+output=$("${RUN_MODEL}" --help 2>&1);
+status=$?;
+set -e;
+assert_exit_code 0 "${status}" "Exits with code 0";
+assert_contains "${output}" "--vllm" "Help documents --vllm";
+assert_contains "${output}" "--gpu-memory-utilization" "Help documents --gpu-memory-utilization";
+assert_contains "${output}" "--download-only" "Help documents --download-only";
+
+# Test 10: bin/run-model multi --vllm --dry-run defaults
+echo "Test 10: bin/run-model multi --vllm --dry-run defaults";
+default_models_dir="${TEST_TMP_DIR}/default-models";
+set +e;
+output=$(
+  env -u HOST -u PORT -u CTX_SIZE -u GPU_MEMORY_UTILIZATION -u MODEL -u VLLM_USE_RUST_FRONTEND -u VLLM_ENGINE_READY_TIMEOUT_S \
+  MODELS_DIR="${default_models_dir}" \
+  "${RUN_MODEL}" multi --vllm --dry-run 2>&1
+);
+status=$?;
+set -e;
+assert_exit_code 0 "${status}" "Exits with code 0";
+assert_contains "${output}" "VLLM_USE_RUST_FRONTEND=1" "Sets VLLM_USE_RUST_FRONTEND=1";
+assert_contains "${output}" "VLLM_ENGINE_READY_TIMEOUT_S=1800" "Sets VLLM_ENGINE_READY_TIMEOUT_S=1800";
+assert_contains "${output}" "serve" "Invokes vllm serve";
+assert_contains "${output}" "${default_models_dir}/primitive-ai/Qwen4-35B-A3B-NVFP4A16" "Uses default HF model path under MODELS_DIR";
+assert_contains "${output}" "--served-model-name jzaleski/multi" "Serves under alias jzaleski/multi";
+assert_contains "${output}" "--host 127.0.0.1" "Defaults to host 127.0.0.1";
+assert_contains "${output}" "--port 8080" "Defaults to port 8080";
+assert_contains "${output}" "--trust-remote-code" "Includes --trust-remote-code";
+assert_contains "${output}" "--enable-prefix-caching" "Includes --enable-prefix-caching";
+assert_contains "${output}" "--tensor-parallel-size 1" "Includes --tensor-parallel-size 1";
+assert_contains "${output}" "--max-model-len auto" "Defaults --max-model-len to auto";
+assert_contains "${output}" "--disable-flashinfer-autotune" "Includes --disable-flashinfer-autotune";
+assert_contains "${output}" "--kv-cache-dtype nvfp4" "Includes --kv-cache-dtype nvfp4";
+assert_contains "${output}" "--attention-config.indexer_kv_dtype fp8" "Includes --attention-config.indexer_kv_dtype fp8";
+assert_contains "${output}" "--gpu-memory-utilization 0.75" "Defaults --gpu-memory-utilization to 0.75";
+assert_contains "${output}" "--enable-auto-tool-choice" "Includes --enable-auto-tool-choice";
+assert_contains "${output}" "--tool-call-parser qwen4" "Includes --tool-call-parser qwen4";
+assert_contains "${output}" "--reasoning-parser qwen4" "Includes --reasoning-parser qwen4";
+assert_contains "${output}" '"method":"mtp"' "Includes MTP speculative method";
+assert_contains "${output}" '"num_speculative_tokens":3' "Includes 3 speculative tokens";
+assert_contains "${output}" '"index_share_for_mtp_iteration":true' "Includes index_share_for_mtp_iteration";
+
+# Test 11: Dual-stack HOST normalization under --vllm
+echo "Test 11: bin/run-model multi --vllm dual-stack HOST normalization";
+stderr_file="${TEST_TMP_DIR}/dualstack1.err";
+set +e;
+output=$(HOST="0.0.0.0,::" "${RUN_MODEL}" multi --vllm --dry-run 2>"${stderr_file}");
+status=$?;
+set -e;
+stderr_out="$(cat "${stderr_file}")";
+assert_exit_code 0 "${status}" "HOST='0.0.0.0,::' exits with code 0";
+assert_contains "${output}" "--host ::" "Normalizes HOST='0.0.0.0,::' to --host ::";
+assert_not_contains "${output}" "--host 0.0.0.0,::" "Does not pass comma-separated host 0.0.0.0,:: to vllm";
+assert_contains "${stderr_out}" "normalizing HOST='0.0.0.0,::' to '::'" "Logs normalization notice to stderr for 0.0.0.0,::";
+
+stderr_file2="${TEST_TMP_DIR}/dualstack2.err";
+set +e;
+output=$(HOST="::,0.0.0.0" "${RUN_MODEL}" multi --vllm --dry-run 2>"${stderr_file2}");
+status=$?;
+set -e;
+stderr_out2="$(cat "${stderr_file2}")";
+assert_exit_code 0 "${status}" "HOST='::,0.0.0.0' exits with code 0";
+assert_contains "${output}" "--host ::" "Normalizes HOST='::,0.0.0.0' to --host ::";
+assert_not_contains "${output}" "--host ::,0.0.0.0" "Does not pass comma-separated host ::,0.0.0.0 to vllm";
+assert_contains "${stderr_out2}" "normalizing HOST='::,0.0.0.0' to '::'" "Logs normalization notice to stderr for ::,0.0.0.0";
+
+# Test 12: CLI overrides (-q accepted/ignored, -p, -c, --gpu-memory-utilization, extra args)
+echo "Test 12: bin/run-model multi --vllm CLI overrides";
+set +e;
+output=$("${RUN_MODEL}" multi --vllm -q 6 -p 8081 -c 262144 --gpu-memory-utilization 0.80 --dry-run -- --language-model-only 2>&1);
+status=$?;
+set -e;
+assert_exit_code 0 "${status}" "CLI overrides exit with code 0 (including ignored -q 6)";
+assert_contains "${output}" "--port 8081" "Overrides port to 8081";
+assert_contains "${output}" "--max-model-len 262144" "Overrides max-model-len to 262144";
+assert_contains "${output}" "--gpu-memory-utilization 0.80" "Overrides gpu-memory-utilization to 0.80";
+assert_contains "${output}" "--language-model-only" "Passes through extra args after --";
+
+# Test 12b: Equals-style CLI overrides (--gpu-memory-utilization=..., -c=...)
+echo "Test 12b: bin/run-model multi --vllm equals-style CLI overrides";
+set +e;
+output=$("${RUN_MODEL}" multi --vllm -c=131072 --gpu-memory-utilization=0.82 --dry-run 2>&1);
+status=$?;
+set -e;
+assert_exit_code 0 "${status}" "Equals-style overrides exit with code 0";
+assert_contains "${output}" "--max-model-len 131072" "Parses -c=131072";
+assert_contains "${output}" "--gpu-memory-utilization 0.82" "Parses --gpu-memory-utilization=0.82";
+
+# Test 13: Environment variable overrides
+echo "Test 13: bin/run-model multi --vllm environment overrides";
+set +e;
+output=$(
+  CTX_SIZE=131072 GPU_MEMORY_UTILIZATION=0.70 PORT=8089 HOST=0.0.0.0 \
+  "${RUN_MODEL}" multi --vllm --dry-run 2>&1
+);
+status=$?;
+set -e;
+assert_exit_code 0 "${status}" "Env overrides exit with code 0";
+assert_contains "${output}" "--max-model-len 131072" "Respects CTX_SIZE env var";
+assert_contains "${output}" "--gpu-memory-utilization 0.70" "Respects GPU_MEMORY_UTILIZATION env var";
+assert_contains "${output}" "--port 8089" "Respects PORT env var";
+assert_contains "${output}" "--host 0.0.0.0" "Respects HOST env var";
+
+# Test 14: Local directory model path
+echo "Test 14: bin/run-model multi --vllm local directory model path";
+local_models_root="${TEST_TMP_DIR}/models-root";
+set +e;
+output=$(MODELS_DIR="${local_models_root}" "${RUN_MODEL}" multi --vllm -m /tmp/opencode/local-model --dry-run 2>&1);
+status=$?;
+set -e;
+assert_exit_code 0 "${status}" "Local model path exits with code 0";
+assert_contains "${output}" "serve /tmp/opencode/local-model" "Passes local model path directly to vllm serve";
+assert_not_contains "${output}" "${local_models_root}" "Does not prefix local path with MODELS_DIR";
+
+set +e;
+output=$(HOME="/tmp/opencode/fake-home" MODELS_DIR="${local_models_root}" "${RUN_MODEL}" multi --vllm -m "~/my-qwen4" --dry-run 2>&1);
+status=$?;
+set -e;
+assert_exit_code 0 "${status}" "Tilde local model path exits with code 0";
+assert_contains "${output}" "serve /tmp/opencode/fake-home/my-qwen4" "Expands leading ~ in local model path";
+assert_not_contains "${output}" "${local_models_root}" "Does not prefix tilde path with MODELS_DIR";
+
+# Test 15: Stubbed hf & vllm download/sentinel lifecycle
+echo "Test 15: bin/run-model multi --vllm stubbed hf & vllm lifecycle";
+stub_dir="${TEST_TMP_DIR}/stubs";
+mkdir -p "${stub_dir}";
+hf_log="${TEST_TMP_DIR}/hf.log";
+vllm_log="${TEST_TMP_DIR}/vllm.log";
+
+stub_hf="${stub_dir}/hf";
+cat > "${stub_hf}" <<'EOF'
+#!/usr/bin/env bash
+set -e;
+echo "$*" >> "${STUB_HF_LOG}";
+local_dir="";
+args=("$@");
+for ((i=0; i<${#args[@]}; i++)); do
+  if [[ "${args[$i]}" == "--local-dir" ]]; then
+    local_dir="${args[$((i+1))]}";
+  fi
+done
+if [[ -n "${local_dir}" ]]; then
+  mkdir -p "${local_dir}";
+  echo '{"model_type":"qwen4_moe"}' > "${local_dir}/config.json";
+fi
+if [[ "${STUB_HF_FAIL:-0}" == "1" ]]; then
+  echo "Simulated hf download failure" >&2;
+  exit 1;
+fi
+exit 0;
+EOF
+chmod +x "${stub_hf}";
+
+stub_vllm="${stub_dir}/vllm";
+cat > "${stub_vllm}" <<'EOF'
+#!/usr/bin/env bash
+set -e;
+echo "VLLM_USE_RUST_FRONTEND=${VLLM_USE_RUST_FRONTEND:-} VLLM_ENGINE_READY_TIMEOUT_S=${VLLM_ENGINE_READY_TIMEOUT_S:-} $*" >> "${STUB_VLLM_LOG}";
+exit 0;
+EOF
+chmod +x "${stub_vllm}";
+
+# 15a: First run (no sentinel) downloads via hf, writes sentinel, then execs vllm
+models_life="${TEST_TMP_DIR}/models-lifecycle";
+expected_model_dir="${models_life}/primitive-ai/Qwen4-35B-A3B-NVFP4A16";
+: > "${hf_log}";
+: > "${vllm_log}";
+set +e;
+output=$(
+  env -u HOST -u PORT -u CTX_SIZE -u GPU_MEMORY_UTILIZATION -u MODEL -u VLLM_USE_RUST_FRONTEND -u VLLM_ENGINE_READY_TIMEOUT_S \
+  MODELS_DIR="${models_life}" HF_BIN="${stub_hf}" VLLM_BIN="${stub_vllm}" \
+  STUB_HF_LOG="${hf_log}" STUB_VLLM_LOG="${vllm_log}" \
+  "${RUN_MODEL}" multi --vllm 2>&1
+);
+status=$?;
+set -e;
+hf_log_content="$(cat "${hf_log}")";
+vllm_log_content="$(cat "${vllm_log}")";
+assert_exit_code 0 "${status}" "First run exits with code 0";
+assert_contains "${hf_log_content}" "download primitive-ai/Qwen4-35B-A3B-NVFP4A16 --local-dir ${expected_model_dir}" "First run invokes hf download with --local-dir";
+assert_exists "${expected_model_dir}/.download-complete" "First run writes .download-complete sentinel";
+assert_contains "${vllm_log_content}" "serve ${expected_model_dir}" "First run invokes vllm serve with downloaded model dir";
+assert_contains "${vllm_log_content}" "VLLM_USE_RUST_FRONTEND=1" "First run exports VLLM_USE_RUST_FRONTEND=1 to vllm";
+assert_contains "${vllm_log_content}" "VLLM_ENGINE_READY_TIMEOUT_S=1800" "First run exports VLLM_ENGINE_READY_TIMEOUT_S=1800 to vllm";
+
+# 15b: Second run (sentinel exists) skips hf and invokes vllm directly
+: > "${hf_log}";
+: > "${vllm_log}";
+set +e;
+output=$(
+  env -u HOST -u PORT -u CTX_SIZE -u GPU_MEMORY_UTILIZATION -u MODEL -u VLLM_USE_RUST_FRONTEND -u VLLM_ENGINE_READY_TIMEOUT_S \
+  MODELS_DIR="${models_life}" HF_BIN="${stub_hf}" VLLM_BIN="${stub_vllm}" \
+  STUB_HF_LOG="${hf_log}" STUB_VLLM_LOG="${vllm_log}" \
+  "${RUN_MODEL}" multi --vllm 2>&1
+);
+status=$?;
+set -e;
+hf_log_content="$(cat "${hf_log}")";
+vllm_log_content="$(cat "${vllm_log}")";
+assert_exit_code 0 "${status}" "Second run exits with code 0";
+if [[ -z "${hf_log_content}" ]]; then
+  echo "  [PASS] Second run skips hf download when sentinel exists";
+  PASSED=$((PASSED + 1));
+else
+  echo "  [FAIL] Second run unexpectedly invoked hf: '${hf_log_content}'";
+  FAILED=$((FAILED + 1));
+fi
+assert_contains "${vllm_log_content}" "serve ${expected_model_dir}" "Second run invokes vllm serve";
+
+# 15c: Failed hf download exits non-zero, leaves partial config.json, does NOT write sentinel, does NOT launch vllm
+models_fail="${TEST_TMP_DIR}/models-fail";
+fail_model_dir="${models_fail}/primitive-ai/Qwen4-35B-A3B-NVFP4A16";
+: > "${hf_log}";
+: > "${vllm_log}";
+set +e;
+output=$(
+  MODELS_DIR="${models_fail}" HF_BIN="${stub_hf}" VLLM_BIN="${stub_vllm}" \
+  STUB_HF_LOG="${hf_log}" STUB_VLLM_LOG="${vllm_log}" STUB_HF_FAIL=1 \
+  "${RUN_MODEL}" multi --vllm 2>&1
+);
+status=$?;
+set -e;
+vllm_log_content="$(cat "${vllm_log}")";
+assert_exit_code 1 "${status}" "Failed hf download exits with code 1";
+assert_exists "${fail_model_dir}/config.json" "Partial download created config.json";
+assert_not_exists "${fail_model_dir}/.download-complete" "Failed hf download does NOT create .download-complete sentinel";
+if [[ -z "${vllm_log_content}" ]]; then
+  echo "  [PASS] Failed hf download does not invoke vllm";
+  PASSED=$((PASSED + 1));
+else
+  echo "  [FAIL] Failed hf download unexpectedly invoked vllm: '${vllm_log_content}'";
+  FAILED=$((FAILED + 1));
+fi
+
+# 15d: --download-only downloads, writes sentinel, exits 0, and does NOT invoke vllm
+models_dl_only="${TEST_TMP_DIR}/models-dl-only";
+dl_only_model_dir="${models_dl_only}/primitive-ai/Qwen4-35B-A3B-NVFP4A16";
+: > "${hf_log}";
+: > "${vllm_log}";
+set +e;
+output=$(
+  MODELS_DIR="${models_dl_only}" HF_BIN="${stub_hf}" VLLM_BIN="${stub_vllm}" \
+  STUB_HF_LOG="${hf_log}" STUB_VLLM_LOG="${vllm_log}" \
+  "${RUN_MODEL}" multi --vllm --download-only 2>&1
+);
+status=$?;
+set -e;
+hf_log_content="$(cat "${hf_log}")";
+vllm_log_content="$(cat "${vllm_log}")";
+assert_exit_code 0 "${status}" "--download-only exits with code 0";
+assert_contains "${hf_log_content}" "download primitive-ai/Qwen4-35B-A3B-NVFP4A16 --local-dir ${dl_only_model_dir}" "--download-only invokes hf download";
+assert_exists "${dl_only_model_dir}/.download-complete" "--download-only creates .download-complete sentinel";
+if [[ -z "${vllm_log_content}" ]]; then
+  echo "  [PASS] --download-only does not invoke vllm";
+  PASSED=$((PASSED + 1));
+else
+  echo "  [FAIL] --download-only unexpectedly invoked vllm: '${vllm_log_content}'";
+  FAILED=$((FAILED + 1));
+fi
+
+# Test 16: Error cases
+echo "Test 16: bin/run-model --vllm error cases";
+
+set +e;
+output=$("${RUN_MODEL}" text --vllm --dry-run 2>&1);
+status=$?;
+set -e;
+assert_exit_code 1 "${status}" "Rejects text --vllm with exit code 1";
+assert_contains "${output}" "only supported for 'multi'" "Error for text --vllm explains only multi is supported";
+
+set +e;
+output=$("${RUN_MODEL}" transcription --vllm --dry-run 2>&1);
+status=$?;
+set -e;
+assert_exit_code 1 "${status}" "Rejects transcription --vllm with exit code 1";
+assert_contains "${output}" "only supported for 'multi'" "Error for transcription --vllm explains only multi is supported";
+
+set +e;
+output=$("${RUN_MODEL}" multi --vllm --cli --dry-run 2>&1);
+status=$?;
+set -e;
+assert_exit_code 1 "${status}" "Rejects multi --vllm --cli with exit code 1";
+assert_contains "${output}" "--cli is not supported with --vllm" "Error explains --cli incompatibility with --vllm";
+
+set +e;
+output=$("${RUN_MODEL}" multi --download-only --dry-run 2>&1);
+status=$?;
+set -e;
+assert_exit_code 1 "${status}" "Rejects --download-only without --vllm with exit code 1";
+assert_contains "${output}" "--download-only is only supported with --vllm" "Error explains --download-only requires --vllm";
+
+set +e;
+output=$("${RUN_MODEL}" multi --vllm -m /tmp/opencode/some-dir --download-only 2>&1);
+status=$?;
+set -e;
+assert_exit_code 1 "${status}" "Rejects --download-only on local path with exit code 1";
+assert_contains "${output}" "--download-only" "Error for --download-only on local path mentions --download-only";
+
+set +e;
+output=$(VLLM_BIN="${stub_vllm}" "${RUN_MODEL}" multi --vllm -m "${TEST_TMP_DIR}/does-not-exist-dir" 2>&1);
+status=$?;
+set -e;
+assert_exit_code 1 "${status}" "Rejects nonexistent local model directory with exit code 1";
+assert_contains "${output}" "not found" "Error for missing local model directory mentions not found";
+
+models_no_hf="${TEST_TMP_DIR}/models-no-hf";
+set +e;
+output=$(MODELS_DIR="${models_no_hf}" HF_BIN="/nonexistent/hf" VLLM_BIN="${stub_vllm}" "${RUN_MODEL}" multi --vllm 2>&1);
+status=$?;
+set -e;
+assert_exit_code 1 "${status}" "Missing hf binary exits with code 1";
+assert_contains "${output}" "bin/configure-python" "Missing hf binary error directs to bin/configure-python";
+
+models_no_vllm="${TEST_TMP_DIR}/models-no-vllm";
+mkdir -p "${models_no_vllm}/primitive-ai/Qwen4-35B-A3B-NVFP4A16";
+touch "${models_no_vllm}/primitive-ai/Qwen4-35B-A3B-NVFP4A16/.download-complete";
+set +e;
+output=$(MODELS_DIR="${models_no_vllm}" VLLM_BIN="/nonexistent/vllm" "${RUN_MODEL}" multi --vllm 2>&1);
+status=$?;
+set -e;
+assert_exit_code 1 "${status}" "Missing vllm binary exits with code 1";
+assert_contains "${output}" "EXTENDED_BOOTSTRAP=true bin/configure-vllm" "Missing vllm binary error directs to EXTENDED_BOOTSTRAP=true bin/configure-vllm";
 
 # =============================================================================
 # Summary
