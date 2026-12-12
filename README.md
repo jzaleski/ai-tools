@@ -8,7 +8,7 @@ This repository provides unified scripts and configurations for hosting local AI
 
 All model hosting is unified behind a single entrypoint `bin/run-model` with purpose-oriented model aliases:
 - **`jzaleski/text`**: Mistral-Small 3.2 24B Instruct running on port 8080 (default). High-throughput text generation and coding model with Jinja templating, flash attention, self-contained BF16 mmproj support, and speculative decoding via `draft-simple` (when draft model provided) or `ngram-mod` (when requested).
-- **`jzaleski/multi`**: Qwen4-35B-A3B running on port 8080 with a self-contained BF16 multimodal projector (`<tag>.mmproj`, auto-downloaded). Vision-capable model with reasoning preservation (`--reasoning on --reasoning-effort high`), F16 KV cache, and self-contained MTP speculative decoding (`<tag>.mtp`, `draft-mtp`, auto-downloaded).
+- **`jzaleski/multi`**: Qwen4-35B-A3B running on port 8080 with a self-contained BF16 multimodal projector (`<tag>.mmproj`, auto-downloaded). Vision-capable model with reasoning preservation (`--reasoning on --reasoning-effort high`), F16 KV cache, and self-contained MTP speculative decoding (`<tag>.mtp`, `draft-mtp`, auto-downloaded). On Linux/CUDA hosts, `bin/run-model multi --vllm` alternatively serves `primitive-ai/Qwen4-35B-A3B-NVFP4A16` as `jzaleski/multi` via vLLM (DGX Spark GB10 tuned: NVFP4 KV cache, FP8 indexer, MTP-3 speculative decoding, Rust frontend).
 - **`jzaleski/transcription`**: Persistent OpenAI-compatible Whisper HTTP server running on port 8765 (`lib/whisper_server.py`). Supports `/v1/audio/transcriptions` (both `multipart/form-data` uploads and JSON payloads with local file paths), `/health`, and `/v1/models` with hardware-accelerated inference (`cuda` -> `mps` -> `cpu`).
 
 Both LLMs (`text` and `multi`) support standard quantizations (`-q 2|3|4|5|6|8`, defaulting to `4`), a universal default context window (`65536` tokens, overrideable via `-c / --ctx-size` or `CTX_SIZE`; up to 131072 for `text`, and 262144+ for `multi` depending on available memory), and full unified memory optimizations (`--load-mode mlock`, `--cache-reuse 256`, `--cache-ram -1`). Bind address is controlled by the `HOST` env var (default `127.0.0.1`; set `HOST=0.0.0.0` to expose on the LAN, or `HOST=0.0.0.0,::` for dual-stack IPv4/IPv6). Listen ports default to `8080` (text/multi LLMs) and `8765` (transcription), overrideable via `PORT` or `-p / --port`.
@@ -26,6 +26,7 @@ Models are loaded from HuggingFace and quantized for efficient local inference.
 │   ├── configure-python            # Sets up pyenv, installs Python 3.14.3 and requirements.txt
 │   ├── configure-opencode          # Installs opencode-v2 via the anomalyco/tap Homebrew tap, configures shell init
 │   ├── configure-llama-dot-cpp     # Clones and builds llama.cpp with Metal/CUDA (EXTENDED_BOOTSTRAP=true)
+│   ├── configure-vllm              # Installs vLLM into isolated venv ~/.local/share/vllm/venv and symlinks ~/.local/bin/vllm (Linux/CUDA, EXTENDED_BOOTSTRAP=true)
 │   ├── download-model              # Downloads a single GGUF file from Hugging Face via curl
 │   └── run-model                   # Unified model launcher (text, multi, transcription)
 ├── lib/                            # Supporting server libraries
@@ -34,6 +35,7 @@ Models are loaded from HuggingFace and quantized for efficient local inference.
 │   ├── test_opencode_agents_skills.py # OpenCode V2 structural contract tests (opencode.json, 9 agents, 21 skills)
 │   ├── test_opencode_wrapper.sh    # Stub-based test harness for the opencode wrapper
 │   ├── test_run_model.sh           # CLI test harness for bin/run-model
+│   ├── test_vllm.sh                # Offline stub-based test harness for bin/configure-vllm and bin/run-model multi --vllm
 │   └── test_whisper_server.py      # Unit tests for persistent Whisper server
 ├── home/                           # Dotfiles and config files to symlink
 │   ├── .config/opencode/           # Opencode V2 configuration, 9 agents, and 21 skills
@@ -87,7 +89,7 @@ Models are loaded from HuggingFace and quantized for efficient local inference.
 │   └── .local/lib/
 │       └── opencode.sh                 # Opencode wrapper script (clean sessions, config defaults, session persistence)
 ├── .default-python-version         # Default Python version for pyenv (3.14.3)
-└── requirements.txt                # Python dependencies (openai-whisper, torch)
+└── requirements.txt                # Python dependencies (huggingface_hub, openai-whisper, torch)
 ```
 
 ## Bootstrap System
@@ -115,9 +117,10 @@ Scripts run in the order defined in the `bin_scripts` array in `bin/bootstrap`:
 |--------|---------|
 | `bin/install-dependencies` | Installs Homebrew (if missing) and installs/upgrades: `ag`, `btop`, `cmake`, `curl`, `git`, `gitleaks`, `jq`, `htop`, `llama.cpp`, `nvtop`, `openssl`, `osv-scanner`, `readline`, `sqlite`, `wget`, `zsh` |
 | `bin/configure-git` | Configures global git settings — sets `core.excludesfile` to `~/.gitignore` if not already set |
-| `bin/configure-python` | Sets up `pyenv` at `~/.pyenv`, installs Python version from `.default-python-version` (`3.14.3`), and installs pip packages from `requirements.txt` (`openai-whisper`, `torch`); appends `.jzaleskirc` sourcing to `~/.bashrc` and `~/.zshrc` |
+| `bin/configure-python` | Sets up `pyenv` at `~/.pyenv`, installs Python version from `.default-python-version` (`3.14.3`), and installs pip packages from `requirements.txt` (`huggingface_hub`, `openai-whisper`, `torch`); appends `.jzaleskirc` sourcing to `~/.bashrc` and `~/.zshrc` |
 | `bin/configure-opencode` | Adds the `anomalyco/tap` Homebrew tap (if not already tapped) and trusts and installs/upgrades `anomalyco/tap/opencode-v2`; disables the shared background service (`opencode service set disabled true`) so CLI sessions run with private servers; pre-dismisses the TUI's "Getting started" sidebar card; appends `.jzaleskirc` sourcing to `~/.bashrc` and `~/.zshrc` |
 | `bin/configure-llama-dot-cpp` | Sources and configures `~/.jzaleski/init/rc3/cuda.bash` in `~/.bashrc` and `~/.zshrc` via `.jzaleskirc` when CUDA is present; clones and compiles upstream `llama.cpp` locally (Metal on Apple Silicon, CUDA on NVIDIA) and installs symlinks for `llama-server` and `llama-cli` in `~/.local/bin/` (guarded by `EXTENDED_BOOTSTRAP=true`) |
+| `bin/configure-vllm` | Linux-only (zero-side-effect short-circuit on Darwin); guarded by `EXTENDED_BOOTSTRAP=true` and CUDA detection; creates/updates an isolated venv at `~/.local/share/vllm/venv`, installs vLLM (`>= 0.36.0` stable or matching-arch CUDA nightly wheel), preloads FlashInfer kernels (non-fatal), and symlinks `~/.local/bin/vllm` |
 
 To run only a subset of scripts, use `BOOTSTRAP_SCRIPTS`:
 ```bash
@@ -231,8 +234,9 @@ You can override default settings via environment variables.
 | `PORT` | Network port for the server to listen on | `8080` (text/multi), `8765` (transcription) |
 | `MODEL` | Override model path (text/multi) or Whisper model name | derived from quantization (text/multi), `turbo` (transcription) |
 | `DEVICE` | Compute device for Whisper transcription (`auto`, `mps`, `cuda`, `cpu`) | `auto` |
-| `MODELS_DIR` | Directory for downloaded GGUF models | `~/.cache/models` |
-| `CTX_SIZE` | Context window size in tokens | `65536` |
+| `MODELS_DIR` | Directory for downloaded GGUF and Hugging Face (`--vllm`) models | `~/.cache/models` |
+| `CTX_SIZE` | Context window size in tokens | `65536` (`auto` for `multi --vllm` unless set) |
+| `GPU_MEMORY_UTILIZATION` | vLLM GPU memory fraction for `multi --vllm` | `0.75` |
 | `N_GPU_LAYERS` | Number of layers offloaded to GPU | `-1` (all) |
 | `THREADS` | Number of CPU threads to use for inference | `8` |
 
@@ -241,7 +245,7 @@ CLI flags (`-H/--host`, `-p/--port`, `-m/--model`, `-d/--device`) take highest p
 ## Components
 
 ### run-model
-Unified model launcher driving `llama-server` for text and multi models, and `lib/whisper_server.py` for audio transcription. Accepts an optional positional purpose argument (`text`, `multi`, `transcription`, defaulting to `text`):
+Unified model launcher driving `llama-server` for text and multi models, `vllm serve` for `multi --vllm` on Linux/CUDA, and `lib/whisper_server.py` for audio transcription. Accepts an optional positional purpose argument (`text`, `multi`, `transcription`, defaulting to `text`):
 
 ```bash
 bin/run-model [options] [text|multi|transcription] [-- <additional args>]
@@ -252,15 +256,15 @@ bin/run-model --text | --multi | --transcription [options]
 
 **Purposes:**
 - **`text`** (default): Mistral Small 3.2 24B Instruct running on port 8080 (alias `jzaleski/text`). High-speed, high-accuracy model with Jinja templating, flash attention, mmproj support, and speculative decoding via `ngram-mod` (or draft model when provided).
-- **`multi`**: Qwen4-35B-A3B running on port 8080 (alias `jzaleski/multi`) with an F16 multimodal projector (`--mmproj`, auto-downloaded). Vision-capable model with reasoning preservation (`--reasoning on --reasoning-effort high`), F16 KV cache, and auto-downloaded MTP speculative decoding (`draft-mtp`).
+- **`multi`**: Qwen4-35B-A3B running on port 8080 (alias `jzaleski/multi`) with an F16 multimodal projector (`--mmproj`, auto-downloaded). Vision-capable model with reasoning preservation (`--reasoning on --reasoning-effort high`), F16 KV cache, and auto-downloaded MTP speculative decoding (`draft-mtp`). Pass `--vllm` on Linux/CUDA to serve `primitive-ai/Qwen4-35B-A3B-NVFP4A16` as `jzaleski/multi` via vLLM (NVFP4 KV cache, FP8 indexer, MTP-3 speculative decoding, Rust frontend, and `0.0.0.0,::` → `::` dual-stack normalization).
 - **`transcription`**: Persistent OpenAI-compatible Whisper HTTP server running on port 8765 (`lib/whisper_server.py`). Supports `/v1/audio/transcriptions`, `/health`, and `/v1/models` with hardware-accelerated inference (`cuda` -> `mps` -> `cpu`).
 
 **CLI Options:**
-- `-q, --quantization <2|3|4|5|6|8>`: Model quantization (default: `4`). Applies to `text` and `multi`.
-- `-H, --host <host>`: Host interface to bind (default: `127.0.0.1` or `HOST` env var).
+- `-q, --quantization <2|3|4|5|6|8>`: Model quantization (default: `4`). Applies to `text` and `multi` (accepted and ignored under `--vllm`, which uses NVFP4A16).
+- `-H, --host <host>`: Host interface to bind (default: `127.0.0.1` or `HOST` env var; under `--vllm`, `0.0.0.0,::` or `::,0.0.0.0` normalizes to `::` for dual-stack bind).
 - `-p, --port <port>`: Port to listen on (default: `8080` for text/multi, `8765` for transcription, or `PORT` env var).
-- `-m, --model <path|name>`: Override model GGUF path (for text/multi) or Whisper model name (for transcription, default `turbo`).
-- `-c, --ctx-size <size>`: Context window tokens (default: `65536` or `CTX_SIZE` env var; easily overridden to `131072`, `262144`, etc.).
+- `-m, --model <path|name>`: Override model GGUF path (for `text`/`multi`), Hugging Face repo ID or local model directory (for `multi --vllm`, default `primitive-ai/Qwen4-35B-A3B-NVFP4A16`), or Whisper model name (for `transcription`, default `turbo`).
+- `-c, --ctx-size <size>`: Context window tokens (default: `65536` or `CTX_SIZE` env var for `llama-server`; defaults to `auto` for `multi --vllm` unless `-c`/`CTX_SIZE` is set; easily overridden to `131072`, `262144`, etc.).
 - `-ngl, --n-gpu-layers <n>`: Number of layers offloaded to GPU (default: `-1` or `N_GPU_LAYERS`).
 - `-t, --threads <n>`: CPU threads to use for inference (default: `8` or `THREADS`).
 - `--temp <temp>`: Sampling temperature (default: `0.15` for text, `1.0` for multi).
@@ -281,10 +285,15 @@ bin/run-model --text | --multi | --transcription [options]
 - `--slots / --no-slots`: Enable slots monitoring endpoint (default: disabled).
 - `-v, --verbosity <n>`: Set log verbosity level (default: 3).
 - `-d, --device <device>`: Inference device for Whisper transcription (`auto`, `mps`, `cuda`, `cpu`; default: `auto`).
-- `--cli`: Run interactive `llama-cli` instead of `llama-server` (text and multi).
+- `--vllm`: Use the vLLM backend for `multi` (Linux/CUDA), serving `primitive-ai/Qwen4-35B-A3B-NVFP4A16` as `jzaleski/multi` with NVFP4 KV cache, FP8 indexer, MTP-3 speculative decoding, and the Rust frontend (`VLLM_USE_RUST_FRONTEND=1`). Normalizes `0.0.0.0,::` → `::` for dual-stack bind.
+- `--gpu-memory-utilization <fraction>`: vLLM GPU memory fraction for `multi --vllm` (default: `0.75` or `GPU_MEMORY_UTILIZATION` env var).
+- `--download-only`: Download and verify the Hugging Face checkpoint for `multi --vllm` into `${MODELS_DIR}/${model}` via `hf download` (writing `.download-complete`) and exit without starting the server.
+- `--cli`: Run interactive `llama-cli` instead of `llama-server` (text and multi; not supported with `--vllm`).
 - `--dry-run`: Print the underlying command without executing.
 - `--multi`: Run multi model (alias `jzaleski/multi`).
-- `-- <args>`: Pass additional arguments directly to the backend (`llama-server` or `whisper_server.py`).
+- `-- <args>`: Pass additional arguments directly to the backend (`llama-server`, `vllm serve`, or `whisper_server.py`).
+
+> **DGX Spark GB10 driver note:** Qwen4 vision support under `multi --vllm` requires NVIDIA driver **R595+** (CUDA 13.2 PTX). On hosts running **R580**, pass `-- --language-model-only` via passthrough for text-only serving.
 
 **Model Mapping & Quantization Matrix:**
 
@@ -298,6 +307,7 @@ bin/run-model --text | --multi | --transcription [options]
 | `multi` | `5` | `UD-Q5_K_XL/Qwen4-35B-A3B-UD-Q5_K_XL-00001-of-00002.gguf` (2 parts) + `<tag>.mmproj` (BF16) | `unsloth/Qwen4-35B-A3B-GGUF` | ctx `65536`, batch `2048`, ubatch `512`, cache K/V `f16`/`f16`, temp `1.0`, top-k `20`, top-p `0.95`, min-p `0.0`, flash-attn on, load-mode `mmap`, lazy-mode off, fit off, reasoning on, reasoning-effort high, speculative auto-detect (native `draft-mtp` max 2) |
 | `multi` | `6` | `UD-Q6_K_XL/Qwen4-35B-A3B-UD-Q6_K_XL-00001-of-00002.gguf` (2 parts) + `<tag>.mmproj` (BF16) | `unsloth/Qwen4-35B-A3B-GGUF` | ctx `65536`, batch `2048`, ubatch `512`, cache K/V `f16`/`f16`, temp `1.0`, top-k `20`, top-p `0.95`, min-p `0.0`, flash-attn on, load-mode `mmap`, lazy-mode off, fit off, reasoning on, reasoning-effort high, speculative auto-detect (native `draft-mtp` max 2) |
 | `multi` | `8` | `UD-Q8_K_XL/Qwen4-35B-A3B-UD-Q8_K_XL-00001-of-00002.gguf` (2 parts) + `<tag>.mmproj` (BF16) | `unsloth/Qwen4-35B-A3B-GGUF` | ctx `65536`, batch `2048`, ubatch `512`, cache K/V `f16`/`f16`, temp `1.0`, top-k `20`, top-p `0.95`, min-p `0.0`, flash-attn on, load-mode `mmap`, lazy-mode off, fit off, reasoning on, reasoning-effort high, speculative auto-detect (native `draft-mtp` max 2) |
+| `multi --vllm` | NVFP4A16 | Downloaded via `hf download` to `${MODELS_DIR}/<repo>` (`.download-complete` sentinel) | `primitive-ai/Qwen4-35B-A3B-NVFP4A16` | Linux/CUDA (DGX Spark GB10): `--served-model-name jzaleski/multi`, `--max-model-len auto`, `--gpu-memory-utilization 0.75`, NVFP4 KV cache (`nvfp4`), FP8 indexer (`fp8`), MTP-3 speculative decoding, `qwen4` tool/reasoning parsers, Rust frontend (`VLLM_USE_RUST_FRONTEND=1`) |
 | `transcription` | N/A | Downloaded via OpenAI Whisper cache (`~/.cache/whisper`) | `openai/whisper` (default `turbo`) | auto-detect `cuda` -> `mps` -> `cpu`, disable FP16 on CPU, thread-safe inference lock |
 
 ### whisper_server.py
@@ -325,6 +335,18 @@ A persistent Python HTTP server (`lib/whisper_server.py`) exposing an OpenAI-com
 
 # Start vision-capable model with Q6 quantization
 ./bin/run-model multi -q 6
+
+# Start vision-capable model via vLLM on Linux/CUDA (Qwen4-35B-A3B NVFP4A16, port 8080)
+./bin/run-model multi --vllm
+
+# Dual-stack LAN vLLM server on port 8081 with 256K context (matches opencode.json local-multi)
+HOST="0.0.0.0,::" ./bin/run-model multi --vllm -p 8081 -c 262144
+
+# Pre-download and verify the vLLM Hugging Face checkpoint without starting the server
+./bin/run-model multi --vllm --download-only
+
+# Text-only passthrough on DGX Spark hosts running NVIDIA driver R580 (vision requires R595+)
+./bin/run-model multi --vllm -- --language-model-only
 
 # Start persistent Whisper transcription server (port 8765)
 ./bin/run-model transcription
@@ -394,7 +416,7 @@ curl http://localhost:8765/health
 
 ## Architecture
 
-All model execution is consolidated under `bin/run-model`. It drives `llama-server` for text and multi LLMs and `lib/whisper_server.py` for persistent Whisper audio transcription:
+All model execution is consolidated under `bin/run-model`. It drives `llama-server` for text and multi LLMs, `vllm serve` for `multi --vllm` on Linux/CUDA, and `lib/whisper_server.py` for persistent Whisper audio transcription:
 
 ```
 ┌────────────────────────────────────────────────────────────────────────┐
@@ -412,7 +434,7 @@ All model execution is consolidated under `bin/run-model`. It drives `llama-serv
     └──────────────────────┘ └──────────────────────┘       └──────────────────────────┘
 ```
 
-`HOST` defaults to `127.0.0.1` across all launchers; set `HOST=0.0.0.0` to expose on the LAN (or `HOST=0.0.0.0,::` for dual-stack IPv4/IPv6). Listen ports default to `8080` (text and multi LLMs) and `8765` (transcription); override with `PORT` or `-p / --port` when running servers concurrently.
+On Linux/CUDA hosts (DGX Spark GB10), `bin/run-model multi --vllm` forks `multi` to `vllm serve` for `primitive-ai/Qwen4-35B-A3B-NVFP4A16` under the `jzaleski/multi` alias (NVFP4 KV cache, FP8 indexer, MTP-3 speculative decoding, Rust frontend). `HOST` defaults to `127.0.0.1` across all launchers; set `HOST=0.0.0.0` to expose on the LAN (or `HOST=0.0.0.0,::` for dual-stack IPv4/IPv6 — automatically normalized to `::` under `--vllm`). Listen ports default to `8080` (text and multi LLMs) and `8765` (transcription); override with `PORT` or `-p / --port` when running servers concurrently.
 
 ## Opencode Agent Architecture
 
