@@ -1,0 +1,435 @@
+#!/usr/bin/env bash
+
+set -e;
+
+repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)";
+
+print_help() {
+  cat <<'EOF'
+Usage: bin/configure-vllm [OPTIONS]
+
+Installs vLLM into an isolated Python virtual environment on Linux hosts with
+NVIDIA CUDA and symlinks ~/.local/bin/vllm.
+
+Options:
+  -h, --help      Show this help message and exit
+  --dry-run       Print planned installation details without modifying disk or network
+  --resolve-spec  Print the resolved pip install target (stable or nightly wheel) and exit
+
+Environment Variables:
+  EXTENDED_BOOTSTRAP            Must be non-empty to run setup (otherwise skips with exit 0)
+  VLLM_VENV_DIR                 Virtualenv path (default: $HOME/.local/share/vllm/venv)
+  VLLM_PYTHON                   Override Python binary (must be >= 3.11 and < 3.15)
+  VLLM_WHEEL_URL                Install this exact wheel URL directly
+  VLLM_VERSION                  Install a specific version (e.g. 0.36.1 or >=0.36.0)
+  VLLM_USE_NIGHTLY              auto (default), true, or false
+  VLLM_NIGHTLY_INDEX_URL        Nightly wheel index base (default: https://wheels.vllm.ai/nightly)
+  VLLM_PYPI_JSON_URL            PyPI JSON metadata URL (default: https://pypi.org/pypi/vllm/json)
+  VLLM_SKIP_FLASHINFER_KERNELS  Set to "true" to skip FlashInfer kernel preloading
+  VLLM_UNAME_S                  Override OS detection for testing
+  VLLM_UNAME_M                  Override architecture detection for testing
+  VLLM_FORCE_CUDA               Set to "true" or "false" to override CUDA detection for testing
+EOF
+}
+
+find_python() {
+  local candidate="";
+  if [ -n "${VLLM_PYTHON:-}" ]; then
+    candidate="${VLLM_PYTHON}";
+  elif command -v pyenv >/dev/null 2>&1; then
+    candidate="$(pyenv which python3 2>/dev/null || true)";
+  fi
+
+  if [ -z "${candidate}" ]; then
+    candidate="$(command -v python3 2>/dev/null || true)";
+  fi
+
+  echo "${candidate}";
+}
+
+validate_python_version() {
+  local py_bin="${1}";
+  if [ -z "${py_bin}" ] || { [ ! -x "${py_bin}" ] && ! command -v "${py_bin}" >/dev/null 2>&1; }; then
+    echo "Error: Suitable Python (>= 3.11, < 3.15) not found. Please run bin/configure-python first." >&2;
+    exit 1;
+  fi
+
+  local ver_output="";
+  if ! ver_output="$("${py_bin}" -c 'import sys; print(sys.version_info[0], sys.version_info[1])' 2>/dev/null)"; then
+    echo "Error: Failed to query Python version from '${py_bin}'. Please run bin/configure-python." >&2;
+    exit 1;
+  fi
+
+  local py_major="" py_minor="";
+  read -r py_major py_minor <<< "${ver_output}";
+
+  if ! [[ "${py_major}" =~ ^[0-9]+$ ]] || ! [[ "${py_minor}" =~ ^[0-9]+$ ]]; then
+    echo "Error: Could not parse Python version '${ver_output}' from '${py_bin}'. Please run bin/configure-python." >&2;
+    exit 1;
+  fi
+
+  if [ "${py_major}" -ne 3 ] || [ "${py_minor}" -lt 11 ] || [ "${py_minor}" -ge 15 ]; then
+    echo "Error: Python ${py_major}.${py_minor} (${py_bin}) is unsupported for vLLM (requires >= 3.11, < 3.15). Please run bin/configure-python." >&2;
+    exit 1;
+  fi
+}
+
+resolve_vllm_spec() {
+  local py_bin="${1}";
+  local arch="${VLLM_UNAME_M:-"$(uname -m 2>/dev/null || echo "unknown")"}";
+  local nightly_index="${VLLM_NIGHTLY_INDEX_URL:-"https://wheels.vllm.ai/nightly"}";
+  local pypi_json="${VLLM_PYPI_JSON_URL:-"https://pypi.org/pypi/vllm/json"}";
+  local use_nightly="${VLLM_USE_NIGHTLY:-"auto"}";
+
+  VLLM_RESOLVE_ARCH="${arch}" \
+  VLLM_RESOLVE_NIGHTLY_INDEX="${nightly_index}" \
+  VLLM_RESOLVE_PYPI_JSON="${pypi_json}" \
+  VLLM_RESOLVE_USE_NIGHTLY="${use_nightly}" \
+  VLLM_RESOLVE_WHEEL_URL="${VLLM_WHEEL_URL:-}" \
+  VLLM_RESOLVE_VERSION="${VLLM_VERSION:-}" \
+  "${py_bin}" - <<'PY'
+import html.parser
+import json
+import os
+from pathlib import Path
+import re
+import sys
+import urllib.parse
+import urllib.request
+
+wheel_url = os.environ.get("VLLM_RESOLVE_WHEEL_URL", "").strip()
+version = os.environ.get("VLLM_RESOLVE_VERSION", "").strip()
+use_nightly = os.environ.get("VLLM_RESOLVE_USE_NIGHTLY", "auto").strip().lower()
+nightly_index = os.environ.get("VLLM_RESOLVE_NIGHTLY_INDEX", "https://wheels.vllm.ai/nightly").strip()
+pypi_json_url = os.environ.get("VLLM_RESOLVE_PYPI_JSON", "https://pypi.org/pypi/vllm/json").strip()
+arch = os.environ.get("VLLM_RESOLVE_ARCH", "unknown").strip()
+
+MIN_STABLE = (0, 36, 0)
+STABLE_SPEC = "vllm>=0.36.0"
+
+if wheel_url:
+    print(wheel_url)
+    sys.exit(0)
+
+if version:
+    if version.lower().startswith("vllm"):
+        print(version)
+    elif any(op in version for op in (">=", "<=", "==", "!=", "~=", ">", "<")):
+        print(f"vllm{version}")
+    else:
+        print(f"vllm=={version}")
+    sys.exit(0)
+
+if use_nightly == "false":
+    print(STABLE_SPEC)
+    sys.exit(0)
+
+
+def read_url(url: str, timeout: int = 20):
+    parsed = urllib.parse.urlparse(url)
+    if parsed.scheme == "file":
+        local_path = urllib.parse.unquote(parsed.path)
+        with open(local_path, "rb") as fh:
+            return fh.read().decode("utf-8", errors="replace"), url
+    req = urllib.request.Request(url, headers={"User-Agent": "ai-tools-configure-vllm/1.0"})
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return resp.read().decode("utf-8", errors="replace"), resp.geturl()
+
+
+def has_stable_pypi_release(json_url: str) -> bool:
+    try:
+        raw, _ = read_url(json_url, timeout=15)
+        data = json.loads(raw)
+    except Exception:
+        return False
+
+    releases = data.get("releases")
+    if not isinstance(releases, dict):
+        return False
+
+    stable_re = re.compile(r"^(\d+)\.(\d+)\.(\d+)$")
+    for ver_str, files in releases.items():
+        match = stable_re.match(str(ver_str))
+        if not match or not isinstance(files, list) or not files:
+            continue
+        if not any(isinstance(item, dict) and not item.get("yanked", False) for item in files):
+            continue
+        ver_tuple = (int(match.group(1)), int(match.group(2)), int(match.group(3)))
+        if ver_tuple >= MIN_STABLE:
+            return True
+    return False
+
+
+if use_nightly == "auto" and has_stable_pypi_release(pypi_json_url):
+    print(STABLE_SPEC)
+    sys.exit(0)
+
+
+class LinkExtractor(html.parser.HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.hrefs = []
+
+    def handle_starttag(self, tag, attrs):
+        if tag.lower() == "a":
+            for key, value in attrs:
+                if key.lower() == "href" and value:
+                    self.hrefs.append(value)
+
+
+def fetch_nightly_html(index_url: str):
+    parsed = urllib.parse.urlparse(index_url)
+    if parsed.scheme == "file":
+        local_path = urllib.parse.unquote(parsed.path)
+        if os.path.isfile(local_path):
+            with open(local_path, "rb") as fh:
+                return fh.read().decode("utf-8", errors="replace"), index_url
+        vllm_index = os.path.join(local_path, "vllm", "index.html")
+        if os.path.isfile(vllm_index):
+            with open(vllm_index, "rb") as fh:
+                return fh.read().decode("utf-8", errors="replace"), Path(vllm_index).parent.resolve().as_uri() + "/"
+        direct_index = os.path.join(local_path, "index.html")
+        if os.path.isfile(direct_index):
+            with open(direct_index, "rb") as fh:
+                return fh.read().decode("utf-8", errors="replace"), Path(direct_index).parent.resolve().as_uri() + "/"
+        raise FileNotFoundError(f"Nightly index HTML not found under {local_path}")
+
+    stripped = index_url.rstrip("/")
+    if stripped.endswith(".html") or stripped.endswith(".htm"):
+        target_url = index_url
+    elif stripped.endswith("/vllm"):
+        target_url = stripped + "/"
+    else:
+        target_url = stripped + "/vllm/"
+    return read_url(target_url, timeout=20)
+
+
+try:
+    html_text, base_url = fetch_nightly_html(nightly_index)
+except Exception as exc:
+    sys.stderr.write(
+        f"Error: Failed to fetch vLLM nightly wheel index from '{nightly_index}': {exc}\n"
+        "Set VLLM_WHEEL_URL=<wheel-url> to specify a wheel directly.\n"
+    )
+    sys.exit(1)
+
+parser = LinkExtractor()
+parser.feed(html_text)
+
+wheel_re = re.compile(rf"^vllm-.*manylinux.*_{re.escape(arch)}\.whl$")
+ver_re = re.compile(r"^vllm-(\d+)\.(\d+)\.(\d+)(?:rc(\d+))?(?:\.dev(\d+))?")
+excluded_tags = ("+cpu", "+rocm", "+xpu")
+
+matches = []
+for idx, href in enumerate(parser.hrefs):
+    clean_href = urllib.parse.urldefrag(href).url
+    filename = urllib.parse.unquote(os.path.basename(urllib.parse.urlparse(clean_href).path))
+    if not wheel_re.match(filename):
+        continue
+    lower_name = filename.lower()
+    if any(tag in lower_name for tag in excluded_tags):
+        continue
+    full_url = urllib.parse.urljoin(base_url, clean_href)
+    m = ver_re.match(filename)
+    if m:
+        rc = int(m.group(4)) if m.group(4) is not None else None
+        dev = int(m.group(5)) if m.group(5) is not None else None
+        if rc is None and dev is not None:
+            stage_rank, rc_num = 0, 0
+        elif rc is not None:
+            stage_rank, rc_num = 1, rc
+        else:
+            stage_rank, rc_num = 2, 0
+        dev_rank = 0 if dev is not None else 1
+        dev_num = dev if dev is not None else 0
+        sort_key = (
+            int(m.group(1)),
+            int(m.group(2)),
+            int(m.group(3)),
+            stage_rank,
+            rc_num,
+            dev_rank,
+            dev_num,
+            idx,
+        )
+    else:
+        sort_key = (0, 0, 0, -1, 0, 0, 0, idx)
+    matches.append((sort_key, full_url))
+
+if not matches:
+    sys.stderr.write(
+        f"Error: No matching CUDA vLLM nightly wheel found for architecture '{arch}' in '{nightly_index}'.\n"
+        "Set VLLM_WHEEL_URL=<wheel-url> to install a specific wheel directly.\n"
+    )
+    sys.exit(1)
+
+matches.sort(key=lambda item: item[0])
+print(matches[-1][1])
+PY
+}
+
+dry_run="false";
+resolve_spec="false";
+
+while [ "$#" -gt 0 ]; do
+  case "${1}" in
+    -h|--help)
+      print_help;
+      exit 0;
+      ;;
+    --dry-run)
+      dry_run="true";
+      shift;
+      ;;
+    --resolve-spec)
+      resolve_spec="true";
+      shift;
+      ;;
+    *)
+      echo "Error: Unknown option: ${1}" >&2;
+      echo "Run 'bin/configure-vllm --help' for usage." >&2;
+      exit 1;
+      ;;
+  esac
+done
+
+if [ "${resolve_spec}" = "true" ]; then
+  python_bin="$(find_python)";
+  if [ -z "${python_bin}" ]; then
+    echo "Error: python3 is required for --resolve-spec." >&2;
+    exit 1;
+  fi
+  resolve_vllm_spec "${python_bin}";
+  exit 0;
+fi
+
+# Gate 1: Linux-only (must run BEFORE any shell-init sourcing or filesystem access)
+os_type="${VLLM_UNAME_S:-"$(uname -s 2>/dev/null || echo "unknown")"}";
+if [ "${os_type}" != "Linux" ]; then
+  echo "vLLM setup is only supported on Linux with NVIDIA CUDA (detected ${os_type}), skipping.";
+  exit 0;
+fi
+
+# Gate 2: EXTENDED_BOOTSTRAP opt-in
+if [ -z "${EXTENDED_BOOTSTRAP:-}" ]; then
+  echo "EXTENDED_BOOTSTRAP is not set, skipping vLLM setup.";
+  exit 0;
+fi
+
+# Source CUDA init script if available (home first, repo fallback)
+if [ -f "$HOME/.jzaleski/init/rc3/cuda.bash" ]; then
+  source "$HOME/.jzaleski/init/rc3/cuda.bash";
+elif [ -f "${repo_root}/home/.jzaleski/init/rc3/cuda.bash" ]; then
+  source "${repo_root}/home/.jzaleski/init/rc3/cuda.bash";
+fi
+
+# Gate 3: NVIDIA CUDA availability
+cuda_available="false";
+if [ "${VLLM_FORCE_CUDA:-}" = "true" ]; then
+  cuda_available="true";
+elif [ "${VLLM_FORCE_CUDA:-}" = "false" ]; then
+  cuda_available="false";
+elif command -v nvcc >/dev/null 2>&1 || [ -x "/usr/local/cuda/bin/nvcc" ] || command -v nvidia-smi >/dev/null 2>&1; then
+  cuda_available="true";
+fi
+
+if [ "${cuda_available}" != "true" ]; then
+  echo "NVIDIA CUDA not detected, skipping vLLM setup.";
+  exit 0;
+fi
+
+# Source pyenv init script if available (home first, repo fallback)
+if [ "${dry_run}" = "true" ]; then
+  # Avoid running 'pyenv rehash' during --dry-run to guarantee zero filesystem mutations
+  if [ -d "$HOME/.pyenv/bin" ] && [[ ! "${PATH}" =~ "$HOME/.pyenv/bin" ]]; then
+    export PATH="$HOME/.pyenv/bin:${PATH}";
+  fi
+  if [ -d "$HOME/.pyenv/shims" ] && [[ ! "${PATH}" =~ "$HOME/.pyenv/shims" ]]; then
+    export PATH="$HOME/.pyenv/shims:${PATH}";
+  fi
+else
+  if [ -f "$HOME/.jzaleski/init/rc4/pyenv.bash" ]; then
+    source "$HOME/.jzaleski/init/rc4/pyenv.bash";
+  elif [ -f "${repo_root}/home/.jzaleski/init/rc4/pyenv.bash" ]; then
+    source "${repo_root}/home/.jzaleski/init/rc4/pyenv.bash";
+  fi
+fi
+
+python_bin="$(find_python)";
+validate_python_version "${python_bin}";
+
+VLLM_VENV_DIR="${VLLM_VENV_DIR:-"$HOME/.local/share/vllm/venv"}";
+
+if [ -n "${VLLM_WHEEL_URL:-}" ]; then
+  install_mode="direct wheel (${VLLM_WHEEL_URL})";
+elif [ -n "${VLLM_VERSION:-}" ]; then
+  install_mode="pinned version (${VLLM_VERSION})";
+else
+  install_mode="VLLM_USE_NIGHTLY=${VLLM_USE_NIGHTLY:-auto} (PyPI >=0.36.0 else ${VLLM_NIGHTLY_INDEX_URL:-https://wheels.vllm.ai/nightly})";
+fi
+
+if [ "${VLLM_SKIP_FLASHINFER_KERNELS:-}" = "true" ]; then
+  flashinfer_plan="skip (VLLM_SKIP_FLASHINFER_KERNELS=true)";
+else
+  flashinfer_plan="${VLLM_VENV_DIR}/bin/flashinfer download-kernels (non-fatal)";
+fi
+
+if [ "${dry_run}" = "true" ]; then
+  echo "Dry run — planned vLLM setup:";
+  echo "  Python binary:      ${python_bin}";
+  echo "  Virtualenv dir:     ${VLLM_VENV_DIR}";
+  echo "  Install mode:       ${install_mode}";
+  echo "  FlashInfer preload: ${flashinfer_plan}";
+  echo "  Symlink:            $HOME/.local/bin/vllm -> ${VLLM_VENV_DIR}/bin/vllm";
+  exit 0;
+fi
+
+# Configure shell init for .jzaleskirc if it exists (matching bin/configure-llama-dot-cpp)
+if [ -e "$HOME/.jzaleskirc" ] || [ -e "${repo_root}/home/.jzaleskirc" ]; then
+  for shell_init_script in "$HOME/.bashrc" "$HOME/.zshrc"; do
+    if [ ! -e "${shell_init_script}" ]; then
+      touch "${shell_init_script}";
+    fi
+
+    if ! grep "source \$HOME/.jzaleskirc" "${shell_init_script}" > /dev/null 2>&1; then
+      echo -e "\n# _jzaleski_ specific initialization\n[[ -e \"\$HOME/.jzaleskirc\" ]] && JZALESKI_BASE_PATH=\$PATH source \$HOME/.jzaleskirc;" >> "${shell_init_script}";
+    fi
+  done
+fi
+
+# Create isolated virtual environment if missing
+if [ ! -x "${VLLM_VENV_DIR}/bin/python" ]; then
+  echo "Creating vLLM virtual environment at ${VLLM_VENV_DIR} ...";
+  mkdir -p "$(dirname "${VLLM_VENV_DIR}")";
+  "${python_bin}" -m venv "${VLLM_VENV_DIR}";
+else
+  echo "Using existing vLLM virtual environment at ${VLLM_VENV_DIR} ...";
+fi
+
+echo "Upgrading pip in ${VLLM_VENV_DIR} ...";
+"${VLLM_VENV_DIR}/bin/pip" install --upgrade pip;
+
+echo "Resolving vLLM install target (${install_mode}) ...";
+install_target="$(resolve_vllm_spec "${python_bin}")";
+echo "Installing vLLM target: ${install_target}";
+"${VLLM_VENV_DIR}/bin/pip" install --upgrade "${install_target}";
+
+if [ "${VLLM_SKIP_FLASHINFER_KERNELS:-}" != "true" ]; then
+  if [ -x "${VLLM_VENV_DIR}/bin/flashinfer" ]; then
+    echo "Preloading FlashInfer kernels...";
+    if ! "${VLLM_VENV_DIR}/bin/flashinfer" download-kernels; then
+      echo "Warning: FlashInfer kernel preload failed; continuing (kernels will download on first run)." >&2;
+    fi
+  fi
+else
+  echo "VLLM_SKIP_FLASHINFER_KERNELS=true, skipping FlashInfer kernel preload.";
+fi
+
+mkdir -p "$HOME/.local/bin";
+ln -sf "${VLLM_VENV_DIR}/bin/vllm" "$HOME/.local/bin/vllm";
+echo "Installed symlink: $HOME/.local/bin/vllm -> ${VLLM_VENV_DIR}/bin/vllm";
+
+echo "vLLM setup complete:";
+if [ -x "$HOME/.local/bin/vllm" ]; then
+  "$HOME/.local/bin/vllm" --version || true;
+fi
