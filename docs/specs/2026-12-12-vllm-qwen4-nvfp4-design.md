@@ -88,11 +88,12 @@ bin/run-model multi --vllm
 
 ### Component 1: `bin/configure-vllm`
 
-- **Gates (evaluated in order):**
+- **Gates (evaluated in order, before any shell-init or filesystem mutations):**
   1. CLI parsing: supports `-h/--help` and `--dry-run` (prints planned Python binary, venv path, install mode, FlashInfer kernel preload, and `~/.local/bin/vllm` symlink without network calls or filesystem mutations, then exits `0`).
-  2. `EXTENDED_BOOTSTRAP`: if unset/empty, logs skip message and exits `0` (identical to `bin/configure-llama-dot-cpp`).
-  3. OS & CUDA check: if `uname -s` is not `Linux`, logs skip message and exits `0`. If neither `nvcc`, `/usr/local/cuda/bin/nvcc`, nor `nvidia-smi` is present, logs skip message and exits `0` (overridable for testing via `VLLM_FORCE_CUDA=true`).
-- **Shell init:** Sources `rc3/cuda.bash` and `rc4/pyenv.bash` if present (home first, repo fallback); ensures `.jzaleskirc` sourcing in `~/.bashrc` and `~/.zshrc` (unless `--dry-run`).
+  2. OS check (`Linux`-only): checks `os_type="${VLLM_UNAME_S:-"$(uname -s)"}"`; if not `Linux` (e.g., `Darwin`), logs skip message and exits `0` immediately with zero side effects on macOS hosts.
+  3. `EXTENDED_BOOTSTRAP`: if unset/empty, logs skip message and exits `0` (identical to `bin/configure-llama-dot-cpp`).
+  4. CUDA check: if neither `nvcc`, `/usr/local/cuda/bin/nvcc`, nor `nvidia-smi` is present, logs skip message and exits `0` (overridable for testing via `VLLM_FORCE_CUDA=true`).
+- **Shell init (Linux + `EXTENDED_BOOTSTRAP` + CUDA only):** Sources `rc3/cuda.bash` and `rc4/pyenv.bash` if present (home first, repo fallback); ensures `.jzaleskirc` sourcing in `~/.bashrc` and `~/.zshrc` (unless `--dry-run`).
 - **Venv creation:**
   - `VLLM_VENV_DIR="${VLLM_VENV_DIR:-"$HOME/.local/share/vllm/venv"}"`
   - Locates Python via `VLLM_PYTHON` override → `pyenv which python3` → `python3`, verifying `3.11 <= version < 3.15`.
@@ -195,6 +196,7 @@ Offline, deterministic Bash test harness (no GPU or network access required) mat
    - `--download-only` downloads, creates sentinel, and does NOT invoke `vllm`.
 5. Error cases: `text --vllm`, `transcription --vllm`, `multi --vllm --cli`, `--download-only` without `--vllm`, `--download-only` on local path, missing `vllm` binary.
 6. `bin/configure-vllm`:
+   - Exits `0` with skip notice on non-Linux hosts (`VLLM_UNAME_S=Darwin`, even with `EXTENDED_BOOTSTRAP=true`).
    - Exits `0` with skip notice when `EXTENDED_BOOTSTRAP` is unset.
    - `--dry-run` with `EXTENDED_BOOTSTRAP=true` and `VLLM_FORCE_CUDA=true` prints planned venv path and `~/.local/bin/vllm` symlink without network calls or filesystem mutations.
    - `bin/bootstrap` contains `configure-vllm` in `bin_scripts`.
