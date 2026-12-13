@@ -171,6 +171,7 @@ class WhisperRequestHandler(BaseHTTPRequestHandler):
         audio_file_path = None
         temp_files_to_clean = []
         language = None
+        word_timestamps = False
 
         try:
             if "multipart/form-data" in content_type:
@@ -201,6 +202,14 @@ class WhisperRequestHandler(BaseHTTPRequestHandler):
                         lang_val = part.get_payload(decode=True).decode("utf-8").strip()
                         if lang_val:
                             language = lang_val
+                    elif name in ("timestamp_granularities[]", "timestamp_granularities"):
+                        gran_val = part.get_payload(decode=True).decode("utf-8").strip().lower()
+                        if "word" in gran_val:
+                            word_timestamps = True
+                    elif name == "word_timestamps":
+                        wt_val = part.get_payload(decode=True).decode("utf-8").strip().lower()
+                        if wt_val in ("true", "1", "yes"):
+                            word_timestamps = True
 
             elif "application/json" in content_type:
                 json_data = json.loads(body.decode("utf-8"))
@@ -212,6 +221,18 @@ class WhisperRequestHandler(BaseHTTPRequestHandler):
                 if path_val and os.path.isfile(path_val):
                     audio_file_path = path_val
                 language = json_data.get("language")
+                raw_wt = json_data.get("word_timestamps")
+                if isinstance(raw_wt, bool):
+                    word_timestamps = raw_wt
+                elif isinstance(raw_wt, str) and raw_wt.strip().lower() in ("true", "1", "yes"):
+                    word_timestamps = True
+                raw_gran = json_data.get("timestamp_granularities")
+                if isinstance(raw_gran, list) and any(
+                    str(g).strip().lower() == "word" for g in raw_gran
+                ):
+                    word_timestamps = True
+                elif isinstance(raw_gran, str) and "word" in raw_gran.lower():
+                    word_timestamps = True
 
             else:
                 self.send_json_response(
@@ -241,6 +262,8 @@ class WhisperRequestHandler(BaseHTTPRequestHandler):
                 }
                 if language:
                     transcribe_kwargs["language"] = language
+                if word_timestamps:
+                    transcribe_kwargs["word_timestamps"] = True
 
                 # Explicitly disable FP16 when running on CPU to avoid UserWarning
                 # from Whisper ("FP16 is not supported on CPU; using FP32 instead")
@@ -261,16 +284,35 @@ class WhisperRequestHandler(BaseHTTPRequestHandler):
                 self.log_message("Transcription completed in %.2fs", elapsed)
 
             segments = []
+            all_words = []
             for i, seg in enumerate(result.get("segments", [])):
-                segments.append(
-                    {
-                        "id": seg.get("id", i),
-                        "start": float(seg.get("start", 0.0)),
-                        "end": float(seg.get("end", 0.0)),
-                        "text": str(seg.get("text", "")).strip(),
-                        "avg_logprob": float(seg.get("avg_logprob", 0.0)),
-                    }
-                )
+                seg_entry = {
+                    "id": seg.get("id", i),
+                    "start": float(seg.get("start", 0.0)),
+                    "end": float(seg.get("end", 0.0)),
+                    "text": str(seg.get("text", "")).strip(),
+                    "avg_logprob": float(seg.get("avg_logprob", 0.0)),
+                }
+                raw_words = seg.get("words")
+                if isinstance(raw_words, list):
+                    parsed_words = []
+                    for w in raw_words:
+                        if not isinstance(w, dict):
+                            continue
+                        w_text = str(w.get("word", "")).strip()
+                        if not w_text:
+                            continue
+                        w_entry = {
+                            "word": w_text,
+                            "start": float(w.get("start", 0.0)),
+                            "end": float(w.get("end", 0.0)),
+                        }
+                        if w.get("probability") is not None:
+                            w_entry["probability"] = float(w["probability"])
+                        parsed_words.append(w_entry)
+                        all_words.append(w_entry)
+                    seg_entry["words"] = parsed_words
+                segments.append(seg_entry)
 
             resp_payload = {
                 "text": str(result.get("text", "")).strip(),
@@ -278,6 +320,8 @@ class WhisperRequestHandler(BaseHTTPRequestHandler):
                 "duration": segments[-1]["end"] if segments else 0.0,
                 "segments": segments,
             }
+            if word_timestamps or all_words:
+                resp_payload["words"] = all_words
 
             self.send_json_response(200, resp_payload)
 

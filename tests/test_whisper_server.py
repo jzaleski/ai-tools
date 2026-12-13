@@ -491,6 +491,113 @@ class TestWhisperTranscriptionHandling(unittest.TestCase):
             if os.path.exists(local_path):
                 os.remove(local_path)
 
+    def test_do_post_multipart_word_timestamps_granularity(self):
+        handler = MagicMock(spec=ws.WhisperRequestHandler)
+        handler.path = "/v1/audio/transcriptions"
+        boundary = "----WebKitFormBoundaryWordTs"
+        body = (
+            f"--{boundary}\r\n"
+            f'Content-Disposition: form-data; name="file"; filename="test.wav"\r\n'
+            f"Content-Type: audio/wav\r\n\r\n"
+            f"dummy audio data\r\n"
+            f"--{boundary}\r\n"
+            f'Content-Disposition: form-data; name="response_format"\r\n\r\n'
+            f"verbose_json\r\n"
+            f"--{boundary}\r\n"
+            f'Content-Disposition: form-data; name="timestamp_granularities[]"\r\n\r\n'
+            f"word\r\n"
+            f"--{boundary}--\r\n"
+        ).encode("utf-8")
+        handler.headers = {
+            "Content-Type": f"multipart/form-data; boundary={boundary}",
+            "Content-Length": str(len(body)),
+        }
+        handler.rfile = io.BytesIO(body)
+
+        ws.current_device = "cuda"
+        mock_model = MagicMock()
+        mock_model.device = ws.torch.device("cuda")
+        mock_model.transcribe.return_value = {
+            "text": "Hello world",
+            "language": "en",
+            "segments": [
+                {
+                    "id": 0,
+                    "start": 0.0,
+                    "end": 1.2,
+                    "text": " Hello world",
+                    "avg_logprob": -0.15,
+                    "words": [
+                        {"word": " Hello", "start": 0.0, "end": 0.5, "probability": 0.98},
+                        {"word": " world", "start": 0.6, "end": 1.2, "probability": 0.95},
+                    ],
+                }
+            ],
+        }
+        ws.model = mock_model
+
+        ws.WhisperRequestHandler.do_POST(handler)
+
+        self.assertTrue(mock_model.transcribe.call_args[1].get("word_timestamps"))
+        status_code, data = handler.send_json_response.call_args[0]
+        self.assertEqual(status_code, 200)
+        self.assertEqual(len(data["segments"]), 1)
+        self.assertEqual(len(data["segments"][0]["words"]), 2)
+        self.assertEqual(data["segments"][0]["words"][0]["word"], "Hello")
+        self.assertEqual(data["segments"][0]["words"][0]["start"], 0.0)
+        self.assertEqual(data["segments"][0]["words"][0]["end"], 0.5)
+        self.assertAlmostEqual(data["segments"][0]["words"][0]["probability"], 0.98)
+        self.assertEqual(len(data["words"]), 2)
+        self.assertEqual(data["words"][1]["word"], "world")
+
+    def test_do_post_json_word_timestamps_flag(self):
+        with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as tmp_audio:
+            tmp_audio.write(b"dummy local audio")
+            local_path = tmp_audio.name
+
+        try:
+            handler = MagicMock(spec=ws.WhisperRequestHandler)
+            handler.path = "/v1/audio/transcriptions"
+            body = json.dumps({"path": local_path, "word_timestamps": True}).encode("utf-8")
+            handler.headers = {
+                "Content-Type": "application/json",
+                "Content-Length": str(len(body)),
+            }
+            handler.rfile = io.BytesIO(body)
+
+            ws.current_device = "cuda"
+            mock_model = MagicMock()
+            mock_model.device = ws.torch.device("cuda")
+            mock_model.transcribe.return_value = {
+                "text": "Stop now",
+                "language": "en",
+                "segments": [
+                    {
+                        "id": 0,
+                        "start": 1.0,
+                        "end": 1.8,
+                        "text": "Stop now",
+                        "avg_logprob": -0.1,
+                        "words": [
+                            {"word": "Stop", "start": 1.0, "end": 1.4, "probability": 0.99},
+                            {"word": " now", "start": 1.4, "end": 1.8, "probability": 0.97},
+                        ],
+                    }
+                ],
+            }
+            ws.model = mock_model
+
+            ws.WhisperRequestHandler.do_POST(handler)
+
+            self.assertTrue(mock_model.transcribe.call_args[1].get("word_timestamps"))
+            status_code, data = handler.send_json_response.call_args[0]
+            self.assertEqual(status_code, 200)
+            self.assertEqual(len(data["words"]), 2)
+            self.assertEqual(data["segments"][0]["words"][1]["word"], "now")
+        finally:
+            if os.path.exists(local_path):
+                os.remove(local_path)
+
 
 class TestParseHosts(unittest.TestCase):
     def test_parse_hosts_single_ipv4(self):
