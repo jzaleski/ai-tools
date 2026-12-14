@@ -8,7 +8,7 @@ Unified utilities for running local AI models: `llama-server` for text and multi
 
 All model hosting is unified behind `bin/run-model` with purpose-oriented model aliases:
 - **`jzaleski/text`**: Mistral-Small 3.2 24B Instruct running on port 8080 (default). High-throughput text generation and coding model with Jinja templating, flash attention, self-contained BF16 mmproj support, and speculative decoding via `draft-simple` (when draft model provided) or `ngram-mod` (when requested).
-- **`jzaleski/multi`**: Qwen4-35B-A3B running on port 8080 with a self-contained BF16 multimodal projector (`<tag>.mmproj`, auto-downloaded). Vision-capable model with reasoning preservation (`--reasoning on --reasoning-effort high`), F16 KV cache, and self-contained MTP speculative decoding (`<tag>.mtp`, `draft-mtp`, auto-downloaded). On Linux/CUDA hosts, `bin/run-model multi --vllm` alternatively serves `primitive-ai/Qwen4-35B-A3B-NVFP4A16` as `jzaleski/multi` via vLLM (DGX Spark GB10 tuned: `GPU_MEMORY_UTILIZATION=0.65`, shared INT4 `lm_head`, NVFP4 KV cache, FP8 indexer, MTP-4 speculative decoding, Rust frontend).
+- **`jzaleski/multi`**: Qwen4-35B-A3B running on port 8080 with a self-contained BF16 multimodal projector (`<tag>.mmproj`, auto-downloaded). Vision-capable model with reasoning preservation (`--reasoning on --reasoning-effort high`), F16 KV cache, and self-contained MTP speculative decoding (`<tag>.mtp`, `draft-mtp`, auto-downloaded). On Linux/CUDA hosts, `bin/run-model multi --vllm` alternatively serves `primitive-ai/Qwen4-35B-A3B-NVFP4A16` as `jzaleski/multi` via vLLM (DGX Spark GB10 tuned: `GPU_MEMORY_UTILIZATION=0.60`, shared INT4 `lm_head`, NVFP4 KV cache, FP8 indexer, MTP-4 speculative decoding, Rust frontend).
 - **`jzaleski/transcription`**: Persistent OpenAI-compatible Whisper HTTP server running on port 8765 (`lib/whisper_server.py`). Supports `/v1/audio/transcriptions`, `/health`, and `/v1/models` with hardware-accelerated inference (`cuda` -> `mps` -> `cpu`).
 
 Both LLMs (`text` and `multi`) support standard quantizations (`-q 2|3|4|5|6|8`, defaulting to `4`), universal default context (`65536` tokens, overrideable via `-c / --ctx-size` or `CTX_SIZE`; up to 131072 for `text`, and 262144+ for `multi` depending on available memory), and full unified memory optimizations (`--load-mode mlock`, `--cache-reuse 256`, `--cache-ram -1`). Bind address is controlled by the `HOST` env var (default `127.0.0.1`; set `HOST=0.0.0.0` to expose on the LAN, or `HOST=0.0.0.0,::` for dual-stack IPv4/IPv6). Listen ports default to `8080` (text/multi LLMs) and `8765` (transcription), overrideable via `PORT` or `-p / --port`.
@@ -154,8 +154,8 @@ python3 -m unittest discover -s tests         # Whisper server unit tests + Open
 | `MODEL` | Override model path (text/multi) or Whisper model name | derived from quantization (text/multi), `turbo` (transcription) |
 | `DEVICE` | Compute device for Whisper transcription (`auto`, `mps`, `cuda`, `cpu`) | `auto` |
 | `MODELS_DIR` | Directory for downloaded GGUF and Hugging Face (`--vllm`) models | `~/.cache/models` |
-| `CTX_SIZE` | Context window size in tokens | `65536` (`auto` for `multi --vllm` unless set) |
-| `GPU_MEMORY_UTILIZATION` | vLLM GPU memory fraction for `multi --vllm` | `0.65` |
+| `CTX_SIZE` | Context window size in tokens | `65536` |
+| `GPU_MEMORY_UTILIZATION` | vLLM GPU memory fraction for `multi --vllm` | `0.60` |
 | `N_GPU_LAYERS` | Layers offloaded to GPU | `-1` (all) |
 | `THREADS` | CPU threads for inference | `8` |
 
@@ -181,7 +181,7 @@ Model-specific parameters (quantization, context size, sampling settings, etc.) 
     └──────────────────────┘ └──────────────────────┘       └──────────────────────────┘
 ```
 
-On Linux/CUDA hosts (DGX Spark GB10), `bin/run-model multi --vllm` forks the `multi` launcher to `vllm serve` for `primitive-ai/Qwen4-35B-A3B-NVFP4A16` under the same `jzaleski/multi` alias (`GPU_MEMORY_UTILIZATION=0.65`, shared INT4 `lm_head`, NVFP4 KV cache, FP8 indexer, MTP-4 speculative decoding, Rust frontend; `HOST="0.0.0.0,::"` normalizes to `--host ::`).
+On Linux/CUDA hosts (DGX Spark GB10), `bin/run-model multi --vllm` forks the `multi` launcher to `vllm serve` for `primitive-ai/Qwen4-35B-A3B-NVFP4A16` under the same `jzaleski/multi` alias (`GPU_MEMORY_UTILIZATION=0.60`, shared INT4 `lm_head`, NVFP4 KV cache, FP8 indexer, MTP-4 speculative decoding, Rust frontend; `HOST="0.0.0.0,::"` normalizes to `--host ::`).
 
 ---
 

@@ -136,7 +136,7 @@ Options:
   -H, --host <host>                 Host interface to bind to (default: 127.0.0.1 or HOST)
   -p, --port <port>                 Port to listen on (default: 8080 text/multi, 8765 transcription or PORT)
   -m, --model <path|name>           Override model path (text/multi) or Whisper model (default: turbo or MODEL)
-  -c, --ctx-size <size>             Context window size in tokens (default: 65536 or CTX_SIZE; auto for --vllm)
+  -c, --ctx-size <size>             Context window size in tokens (default: 65536 or CTX_SIZE)
   -ngl, --n-gpu-layers <n>          Number of layers to offload to GPU (default: -1 or N_GPU_LAYERS)
   -t, --threads <n>                 Number of CPU threads to use (default: 8 or THREADS)
   --temp <temp>                     Sampling temperature (default: 0.15 text, 1.0 multi)
@@ -162,7 +162,7 @@ Options:
   --dry-run                         Print the command without executing
   --cli                             Run interactive llama-cli instead of llama-server (text, multi)
   --vllm                            Serve 'multi' via vLLM (Qwen4-35B-A3B NVFP4A16, Linux/CUDA)
-  --gpu-memory-utilization <frac>   vLLM GPU memory fraction (default: 0.65 or GPU_MEMORY_UTILIZATION)
+  --gpu-memory-utilization <frac>   vLLM GPU memory fraction (default: 0.60 or GPU_MEMORY_UTILIZATION)
   --download-only                   Download/verify Hugging Face model for --vllm and exit
   --purpose <purpose>               Explicit purpose (text, multi, transcription)
   --text, --multi, --transcription  Shorthand purpose flags
@@ -201,7 +201,7 @@ device_cli="";
 cli_mode="false";
 dry_run="false";
 use_vllm="false";
-gpu_memory_utilization="${GPU_MEMORY_UTILIZATION:-"0.65"}";
+gpu_memory_utilization="${GPU_MEMORY_UTILIZATION:-"0.60"}";
 download_only="false";
 extra_args=();
 load_mode="${LOAD_MODE:-"mmap"}";
@@ -787,10 +787,7 @@ if [[ "${purpose}" == "multi" ]]; then
     HF_BIN="${HF_BIN:-"$(find_hf)"}";
     port="${port:-${PORT:-8080}}";
     alias_name="jzaleski/multi";
-    vllm_ctx_size="auto";
-    if [[ "${ctx_size_set}" == "true" ]]; then
-      vllm_ctx_size="${ctx_size}";
-    fi
+    vllm_ctx_size="${ctx_size}";
 
     if [[ "${host}" == "0.0.0.0,::" || "${host}" == "::,0.0.0.0" ]]; then
       echo "Notice: normalizing HOST='${host}' to '::' for vLLM dual-stack bind." >&2;
