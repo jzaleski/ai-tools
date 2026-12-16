@@ -4,6 +4,7 @@ set -e;
 
 repo_root="${repo_root:-"$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"}";
 VLLM_VENV_DIR="${VLLM_VENV_DIR:-"$HOME/.local/share/vllm/venv"}";
+VLLM_VENV_DIR="${VLLM_VENV_DIR/#\~/$HOME}";
 
 find_vllm() {
   if [[ -x "$HOME/.local/bin/vllm" ]]; then
@@ -101,15 +102,9 @@ run_vllm_backend() {
 
   if [[ -n "${VLLM_CHAT_TEMPLATE:-}" ]]; then
     chat_template_path="${VLLM_CHAT_TEMPLATE/#\~/$HOME}";
-  elif [[ "${vllm_os}" == "Darwin" ]]; then
-    if [[ "${using_default_model}" == "true" ]]; then
-      chat_template_path="${local_model_dir}/${chat_template_file}";
-      need_template_download="true";
-    elif [[ -f "${local_model_dir}/chat_template.jinja" ]]; then
-      chat_template_path="${local_model_dir}/chat_template.jinja";
-    elif [[ -f "${local_model_dir}/${chat_template_file}" ]]; then
-      chat_template_path="${local_model_dir}/${chat_template_file}";
-    fi
+  elif [[ "${vllm_os}" == "Darwin" && "${using_default_model}" == "true" ]]; then
+    chat_template_path="${local_model_dir}/${chat_template_file}";
+    need_template_download="true";
   fi
 
   if [[ "${is_local_model}" != "true" ]]; then
@@ -157,6 +152,14 @@ run_vllm_backend() {
         fi
       fi
       exit 0;
+    fi
+  fi
+
+  if [[ "${vllm_os}" == "Darwin" && -z "${chat_template_path}" && "${using_default_model}" == "false" && -z "${VLLM_CHAT_TEMPLATE:-}" ]]; then
+    if [[ -f "${local_model_dir}/chat_template.jinja" ]]; then
+      chat_template_path="${local_model_dir}/chat_template.jinja";
+    elif [[ -f "${local_model_dir}/${chat_template_file}" ]]; then
+      chat_template_path="${local_model_dir}/${chat_template_file}";
     fi
   fi
 

@@ -1289,7 +1289,7 @@ for ((i=0; i<${#args[@]}; i++)); do
   fi
 done
 if [[ -n "${target_file}" ]]; then
-  if [[ "${STUB_HF_FAIL:-0}" == "1" ]]; then
+  if [[ "${STUB_HF_FAIL:-0}" == "1" || "${STUB_HF_FAIL_ON_FILE:-0}" == "1" ]]; then
     echo "Simulated hf download failure" >&2;
     exit 1;
   fi
@@ -1302,6 +1302,9 @@ fi
 if [[ -n "${local_dir}" ]]; then
   mkdir -p "${local_dir}";
   echo '{"model_type":"qwen4_moe"}' > "${local_dir}/config.json";
+  if [[ "${STUB_HF_WRITE_CHAT_TEMPLATE:-0}" == "1" ]]; then
+    echo "{{ messages }}" > "${local_dir}/chat_template.jinja";
+  fi
 fi
 if [[ "${STUB_HF_FAIL:-0}" == "1" ]]; then
   echo "Simulated hf download failure" >&2;
@@ -1597,6 +1600,106 @@ else
   echo "  [FAIL] Darwin stale sentinel with failing hf unexpectedly invoked vllm: '${vllm_log_content}'";
   FAILED=$((FAILED + 1));
 fi
+
+# 15h: First-run custom HF repo with chat_template.jinja auto-detected immediately on Darwin
+echo "Test 15h: bin/run-model multi --vllm Darwin first-run custom HF repo chat_template.jinja auto-detection";
+custom_hf_models="${TEST_TMP_DIR}/darwin-custom-hf";
+custom_hf_dir="${custom_hf_models}/custom-org/custom-model";
+: > "${hf_log}";
+: > "${vllm_log}";
+set +e;
+output=$(
+  env -u VLLM_CHAT_TEMPLATE \
+  MODELS_DIR="${custom_hf_models}" HF_BIN="${stub_hf}" VLLM_BIN="${stub_vllm}" \
+  VLLM_UNAME_S=Darwin VLLM_UNAME_M=arm64 STUB_HF_LOG="${hf_log}" STUB_VLLM_LOG="${vllm_log}" \
+  STUB_HF_WRITE_CHAT_TEMPLATE=1 \
+  "${RUN_MODEL}" multi --vllm -m custom-org/custom-model 2>&1
+);
+status=$?;
+set -e;
+hf_log_content="$(cat "${hf_log}")";
+vllm_log_content="$(cat "${vllm_log}")";
+assert_exit_code 0 "${status}" "First-run custom HF repo exits with code 0";
+assert_contains "${hf_log_content}" "download custom-org/custom-model --local-dir ${custom_hf_dir}" "First-run custom HF repo invokes hf download";
+assert_exists "${custom_hf_dir}/chat_template.jinja" "First-run custom HF repo creates chat_template.jinja";
+assert_exists "${custom_hf_dir}/.download-complete" "First-run custom HF repo writes .download-complete sentinel";
+assert_contains "${vllm_log_content}" "--chat-template ${custom_hf_dir}/chat_template.jinja" "First-run custom HF repo passes auto-detected --chat-template to vllm";
+
+: > "${hf_log}";
+: > "${vllm_log}";
+set +e;
+output=$(
+  env -u VLLM_CHAT_TEMPLATE \
+  MODELS_DIR="${custom_hf_models}" HF_BIN="${stub_hf}" VLLM_BIN="${stub_vllm}" \
+  VLLM_UNAME_S=Darwin VLLM_UNAME_M=arm64 STUB_HF_LOG="${hf_log}" STUB_VLLM_LOG="${vllm_log}" \
+  "${RUN_MODEL}" multi --vllm -m custom-org/custom-model 2>&1
+);
+status=$?;
+set -e;
+hf_log_content="$(cat "${hf_log}")";
+vllm_log_content="$(cat "${vllm_log}")";
+assert_exit_code 0 "${status}" "Second-run custom HF repo exits with code 0";
+if [[ -z "${hf_log_content}" ]]; then
+  echo "  [PASS] Second-run custom HF repo skips hf download";
+  PASSED=$((PASSED + 1));
+else
+  echo "  [FAIL] Second-run custom HF repo unexpectedly invoked hf: '${hf_log_content}'";
+  FAILED=$((FAILED + 1));
+fi
+assert_contains "${vllm_log_content}" "--chat-template ${custom_hf_dir}/chat_template.jinja" "Second-run custom HF repo matches first-run --chat-template";
+
+# 15i: Darwin first-run partial two-step download failure (model succeeds, template fails)
+echo "Test 15i: bin/run-model multi --vllm Darwin partial two-step download failure";
+partial_fail_models="${TEST_TMP_DIR}/darwin-partial-fail";
+partial_fail_dir="${partial_fail_models}/mlx-community/Qwen4-35B-A3B-oQ4e-mtp";
+: > "${hf_log}";
+: > "${vllm_log}";
+set +e;
+output=$(
+  env -u VLLM_CHAT_TEMPLATE \
+  MODELS_DIR="${partial_fail_models}" HF_BIN="${stub_hf}" VLLM_BIN="${stub_vllm}" \
+  VLLM_UNAME_S=Darwin VLLM_UNAME_M=arm64 STUB_HF_LOG="${hf_log}" STUB_VLLM_LOG="${vllm_log}" \
+  STUB_HF_FAIL_ON_FILE=1 \
+  "${RUN_MODEL}" multi --vllm 2>&1
+);
+status=$?;
+set -e;
+hf_log_content="$(cat "${hf_log}")";
+vllm_log_content="$(cat "${vllm_log}")";
+assert_exit_code 1 "${status}" "Darwin partial two-step failure exits with code 1";
+assert_contains "${hf_log_content}" "download mlx-community/Qwen4-35B-A3B-oQ4e-mtp --local-dir ${partial_fail_dir}" "Darwin partial failure ran model download first";
+assert_contains "${hf_log_content}" "download Qwen/Qwen4-35B-A3B tokenizer-compat/chat_template.jinja --local-dir ${partial_fail_dir}" "Darwin partial failure attempted chat template download";
+assert_exists "${partial_fail_dir}/config.json" "Darwin partial failure left downloaded model config.json";
+assert_not_exists "${partial_fail_dir}/.download-complete" "Darwin partial failure does NOT write .download-complete sentinel";
+assert_not_exists "${partial_fail_dir}/tokenizer-compat/chat_template.jinja" "Darwin partial failure did not create chat template";
+if [[ -z "${vllm_log_content}" ]]; then
+  echo "  [PASS] Darwin partial two-step failure does not invoke vllm";
+  PASSED=$((PASSED + 1));
+else
+  echo "  [FAIL] Darwin partial two-step failure unexpectedly invoked vllm: '${vllm_log_content}'";
+  FAILED=$((FAILED + 1));
+fi
+
+# 15j: Tilde expansion on VLLM_VENV_DIR
+echo "Test 15j: bin/run-model multi --vllm expands leading ~ in VLLM_VENV_DIR";
+tilde_venv_home="${TEST_TMP_DIR}/tilde-venv-home";
+mkdir -p "${tilde_venv_home}/my-vllm-venv/bin";
+cat > "${tilde_venv_home}/my-vllm-venv/bin/vllm" <<'EOF'
+#!/usr/bin/env bash
+exit 0;
+EOF
+chmod +x "${tilde_venv_home}/my-vllm-venv/bin/vllm";
+set +e;
+output=$(
+  env -u VLLM_BIN \
+  HOME="${tilde_venv_home}" VLLM_VENV_DIR="~/my-vllm-venv" \
+  VLLM_UNAME_S=Darwin VLLM_UNAME_M=arm64 \
+  "${RUN_MODEL}" multi --vllm --dry-run 2>&1
+);
+status=$?;
+set -e;
+assert_exit_code 0 "${status}" "Tilde VLLM_VENV_DIR --dry-run exits with code 0";
+assert_contains "${output}" "${tilde_venv_home}/my-vllm-venv/bin/vllm serve" "Expands ~ in VLLM_VENV_DIR when resolving vllm binary";
 
 # Test 16: Error cases
 echo "Test 16: bin/run-model --vllm error cases";
