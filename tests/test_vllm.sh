@@ -872,7 +872,7 @@ assert_exit_code 0 "${status}" "Fixture I2 exits with code 0";
 assert_contains "${output}" "cp${py_mm}-cp${py_mm}" "Fixture I2 accepts higher-version wheel matching target cp${py_mm}";
 
 # =============================================================================
-# Section 2: bin/run-model multi --vllm
+# Section 2: bin/run-model multi --vllm & lib/run-model-*.sh modular backends
 # =============================================================================
 
 # Test 9: bin/run-model --help documents --vllm, --gpu-memory-utilization, --download-only
@@ -886,13 +886,19 @@ assert_contains "${output}" "--vllm" "Help documents --vllm";
 assert_contains "${output}" "--gpu-memory-utilization" "Help documents --gpu-memory-utilization";
 assert_contains "${output}" "--download-only" "Help documents --download-only";
 
-# Test 10: bin/run-model multi --vllm --dry-run defaults
-echo "Test 10: bin/run-model multi --vllm --dry-run defaults";
+# Test 9b: Modular backend runner scripts exist under lib/
+echo "Test 9b: Modular backend scripts exist under lib/";
+assert_exists "${REPO_ROOT}/lib/run-model-llama-dot-cpp.sh" "lib/run-model-llama-dot-cpp.sh exists";
+assert_exists "${REPO_ROOT}/lib/run-model-vllm.sh" "lib/run-model-vllm.sh exists";
+assert_exists "${REPO_ROOT}/lib/run-model-whisper.sh" "lib/run-model-whisper.sh exists";
+
+# Test 10: bin/run-model multi --vllm --dry-run defaults (Linux/CUDA)
+echo "Test 10: bin/run-model multi --vllm --dry-run defaults (Linux/CUDA)";
 default_models_dir="${TEST_TMP_DIR}/default-models";
 set +e;
 output=$(
-  env -u HOST -u PORT -u CTX_SIZE -u GPU_MEMORY_UTILIZATION -u MODEL -u VLLM_USE_RUST_FRONTEND -u VLLM_ENGINE_READY_TIMEOUT_S \
-  MODELS_DIR="${default_models_dir}" \
+  env -u HOST -u PORT -u CTX_SIZE -u GPU_MEMORY_UTILIZATION -u MODEL -u VLLM_USE_RUST_FRONTEND -u VLLM_ENGINE_READY_TIMEOUT_S -u VLLM_TOOL_CALL_PARSER -u VLLM_REASONING_PARSER -u VLLM_CHAT_TEMPLATE \
+  MODELS_DIR="${default_models_dir}" VLLM_UNAME_S=Linux \
   "${RUN_MODEL}" multi --vllm --dry-run 2>&1
 );
 status=$?;
@@ -922,11 +928,43 @@ assert_contains "${output}" '"method":"mtp"' "Includes MTP speculative method";
 assert_contains "${output}" '"num_speculative_tokens":4' "Includes 4 speculative tokens";
 assert_contains "${output}" '"index_share_for_mtp_iteration":true' "Includes index_share_for_mtp_iteration";
 
-# Test 11: Dual-stack HOST normalization under --vllm
-echo "Test 11: bin/run-model multi --vllm dual-stack HOST normalization";
+# Test 10b: bin/run-model multi --vllm --dry-run defaults (Darwin arm64 / vllm-metal)
+echo "Test 10b: bin/run-model multi --vllm --dry-run defaults (Darwin arm64)";
+set +e;
+output=$(
+  env -u HOST -u PORT -u CTX_SIZE -u GPU_MEMORY_UTILIZATION -u MODEL -u VLLM_USE_RUST_FRONTEND -u VLLM_ENGINE_READY_TIMEOUT_S -u VLLM_TOOL_CALL_PARSER -u VLLM_REASONING_PARSER -u VLLM_CHAT_TEMPLATE \
+  MODELS_DIR="${default_models_dir}" VLLM_UNAME_S=Darwin VLLM_UNAME_M=arm64 \
+  "${RUN_MODEL}" multi --vllm --dry-run 2>&1
+);
+status=$?;
+set -e;
+assert_exit_code 0 "${status}" "Darwin arm64 --dry-run exits with code 0";
+assert_contains "${output}" "VLLM_ENGINE_READY_TIMEOUT_S=1800" "Darwin sets VLLM_ENGINE_READY_TIMEOUT_S=1800";
+assert_contains "${output}" "serve ${default_models_dir}/mlx-community/Qwen4-35B-A3B-oQ4e-mtp" "Darwin serves mlx-community/Qwen4-35B-A3B-oQ4e-mtp under MODELS_DIR";
+assert_contains "${output}" "--served-model-name jzaleski/multi" "Darwin serves under alias jzaleski/multi";
+assert_contains "${output}" "--host 127.0.0.1" "Darwin defaults to host 127.0.0.1";
+assert_contains "${output}" "--port 8080" "Darwin defaults to port 8080";
+assert_contains "${output}" "--trust-remote-code" "Darwin includes --trust-remote-code";
+assert_contains "${output}" "--tensor-parallel-size 1" "Darwin includes --tensor-parallel-size 1";
+assert_contains "${output}" "--max-model-len 65536" "Darwin defaults --max-model-len to 65536";
+assert_contains "${output}" "--gpu-memory-utilization 0.60" "Darwin defaults --gpu-memory-utilization to 0.60";
+assert_contains "${output}" "--enable-auto-tool-choice" "Darwin includes --enable-auto-tool-choice";
+assert_contains "${output}" "--tool-call-parser qwen3_coder" "Darwin defaults --tool-call-parser to qwen3_coder";
+assert_contains "${output}" "--reasoning-parser qwen3" "Darwin defaults --reasoning-parser to qwen3";
+assert_contains "${output}" "--chat-template ${default_models_dir}/mlx-community/Qwen4-35B-A3B-oQ4e-mtp/tokenizer-compat/chat_template.jinja" "Darwin sets default --chat-template inside checkpoint dir";
+assert_not_contains "${output}" "VLLM_USE_RUST_FRONTEND=" "Darwin does not set VLLM_USE_RUST_FRONTEND by default";
+assert_not_contains "${output}" "--enable-prefix-caching" "Darwin omits --enable-prefix-caching";
+assert_not_contains "${output}" "--disable-flashinfer-autotune" "Darwin omits --disable-flashinfer-autotune";
+assert_not_contains "${output}" "--kv-cache-dtype nvfp4" "Darwin omits --kv-cache-dtype nvfp4";
+assert_not_contains "${output}" "--attention-config.indexer_kv_dtype" "Darwin omits --attention-config.indexer_kv_dtype";
+assert_not_contains "${output}" "--quantization-config" "Darwin omits --quantization-config";
+assert_not_contains "${output}" "--speculative-config" "Darwin omits --speculative-config";
+
+# Test 11: Dual-stack HOST normalization under --vllm (Linux)
+echo "Test 11: bin/run-model multi --vllm dual-stack HOST normalization (Linux)";
 stderr_file="${TEST_TMP_DIR}/dualstack1.err";
 set +e;
-output=$(HOST="0.0.0.0,::" "${RUN_MODEL}" multi --vllm --dry-run 2>"${stderr_file}");
+output=$(HOST="0.0.0.0,::" VLLM_UNAME_S=Linux "${RUN_MODEL}" multi --vllm --dry-run 2>"${stderr_file}");
 status=$?;
 set -e;
 stderr_out="$(cat "${stderr_file}")";
@@ -937,7 +975,7 @@ assert_contains "${stderr_out}" "normalizing HOST='0.0.0.0,::' to '::'" "Logs no
 
 stderr_file2="${TEST_TMP_DIR}/dualstack2.err";
 set +e;
-output=$(HOST="::,0.0.0.0" "${RUN_MODEL}" multi --vllm --dry-run 2>"${stderr_file2}");
+output=$(HOST="::,0.0.0.0" VLLM_UNAME_S=Linux "${RUN_MODEL}" multi --vllm --dry-run 2>"${stderr_file2}");
 status=$?;
 set -e;
 stderr_out2="$(cat "${stderr_file2}")";
@@ -946,10 +984,23 @@ assert_contains "${output}" "--host ::" "Normalizes HOST='::,0.0.0.0' to --host 
 assert_not_contains "${output}" "--host ::,0.0.0.0" "Does not pass comma-separated host ::,0.0.0.0 to vllm";
 assert_contains "${stderr_out2}" "normalizing HOST='::,0.0.0.0' to '::'" "Logs normalization notice to stderr for ::,0.0.0.0";
 
-# Test 12: CLI overrides (-q accepted/ignored, -p, -c, --gpu-memory-utilization, extra args)
-echo "Test 12: bin/run-model multi --vllm CLI overrides";
+# Test 11b: Dual-stack HOST normalization under --vllm (Darwin arm64)
+echo "Test 11b: bin/run-model multi --vllm dual-stack HOST normalization (Darwin arm64)";
+stderr_file_darwin="${TEST_TMP_DIR}/dualstack-darwin.err";
 set +e;
-output=$("${RUN_MODEL}" multi --vllm -q 6 -p 8081 -c 262144 --gpu-memory-utilization 0.80 --dry-run -- --language-model-only 2>&1);
+output=$(HOST="0.0.0.0,::" VLLM_UNAME_S=Darwin VLLM_UNAME_M=arm64 "${RUN_MODEL}" multi --vllm --dry-run 2>"${stderr_file_darwin}");
+status=$?;
+set -e;
+stderr_out_darwin="$(cat "${stderr_file_darwin}")";
+assert_exit_code 0 "${status}" "Darwin HOST='0.0.0.0,::' exits with code 0";
+assert_contains "${output}" "--host ::" "Darwin normalizes HOST='0.0.0.0,::' to --host ::";
+assert_not_contains "${output}" "--host 0.0.0.0,::" "Darwin does not pass comma-separated host 0.0.0.0,:: to vllm";
+assert_contains "${stderr_out_darwin}" "normalizing HOST='0.0.0.0,::' to '::'" "Darwin logs normalization notice to stderr";
+
+# Test 12: CLI overrides (-q accepted/ignored, -p, -c, --gpu-memory-utilization, extra args) (Linux)
+echo "Test 12: bin/run-model multi --vllm CLI overrides (Linux)";
+set +e;
+output=$(VLLM_UNAME_S=Linux "${RUN_MODEL}" multi --vllm -q 6 -p 8081 -c 262144 --gpu-memory-utilization 0.80 --dry-run -- --language-model-only 2>&1);
 status=$?;
 set -e;
 assert_exit_code 0 "${status}" "CLI overrides exit with code 0 (including ignored -q 6)";
@@ -958,21 +1009,78 @@ assert_contains "${output}" "--max-model-len 262144" "Overrides max-model-len to
 assert_contains "${output}" "--gpu-memory-utilization 0.80" "Overrides gpu-memory-utilization to 0.80";
 assert_contains "${output}" "--language-model-only" "Passes through extra args after --";
 
-# Test 12b: Equals-style CLI overrides (--gpu-memory-utilization=..., -c=...)
-echo "Test 12b: bin/run-model multi --vllm equals-style CLI overrides";
+# Test 12b: Equals-style CLI overrides (--gpu-memory-utilization=..., -c=...) (Linux)
+echo "Test 12b: bin/run-model multi --vllm equals-style CLI overrides (Linux)";
 set +e;
-output=$("${RUN_MODEL}" multi --vllm -c=131072 --gpu-memory-utilization=0.82 --dry-run 2>&1);
+output=$(VLLM_UNAME_S=Linux "${RUN_MODEL}" multi --vllm -c=131072 --gpu-memory-utilization=0.82 --dry-run 2>&1);
 status=$?;
 set -e;
 assert_exit_code 0 "${status}" "Equals-style overrides exit with code 0";
 assert_contains "${output}" "--max-model-len 131072" "Parses -c=131072";
 assert_contains "${output}" "--gpu-memory-utilization 0.82" "Parses --gpu-memory-utilization=0.82";
 
-# Test 13: Environment variable overrides
-echo "Test 13: bin/run-model multi --vllm environment overrides";
+# Test 12c: Darwin CLI/env overrides + JSON/spaces in -- <extra args>
+echo "Test 12c: bin/run-model multi --vllm Darwin CLI/env overrides and argv quoting";
+darwin_override_home="${TEST_TMP_DIR}/darwin-override-home";
+mkdir -p "${darwin_override_home}";
 set +e;
 output=$(
-  CTX_SIZE=131072 GPU_MEMORY_UTILIZATION=0.70 PORT=8089 HOST=0.0.0.0 \
+  env -u HOST -u PORT -u CTX_SIZE -u GPU_MEMORY_UTILIZATION -u MODEL -u VLLM_ENGINE_READY_TIMEOUT_S \
+  HOME="${darwin_override_home}" VLLM_UNAME_S=Darwin VLLM_UNAME_M=arm64 \
+  VLLM_TOOL_CALL_PARSER=qwen4 VLLM_REASONING_PARSER=qwen4 \
+  VLLM_CHAT_TEMPLATE="~/custom.jinja" VLLM_USE_RUST_FRONTEND=1 \
+  "${RUN_MODEL}" multi --vllm -p 8082 -c 131072 --gpu-memory-utilization 0.55 --dry-run \
+    -- --additional-config '{"kv_offload": false}' --max-num-seqs 4 2>&1
+);
+status=$?;
+set -e;
+assert_exit_code 0 "${status}" "Darwin CLI/env overrides --dry-run exits with code 0";
+assert_contains "${output}" "VLLM_USE_RUST_FRONTEND=1" "Darwin forwards explicit VLLM_USE_RUST_FRONTEND=1";
+assert_contains "${output}" "--port 8082" "Darwin overrides port to 8082";
+assert_contains "${output}" "--max-model-len 131072" "Darwin overrides max-model-len to 131072";
+assert_contains "${output}" "--gpu-memory-utilization 0.55" "Darwin overrides gpu-memory-utilization to 0.55";
+assert_contains "${output}" "--tool-call-parser qwen4" "Darwin respects VLLM_TOOL_CALL_PARSER=qwen4";
+assert_contains "${output}" "--reasoning-parser qwen4" "Darwin respects VLLM_REASONING_PARSER=qwen4";
+assert_contains "${output}" "--chat-template ${darwin_override_home}/custom.jinja" "Darwin expands tilde in VLLM_CHAT_TEMPLATE";
+assert_contains "${output}" '--additional-config {"kv_offload": false}' "Darwin passes JSON extra arg";
+assert_contains "${output}" "--max-num-seqs 4" "Darwin passes --max-num-seqs 4";
+
+# Stubbed exec argv-quoting verification (ensures JSON arg with spaces is not word-split)
+argv_stub_vllm="${TEST_TMP_DIR}/stub-vllm-argv";
+argv_log="${TEST_TMP_DIR}/stub-vllm-argv.log";
+cat > "${argv_stub_vllm}" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$@" > "${STUB_ARGV_LOG}"
+EOF
+chmod +x "${argv_stub_vllm}";
+darwin_argv_model_dir="${TEST_TMP_DIR}/darwin-argv-model";
+mkdir -p "${darwin_argv_model_dir}";
+: > "${argv_log}";
+set +e;
+output=$(
+  env -u HOST -u PORT -u CTX_SIZE -u GPU_MEMORY_UTILIZATION -u MODEL -u VLLM_USE_RUST_FRONTEND -u VLLM_ENGINE_READY_TIMEOUT_S -u VLLM_TOOL_CALL_PARSER -u VLLM_REASONING_PARSER -u VLLM_CHAT_TEMPLATE \
+  HOME="${darwin_override_home}" VLLM_UNAME_S=Darwin VLLM_UNAME_M=arm64 \
+  VLLM_BIN="${argv_stub_vllm}" STUB_ARGV_LOG="${argv_log}" \
+  "${RUN_MODEL}" multi --vllm -m "${darwin_argv_model_dir}" \
+    -- --additional-config '{"kv_offload": false}' --max-num-seqs 4 2>&1
+);
+status=$?;
+set -e;
+assert_exit_code 0 "${status}" "Stubbed Darwin exec with JSON extra arg exits with code 0";
+if grep -qxF -- "--additional-config" "${argv_log}" && grep -qxF -- '{"kv_offload": false}' "${argv_log}"; then
+  echo "  [PASS] JSON extra arg with spaces arrives as two intact argv elements";
+  PASSED=$((PASSED + 1));
+else
+  echo "  [FAIL] JSON extra arg was word-split; argv lines:";
+  cat "${argv_log}";
+  FAILED=$((FAILED + 1));
+fi
+
+# Test 13: Environment variable overrides (Linux)
+echo "Test 13: bin/run-model multi --vllm environment overrides (Linux)";
+set +e;
+output=$(
+  CTX_SIZE=131072 GPU_MEMORY_UTILIZATION=0.70 PORT=8089 HOST=0.0.0.0 VLLM_UNAME_S=Linux \
   "${RUN_MODEL}" multi --vllm --dry-run 2>&1
 );
 status=$?;
@@ -983,11 +1091,11 @@ assert_contains "${output}" "--gpu-memory-utilization 0.70" "Respects GPU_MEMORY
 assert_contains "${output}" "--port 8089" "Respects PORT env var";
 assert_contains "${output}" "--host 0.0.0.0" "Respects HOST env var";
 
-# Test 14: Local directory model path
-echo "Test 14: bin/run-model multi --vllm local directory model path";
+# Test 14: Local directory model path (Linux)
+echo "Test 14: bin/run-model multi --vllm local directory model path (Linux)";
 local_models_root="${TEST_TMP_DIR}/models-root";
 set +e;
-output=$(MODELS_DIR="${local_models_root}" "${RUN_MODEL}" multi --vllm -m /tmp/opencode/local-model --dry-run 2>&1);
+output=$(MODELS_DIR="${local_models_root}" VLLM_UNAME_S=Linux "${RUN_MODEL}" multi --vllm -m /tmp/opencode/local-model --dry-run 2>&1);
 status=$?;
 set -e;
 assert_exit_code 0 "${status}" "Local model path exits with code 0";
@@ -995,12 +1103,53 @@ assert_contains "${output}" "serve /tmp/opencode/local-model" "Passes local mode
 assert_not_contains "${output}" "${local_models_root}" "Does not prefix local path with MODELS_DIR";
 
 set +e;
-output=$(HOME="/tmp/opencode/fake-home" MODELS_DIR="${local_models_root}" "${RUN_MODEL}" multi --vllm -m "~/my-qwen4" --dry-run 2>&1);
+output=$(HOME="/tmp/opencode/fake-home" MODELS_DIR="${local_models_root}" VLLM_UNAME_S=Linux "${RUN_MODEL}" multi --vllm -m "~/my-qwen4" --dry-run 2>&1);
 status=$?;
 set -e;
 assert_exit_code 0 "${status}" "Tilde local model path exits with code 0";
 assert_contains "${output}" "serve /tmp/opencode/fake-home/my-qwen4" "Expands leading ~ in local model path";
 assert_not_contains "${output}" "${local_models_root}" "Does not prefix tilde path with MODELS_DIR";
+
+# Test 14b: Darwin custom -m model override chat-template behavior
+echo "Test 14b: bin/run-model multi --vllm Darwin custom -m chat-template behavior";
+set +e;
+output=$(
+  env -u VLLM_CHAT_TEMPLATE \
+  MODELS_DIR="${local_models_root}" VLLM_UNAME_S=Darwin VLLM_UNAME_M=arm64 \
+  "${RUN_MODEL}" multi --vllm -m mlx-community/Qwen3.5-35B-A3B-4bit --dry-run 2>&1
+);
+status=$?;
+set -e;
+assert_exit_code 0 "${status}" "Darwin custom HF model override exits with code 0";
+assert_contains "${output}" "serve ${local_models_root}/mlx-community/Qwen3.5-35B-A3B-4bit" "Darwin prefixes custom HF repo with MODELS_DIR";
+assert_not_contains "${output}" "--chat-template" "Darwin custom HF model does not force Qwen4 --chat-template";
+
+custom_local_dir="${TEST_TMP_DIR}/custom-local-with-tpl";
+mkdir -p "${custom_local_dir}";
+echo "{{ messages }}" > "${custom_local_dir}/chat_template.jinja";
+set +e;
+output=$(
+  env -u VLLM_CHAT_TEMPLATE \
+  MODELS_DIR="${local_models_root}" VLLM_UNAME_S=Darwin VLLM_UNAME_M=arm64 \
+  "${RUN_MODEL}" multi --vllm -m "${custom_local_dir}" --dry-run 2>&1
+);
+status=$?;
+set -e;
+assert_exit_code 0 "${status}" "Darwin custom local dir with chat_template.jinja exits with code 0";
+assert_contains "${output}" "--chat-template ${custom_local_dir}/chat_template.jinja" "Darwin auto-detects chat_template.jinja in custom local dir";
+
+custom_local_dir_no_tpl="${TEST_TMP_DIR}/custom-local-no-tpl";
+mkdir -p "${custom_local_dir_no_tpl}";
+set +e;
+output=$(
+  env -u VLLM_CHAT_TEMPLATE \
+  MODELS_DIR="${local_models_root}" VLLM_UNAME_S=Darwin VLLM_UNAME_M=arm64 \
+  "${RUN_MODEL}" multi --vllm -m "${custom_local_dir_no_tpl}" --dry-run 2>&1
+);
+status=$?;
+set -e;
+assert_exit_code 0 "${status}" "Darwin custom local dir without template exits with code 0";
+assert_not_contains "${output}" "--chat-template" "Darwin omits --chat-template when custom local dir has no template";
 
 # Test 15: Stubbed hf & vllm download/sentinel lifecycle
 echo "Test 15: bin/run-model multi --vllm stubbed hf & vllm lifecycle";
@@ -1015,12 +1164,27 @@ cat > "${stub_hf}" <<'EOF'
 set -e;
 echo "$*" >> "${STUB_HF_LOG}";
 local_dir="";
+target_file="";
 args=("$@");
+if [[ "${#args[@]}" -ge 3 && "${args[0]}" == "download" && "${args[2]}" != -* ]]; then
+  target_file="${args[2]}";
+fi
 for ((i=0; i<${#args[@]}; i++)); do
   if [[ "${args[$i]}" == "--local-dir" ]]; then
     local_dir="${args[$((i+1))]}";
   fi
 done
+if [[ -n "${target_file}" ]]; then
+  if [[ "${STUB_HF_FAIL:-0}" == "1" ]]; then
+    echo "Simulated hf download failure" >&2;
+    exit 1;
+  fi
+  if [[ -n "${local_dir}" ]]; then
+    mkdir -p "$(dirname "${local_dir}/${target_file}")";
+    echo "{{ messages }}" > "${local_dir}/${target_file}";
+  fi
+  exit 0;
+fi
 if [[ -n "${local_dir}" ]]; then
   mkdir -p "${local_dir}";
   echo '{"model_type":"qwen4_moe"}' > "${local_dir}/config.json";
@@ -1042,7 +1206,7 @@ exit 0;
 EOF
 chmod +x "${stub_vllm}";
 
-# 15a: First run (no sentinel) downloads via hf, writes sentinel, then execs vllm
+# 15a: First run (no sentinel) downloads via hf, writes sentinel, then execs vllm (Linux)
 models_life="${TEST_TMP_DIR}/models-lifecycle";
 expected_model_dir="${models_life}/primitive-ai/Qwen4-35B-A3B-NVFP4A16";
 : > "${hf_log}";
@@ -1050,7 +1214,7 @@ expected_model_dir="${models_life}/primitive-ai/Qwen4-35B-A3B-NVFP4A16";
 set +e;
 output=$(
   env -u HOST -u PORT -u CTX_SIZE -u GPU_MEMORY_UTILIZATION -u MODEL -u VLLM_USE_RUST_FRONTEND -u VLLM_ENGINE_READY_TIMEOUT_S \
-  MODELS_DIR="${models_life}" HF_BIN="${stub_hf}" VLLM_BIN="${stub_vllm}" \
+  MODELS_DIR="${models_life}" HF_BIN="${stub_hf}" VLLM_BIN="${stub_vllm}" VLLM_UNAME_S=Linux \
   STUB_HF_LOG="${hf_log}" STUB_VLLM_LOG="${vllm_log}" \
   "${RUN_MODEL}" multi --vllm 2>&1
 );
@@ -1065,13 +1229,13 @@ assert_contains "${vllm_log_content}" "serve ${expected_model_dir}" "First run i
 assert_contains "${vllm_log_content}" "VLLM_USE_RUST_FRONTEND=1" "First run exports VLLM_USE_RUST_FRONTEND=1 to vllm";
 assert_contains "${vllm_log_content}" "VLLM_ENGINE_READY_TIMEOUT_S=1800" "First run exports VLLM_ENGINE_READY_TIMEOUT_S=1800 to vllm";
 
-# 15b: Second run (sentinel exists) skips hf and invokes vllm directly
+# 15b: Second run (sentinel exists) skips hf and invokes vllm directly (Linux)
 : > "${hf_log}";
 : > "${vllm_log}";
 set +e;
 output=$(
   env -u HOST -u PORT -u CTX_SIZE -u GPU_MEMORY_UTILIZATION -u MODEL -u VLLM_USE_RUST_FRONTEND -u VLLM_ENGINE_READY_TIMEOUT_S \
-  MODELS_DIR="${models_life}" HF_BIN="${stub_hf}" VLLM_BIN="${stub_vllm}" \
+  MODELS_DIR="${models_life}" HF_BIN="${stub_hf}" VLLM_BIN="${stub_vllm}" VLLM_UNAME_S=Linux \
   STUB_HF_LOG="${hf_log}" STUB_VLLM_LOG="${vllm_log}" \
   "${RUN_MODEL}" multi --vllm 2>&1
 );
@@ -1089,14 +1253,14 @@ else
 fi
 assert_contains "${vllm_log_content}" "serve ${expected_model_dir}" "Second run invokes vllm serve";
 
-# 15c: Failed hf download exits non-zero, leaves partial config.json, does NOT write sentinel, does NOT launch vllm
+# 15c: Failed hf download exits non-zero, leaves partial config.json, does NOT write sentinel, does NOT launch vllm (Linux)
 models_fail="${TEST_TMP_DIR}/models-fail";
 fail_model_dir="${models_fail}/primitive-ai/Qwen4-35B-A3B-NVFP4A16";
 : > "${hf_log}";
 : > "${vllm_log}";
 set +e;
 output=$(
-  MODELS_DIR="${models_fail}" HF_BIN="${stub_hf}" VLLM_BIN="${stub_vllm}" \
+  MODELS_DIR="${models_fail}" HF_BIN="${stub_hf}" VLLM_BIN="${stub_vllm}" VLLM_UNAME_S=Linux \
   STUB_HF_LOG="${hf_log}" STUB_VLLM_LOG="${vllm_log}" STUB_HF_FAIL=1 \
   "${RUN_MODEL}" multi --vllm 2>&1
 );
@@ -1114,14 +1278,14 @@ else
   FAILED=$((FAILED + 1));
 fi
 
-# 15d: --download-only downloads, writes sentinel, exits 0, and does NOT invoke vllm
+# 15d: --download-only downloads, writes sentinel, exits 0, and does NOT invoke vllm (Linux)
 models_dl_only="${TEST_TMP_DIR}/models-dl-only";
 dl_only_model_dir="${models_dl_only}/primitive-ai/Qwen4-35B-A3B-NVFP4A16";
 : > "${hf_log}";
 : > "${vllm_log}";
 set +e;
 output=$(
-  MODELS_DIR="${models_dl_only}" HF_BIN="${stub_hf}" VLLM_BIN="${stub_vllm}" \
+  MODELS_DIR="${models_dl_only}" HF_BIN="${stub_hf}" VLLM_BIN="${stub_vllm}" VLLM_UNAME_S=Linux \
   STUB_HF_LOG="${hf_log}" STUB_VLLM_LOG="${vllm_log}" \
   "${RUN_MODEL}" multi --vllm --download-only 2>&1
 );
@@ -1140,13 +1304,13 @@ else
   FAILED=$((FAILED + 1));
 fi
 
-# 15e: Missing vllm fails fast BEFORE hf download when sentinel is absent; --download-only still works
+# 15e: Missing vllm fails fast BEFORE hf download when sentinel is absent; --download-only still works (Linux)
 models_fast_fail="${TEST_TMP_DIR}/models-fast-fail";
 fast_fail_model_dir="${models_fast_fail}/primitive-ai/Qwen4-35B-A3B-NVFP4A16";
 : > "${hf_log}";
 set +e;
 output=$(
-  MODELS_DIR="${models_fast_fail}" HF_BIN="${stub_hf}" VLLM_BIN="/nonexistent/vllm" \
+  MODELS_DIR="${models_fast_fail}" HF_BIN="${stub_hf}" VLLM_BIN="/nonexistent/vllm" VLLM_UNAME_S=Linux \
   STUB_HF_LOG="${hf_log}" \
   "${RUN_MODEL}" multi --vllm 2>&1
 );
@@ -1167,7 +1331,7 @@ assert_not_exists "${fast_fail_model_dir}/.download-complete" "Missing vllm does
 : > "${hf_log}";
 set +e;
 output=$(
-  MODELS_DIR="${models_fast_fail}" HF_BIN="${stub_hf}" VLLM_BIN="/nonexistent/vllm" \
+  MODELS_DIR="${models_fast_fail}" HF_BIN="${stub_hf}" VLLM_BIN="/nonexistent/vllm" VLLM_UNAME_S=Linux \
   STUB_HF_LOG="${hf_log}" \
   "${RUN_MODEL}" multi --vllm --download-only 2>&1
 );
@@ -1177,6 +1341,148 @@ hf_log_content="$(cat "${hf_log}")";
 assert_exit_code 0 "${status}" "--download-only succeeds even when vllm binary is missing";
 assert_contains "${hf_log_content}" "download primitive-ai/Qwen4-35B-A3B-NVFP4A16 --local-dir ${fast_fail_model_dir}" "--download-only with missing vllm still invokes hf download";
 assert_exists "${fast_fail_model_dir}/.download-complete" "--download-only with missing vllm writes sentinel";
+
+# 15f: Darwin stubbed hf two-step download, sentinel, --download-only, and second-run skip
+echo "Test 15f: bin/run-model multi --vllm Darwin two-step hf download, sentinel, and --download-only";
+darwin_models_life="${TEST_TMP_DIR}/darwin-models-lifecycle";
+darwin_expected_dir="${darwin_models_life}/mlx-community/Qwen4-35B-A3B-oQ4e-mtp";
+darwin_expected_tpl="${darwin_expected_dir}/tokenizer-compat/chat_template.jinja";
+: > "${hf_log}";
+: > "${vllm_log}";
+set +e;
+output=$(
+  env -u HOST -u PORT -u CTX_SIZE -u GPU_MEMORY_UTILIZATION -u MODEL -u VLLM_USE_RUST_FRONTEND -u VLLM_ENGINE_READY_TIMEOUT_S -u VLLM_TOOL_CALL_PARSER -u VLLM_REASONING_PARSER -u VLLM_CHAT_TEMPLATE \
+  MODELS_DIR="${darwin_models_life}" HF_BIN="${stub_hf}" VLLM_BIN="${stub_vllm}" \
+  VLLM_UNAME_S=Darwin VLLM_UNAME_M=arm64 STUB_HF_LOG="${hf_log}" STUB_VLLM_LOG="${vllm_log}" \
+  "${RUN_MODEL}" multi --vllm 2>&1
+);
+status=$?;
+set -e;
+hf_log_content="$(cat "${hf_log}")";
+vllm_log_content="$(cat "${vllm_log}")";
+assert_exit_code 0 "${status}" "Darwin first run exits with code 0";
+assert_contains "${hf_log_content}" "download mlx-community/Qwen4-35B-A3B-oQ4e-mtp --local-dir ${darwin_expected_dir}" "Darwin first run downloads oQ4e-mtp model";
+assert_contains "${hf_log_content}" "download Qwen/Qwen4-35B-A3B tokenizer-compat/chat_template.jinja --local-dir ${darwin_expected_dir}" "Darwin first run downloads Qwen4 chat template";
+assert_exists "${darwin_expected_tpl}" "Darwin first run creates tokenizer-compat/chat_template.jinja";
+assert_exists "${darwin_expected_dir}/.download-complete" "Darwin first run writes .download-complete sentinel";
+assert_contains "${vllm_log_content}" "serve ${darwin_expected_dir}" "Darwin first run invokes vllm serve with downloaded model dir";
+assert_contains "${vllm_log_content}" "--chat-template ${darwin_expected_tpl}" "Darwin first run passes --chat-template to vllm serve";
+
+# Darwin second run (both sentinel and chat template exist) skips hf completely
+: > "${hf_log}";
+: > "${vllm_log}";
+set +e;
+output=$(
+  env -u HOST -u PORT -u CTX_SIZE -u GPU_MEMORY_UTILIZATION -u MODEL -u VLLM_USE_RUST_FRONTEND -u VLLM_ENGINE_READY_TIMEOUT_S -u VLLM_TOOL_CALL_PARSER -u VLLM_REASONING_PARSER -u VLLM_CHAT_TEMPLATE \
+  MODELS_DIR="${darwin_models_life}" HF_BIN="${stub_hf}" VLLM_BIN="${stub_vllm}" \
+  VLLM_UNAME_S=Darwin VLLM_UNAME_M=arm64 STUB_HF_LOG="${hf_log}" STUB_VLLM_LOG="${vllm_log}" \
+  "${RUN_MODEL}" multi --vllm 2>&1
+);
+status=$?;
+set -e;
+hf_log_content="$(cat "${hf_log}")";
+vllm_log_content="$(cat "${vllm_log}")";
+assert_exit_code 0 "${status}" "Darwin second run exits with code 0";
+if [[ -z "${hf_log_content}" ]]; then
+  echo "  [PASS] Darwin second run skips hf completely when sentinel and template exist";
+  PASSED=$((PASSED + 1));
+else
+  echo "  [FAIL] Darwin second run unexpectedly invoked hf: '${hf_log_content}'";
+  FAILED=$((FAILED + 1));
+fi
+assert_contains "${vllm_log_content}" "serve ${darwin_expected_dir}" "Darwin second run invokes vllm serve";
+
+# Darwin --download-only runs both hf downloads, writes sentinel, does not invoke vllm
+darwin_dl_only="${TEST_TMP_DIR}/darwin-models-dl-only";
+darwin_dl_only_dir="${darwin_dl_only}/mlx-community/Qwen4-35B-A3B-oQ4e-mtp";
+: > "${hf_log}";
+: > "${vllm_log}";
+set +e;
+output=$(
+  env -u VLLM_CHAT_TEMPLATE \
+  MODELS_DIR="${darwin_dl_only}" HF_BIN="${stub_hf}" VLLM_BIN="${stub_vllm}" \
+  VLLM_UNAME_S=Darwin VLLM_UNAME_M=arm64 STUB_HF_LOG="${hf_log}" STUB_VLLM_LOG="${vllm_log}" \
+  "${RUN_MODEL}" multi --vllm --download-only 2>&1
+);
+status=$?;
+set -e;
+hf_log_content="$(cat "${hf_log}")";
+vllm_log_content="$(cat "${vllm_log}")";
+assert_exit_code 0 "${status}" "Darwin --download-only exits with code 0";
+assert_contains "${hf_log_content}" "download mlx-community/Qwen4-35B-A3B-oQ4e-mtp --local-dir ${darwin_dl_only_dir}" "Darwin --download-only downloads oQ4e-mtp model";
+assert_contains "${hf_log_content}" "download Qwen/Qwen4-35B-A3B tokenizer-compat/chat_template.jinja --local-dir ${darwin_dl_only_dir}" "Darwin --download-only downloads chat template";
+assert_exists "${darwin_dl_only_dir}/tokenizer-compat/chat_template.jinja" "Darwin --download-only creates chat template";
+assert_exists "${darwin_dl_only_dir}/.download-complete" "Darwin --download-only writes sentinel";
+if [[ -z "${vllm_log_content}" ]]; then
+  echo "  [PASS] Darwin --download-only does not invoke vllm";
+  PASSED=$((PASSED + 1));
+else
+  echo "  [FAIL] Darwin --download-only unexpectedly invoked vllm: '${vllm_log_content}'";
+  FAILED=$((FAILED + 1));
+fi
+
+# Darwin --download-only --dry-run prints both hf download commands
+set +e;
+output=$(
+  env -u VLLM_CHAT_TEMPLATE \
+  MODELS_DIR="${darwin_dl_only}" HF_BIN="${stub_hf}" VLLM_UNAME_S=Darwin VLLM_UNAME_M=arm64 \
+  "${RUN_MODEL}" multi --vllm --download-only --dry-run 2>&1
+);
+status=$?;
+set -e;
+assert_exit_code 0 "${status}" "Darwin --download-only --dry-run exits with code 0";
+assert_contains "${output}" "${stub_hf} download mlx-community/Qwen4-35B-A3B-oQ4e-mtp --local-dir ${darwin_dl_only_dir}" "Darwin --download-only --dry-run prints model hf download command";
+assert_contains "${output}" "${stub_hf} download Qwen/Qwen4-35B-A3B tokenizer-compat/chat_template.jinja --local-dir ${darwin_dl_only_dir}" "Darwin --download-only --dry-run prints template hf download command";
+
+# 15g: Stale .download-complete without chat template on Darwin
+echo "Test 15g: bin/run-model multi --vllm Darwin stale sentinel without chat template";
+stale_models="${TEST_TMP_DIR}/darwin-stale-sentinel";
+stale_dir="${stale_models}/mlx-community/Qwen4-35B-A3B-oQ4e-mtp";
+mkdir -p "${stale_dir}";
+touch "${stale_dir}/.download-complete";
+: > "${hf_log}";
+: > "${vllm_log}";
+set +e;
+output=$(
+  env -u VLLM_CHAT_TEMPLATE \
+  MODELS_DIR="${stale_models}" HF_BIN="${stub_hf}" VLLM_BIN="${stub_vllm}" \
+  VLLM_UNAME_S=Darwin VLLM_UNAME_M=arm64 STUB_HF_LOG="${hf_log}" STUB_VLLM_LOG="${vllm_log}" \
+  "${RUN_MODEL}" multi --vllm 2>&1
+);
+status=$?;
+set -e;
+hf_log_content="$(cat "${hf_log}")";
+vllm_log_content="$(cat "${vllm_log}")";
+assert_exit_code 0 "${status}" "Darwin stale sentinel run exits with code 0";
+assert_contains "${hf_log_content}" "download Qwen/Qwen4-35B-A3B tokenizer-compat/chat_template.jinja --local-dir ${stale_dir}" "Darwin stale sentinel fetches missing chat template";
+assert_not_contains "${hf_log_content}" "mlx-community/Qwen4-35B-A3B-oQ4e-mtp --local-dir" "Darwin stale sentinel does NOT re-download full model repo";
+assert_exists "${stale_dir}/tokenizer-compat/chat_template.jinja" "Darwin stale sentinel creates chat template";
+assert_contains "${vllm_log_content}" "serve ${stale_dir}" "Darwin stale sentinel launches vllm serve after template fetch";
+
+stale_models_fail="${TEST_TMP_DIR}/darwin-stale-sentinel-fail";
+stale_dir_fail="${stale_models_fail}/mlx-community/Qwen4-35B-A3B-oQ4e-mtp";
+mkdir -p "${stale_dir_fail}";
+touch "${stale_dir_fail}/.download-complete";
+: > "${hf_log}";
+: > "${vllm_log}";
+set +e;
+output=$(
+  env -u VLLM_CHAT_TEMPLATE \
+  MODELS_DIR="${stale_models_fail}" HF_BIN="${stub_hf}" VLLM_BIN="${stub_vllm}" \
+  VLLM_UNAME_S=Darwin VLLM_UNAME_M=arm64 STUB_HF_LOG="${hf_log}" STUB_VLLM_LOG="${vllm_log}" STUB_HF_FAIL=1 \
+  "${RUN_MODEL}" multi --vllm 2>&1
+);
+status=$?;
+set -e;
+vllm_log_content="$(cat "${vllm_log}")";
+assert_exit_code 1 "${status}" "Darwin stale sentinel with failing hf exits with code 1";
+if [[ -z "${vllm_log_content}" ]]; then
+  echo "  [PASS] Darwin stale sentinel with failing hf does not invoke vllm";
+  PASSED=$((PASSED + 1));
+else
+  echo "  [FAIL] Darwin stale sentinel with failing hf unexpectedly invoked vllm: '${vllm_log_content}'";
+  FAILED=$((FAILED + 1));
+fi
 
 # Test 16: Error cases
 echo "Test 16: bin/run-model --vllm error cases";
@@ -1210,14 +1516,14 @@ assert_exit_code 1 "${status}" "Rejects --download-only without --vllm with exit
 assert_contains "${output}" "--download-only is only supported with --vllm" "Error explains --download-only requires --vllm";
 
 set +e;
-output=$("${RUN_MODEL}" multi --vllm -m /tmp/opencode/some-dir --download-only 2>&1);
+output=$(VLLM_UNAME_S=Linux "${RUN_MODEL}" multi --vllm -m /tmp/opencode/some-dir --download-only 2>&1);
 status=$?;
 set -e;
 assert_exit_code 1 "${status}" "Rejects --download-only on local path with exit code 1";
 assert_contains "${output}" "--download-only" "Error for --download-only on local path mentions --download-only";
 
 set +e;
-output=$(VLLM_BIN="${stub_vllm}" "${RUN_MODEL}" multi --vllm -m "${TEST_TMP_DIR}/does-not-exist-dir" 2>&1);
+output=$(VLLM_BIN="${stub_vllm}" VLLM_UNAME_S=Linux "${RUN_MODEL}" multi --vllm -m "${TEST_TMP_DIR}/does-not-exist-dir" 2>&1);
 status=$?;
 set -e;
 assert_exit_code 1 "${status}" "Rejects nonexistent local model directory with exit code 1";
@@ -1225,7 +1531,7 @@ assert_contains "${output}" "not found" "Error for missing local model directory
 
 models_no_hf="${TEST_TMP_DIR}/models-no-hf";
 set +e;
-output=$(MODELS_DIR="${models_no_hf}" HF_BIN="/nonexistent/hf" VLLM_BIN="${stub_vllm}" "${RUN_MODEL}" multi --vllm 2>&1);
+output=$(MODELS_DIR="${models_no_hf}" HF_BIN="/nonexistent/hf" VLLM_BIN="${stub_vllm}" VLLM_UNAME_S=Linux "${RUN_MODEL}" multi --vllm 2>&1);
 status=$?;
 set -e;
 assert_exit_code 1 "${status}" "Missing hf binary exits with code 1";
@@ -1235,11 +1541,21 @@ models_no_vllm="${TEST_TMP_DIR}/models-no-vllm";
 mkdir -p "${models_no_vllm}/primitive-ai/Qwen4-35B-A3B-NVFP4A16";
 touch "${models_no_vllm}/primitive-ai/Qwen4-35B-A3B-NVFP4A16/.download-complete";
 set +e;
-output=$(MODELS_DIR="${models_no_vllm}" VLLM_BIN="/nonexistent/vllm" "${RUN_MODEL}" multi --vllm 2>&1);
+output=$(MODELS_DIR="${models_no_vllm}" VLLM_BIN="/nonexistent/vllm" VLLM_UNAME_S=Linux "${RUN_MODEL}" multi --vllm 2>&1);
 status=$?;
 set -e;
 assert_exit_code 1 "${status}" "Missing vllm binary exits with code 1";
 assert_contains "${output}" "EXTENDED_BOOTSTRAP=true bin/configure-vllm" "Missing vllm binary error directs to EXTENDED_BOOTSTRAP=true bin/configure-vllm";
+
+# Test 16b: Darwin non-arm64 rejection
+echo "Test 16b: bin/run-model multi --vllm rejects Darwin x86_64";
+set +e;
+output=$(VLLM_UNAME_S=Darwin VLLM_UNAME_M=x86_64 "${RUN_MODEL}" multi --vllm --dry-run 2>&1);
+status=$?;
+set -e;
+assert_exit_code 1 "${status}" "Rejects Darwin x86_64 with exit code 1";
+assert_contains "${output}" "Apple Silicon" "Darwin x86_64 error mentions Apple Silicon";
+assert_contains "${output}" "x86_64" "Darwin x86_64 error reports detected x86_64 arch";
 
 # =============================================================================
 # Summary
