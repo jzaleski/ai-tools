@@ -1039,7 +1039,7 @@ assert_contains "${output}" "--enable-auto-tool-choice" "Includes --enable-auto-
 assert_contains "${output}" "--tool-call-parser qwen4" "Includes --tool-call-parser qwen4";
 assert_contains "${output}" "--reasoning-parser qwen4" "Includes --reasoning-parser qwen4";
 assert_contains "${output}" '"method":"mtp"' "Includes MTP speculative method";
-assert_contains "${output}" '"num_speculative_tokens":4' "Includes 4 speculative tokens";
+assert_contains "${output}" '"num_speculative_tokens":3' "Includes 3 speculative tokens by default";
 assert_contains "${output}" '"index_share_for_mtp_iteration":true' "Includes index_share_for_mtp_iteration";
 
 # Test 10b: bin/run-model multi --vllm --dry-run defaults (Darwin arm64 / vllm-metal)
@@ -1122,6 +1122,27 @@ assert_contains "${output}" "--port 8081" "Overrides port to 8081";
 assert_contains "${output}" "--max-model-len 262144" "Overrides max-model-len to 262144";
 assert_contains "${output}" "--gpu-memory-utilization 0.80" "Overrides gpu-memory-utilization to 0.80";
 assert_contains "${output}" "--language-model-only" "Passes through extra args after --";
+
+set +e;
+output=$(VLLM_UNAME_S=Linux "${RUN_MODEL}" multi --vllm --draft-max 2 --dry-run 2>&1);
+status=$?;
+set -e;
+assert_exit_code 0 "${status}" "--draft-max 2 exits with code 0";
+assert_contains "${output}" '"num_speculative_tokens":2' "Overrides MTP num_speculative_tokens via --draft-max 2";
+
+set +e;
+output=$(VLLM_UNAME_S=Linux "${RUN_MODEL}" multi --vllm --no-speculative --dry-run 2>&1);
+status=$?;
+set -e;
+assert_exit_code 0 "${status}" "--no-speculative exits with code 0";
+assert_not_contains "${output}" "--speculative-config" "Omits --speculative-config when --no-speculative is passed";
+
+set +e;
+output=$(VLLM_UNAME_S=Linux "${RUN_MODEL}" multi --vllm --draft-max abc --dry-run 2>&1);
+status=$?;
+set -e;
+assert_exit_code 1 "${status}" "Rejects non-integer --draft-max under --vllm";
+assert_contains "${output}" "--draft-max" "Error mentions --draft-max";
 
 # Test 12b: Equals-style CLI overrides (--gpu-memory-utilization=..., -c=...) (Linux)
 echo "Test 12b: bin/run-model multi --vllm equals-style CLI overrides (Linux)";

@@ -118,7 +118,7 @@ Options:
   --spec-type <type>                Speculative decoding type (default: ngram-mod text, draft-mtp multi)
   -md, --draft-model <path>         Path to draft model GGUF or MTP file
   --spec-draft-model <path>         Alias for --draft-model
-  --draft-max <n>                   Number of draft tokens to predict (default: 2 multi, 5 draft-simple)
+  --draft-max <n>                   Number of draft tokens to predict (default: 2 multi, 3 multi --vllm, 5 draft-simple)
   --spec-draft-n-max <n>            Alias for --draft-max
   --chat-template-kwargs <json>     Chat template kwargs JSON (optional)
   --metrics                         Enable Prometheus metrics endpoint (default: disabled)

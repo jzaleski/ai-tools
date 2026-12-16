@@ -196,6 +196,13 @@ run_vllm_backend() {
     vllm_tool_call_parser="${VLLM_TOOL_CALL_PARSER:-"qwen4"}";
     vllm_reasoning_parser="${VLLM_REASONING_PARSER:-"qwen4"}";
     vllm_use_rust_frontend="${VLLM_USE_RUST_FRONTEND:-"1"}";
+    vllm_mtp_tokens="${draft_max:-"3"}";
+
+    local mtp_int_re='^[1-9][0-9]*$';
+    if [[ "${speculative}" != "false" && ! "${vllm_mtp_tokens}" =~ ${mtp_int_re} ]]; then
+      echo "Error: --draft-max must be a positive integer for --vllm (got '${vllm_mtp_tokens}')." >&2;
+      exit 1;
+    fi
 
     cmd_args+=(
       --enable-prefix-caching
@@ -209,8 +216,10 @@ run_vllm_backend() {
       --enable-auto-tool-choice
       --tool-call-parser "${vllm_tool_call_parser}"
       --reasoning-parser "${vllm_reasoning_parser}"
-      --speculative-config '{"method":"mtp","num_speculative_tokens":4,"index_share_for_mtp_iteration":true}'
     );
+    if [[ "${speculative}" != "false" ]]; then
+      cmd_args+=(--speculative-config "{\"method\":\"mtp\",\"num_speculative_tokens\":${vllm_mtp_tokens},\"index_share_for_mtp_iteration\":true}");
+    fi
     if [[ -n "${chat_template_path}" ]]; then
       cmd_args+=(--chat-template "${chat_template_path}");
     fi
