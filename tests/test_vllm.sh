@@ -103,6 +103,11 @@ assert_contains "${req_content}" "huggingface_hub" "requirements.txt contains hu
 assert_contains "${req_content}" "openai-whisper" "requirements.txt contains openai-whisper";
 assert_contains "${req_content}" "torch" "requirements.txt contains torch";
 
+# Test 1b: .default-python-version is pinned to 3.12.16
+echo "Test 1b: .default-python-version is pinned to 3.12.16";
+default_py_ver="$(cat "${REPO_ROOT}/.default-python-version")";
+assert_contains "${default_py_ver}" "3.12.16" ".default-python-version contains 3.12.16";
+
 # Test 2: bin/bootstrap includes configure-vllm after configure-llama-dot-cpp
 echo "Test 2: bin/bootstrap includes configure-vllm after configure-llama-dot-cpp";
 bootstrap_content="$(cat "${BOOTSTRAP}")";
@@ -128,6 +133,8 @@ set -e;
 assert_exit_code 0 "${status}" "Exits with code 0";
 assert_contains "${output}" "EXTENDED_BOOTSTRAP" "Help mentions EXTENDED_BOOTSTRAP";
 assert_contains "${output}" "VLLM_VENV_DIR" "Help mentions VLLM_VENV_DIR";
+assert_contains "${output}" "VLLM_METAL_DIR" "Help mentions VLLM_METAL_DIR";
+assert_contains "${output}" "macOS" "Help mentions macOS";
 
 # Test 3b: bin/configure-vllm rejects unknown flag
 echo "Test 3b: bin/configure-vllm unknown flag";
@@ -138,20 +145,54 @@ set -e;
 assert_exit_code 1 "${status}" "Rejects unknown flag with exit code 1";
 assert_contains "${output}" "Unknown" "Prints unknown option error";
 
-# Test 4: Darwin zero-side-effect short-circuit
-echo "Test 4: bin/configure-vllm Darwin zero-side-effect short-circuit";
+# Test 4: Darwin EXTENDED_BOOTSTRAP unset zero-side-effect skip
+echo "Test 4: bin/configure-vllm Darwin EXTENDED_BOOTSTRAP unset skip";
 darwin_home="${TEST_TMP_DIR}/darwin-home";
 mkdir -p "${darwin_home}";
 set +e;
-output=$(HOME="${darwin_home}" EXTENDED_BOOTSTRAP=true VLLM_UNAME_S=Darwin "${CONFIGURE_VLLM}" 2>&1);
+output=$(HOME="${darwin_home}" EXTENDED_BOOTSTRAP="" VLLM_UNAME_S=Darwin VLLM_UNAME_M=arm64 "${CONFIGURE_VLLM}" 2>&1);
 status=$?;
 set -e;
-assert_exit_code 0 "${status}" "Exits with code 0 on Darwin";
-assert_contains "${output}" "Linux" "Skip notice mentions Linux";
+assert_exit_code 0 "${status}" "Exits with code 0 on Darwin when EXTENDED_BOOTSTRAP is unset";
+assert_contains "${output}" "EXTENDED_BOOTSTRAP is not set" "Skip notice mentions EXTENDED_BOOTSTRAP is not set";
 assert_not_exists "${darwin_home}/.bashrc" "Does not create .bashrc on Darwin";
 assert_not_exists "${darwin_home}/.zshrc" "Does not create .zshrc on Darwin";
 assert_not_exists "${darwin_home}/.local/share/vllm" "Does not create .local/share/vllm on Darwin";
 assert_not_exists "${darwin_home}/.local/bin" "Does not create .local/bin on Darwin";
+assert_not_exists "${darwin_home}/src/vllm-project" "Does not create src/vllm-project on Darwin";
+
+# Test 4b: Darwin non-arm64 zero-side-effect skip
+echo "Test 4b: bin/configure-vllm Darwin x86_64 zero-side-effect skip";
+darwin_x86_home="${TEST_TMP_DIR}/darwin-x86-home";
+mkdir -p "${darwin_x86_home}";
+set +e;
+output=$(HOME="${darwin_x86_home}" EXTENDED_BOOTSTRAP=true VLLM_UNAME_S=Darwin VLLM_UNAME_M=x86_64 "${CONFIGURE_VLLM}" 2>&1);
+status=$?;
+set -e;
+assert_exit_code 0 "${status}" "Exits with code 0 on Darwin x86_64";
+assert_contains "${output}" "Apple Silicon" "Skip notice mentions Apple Silicon";
+assert_not_exists "${darwin_x86_home}/.bashrc" "Does not create .bashrc on Darwin x86_64";
+assert_not_exists "${darwin_x86_home}/.zshrc" "Does not create .zshrc on Darwin x86_64";
+assert_not_exists "${darwin_x86_home}/.local/share/vllm" "Does not create .local/share/vllm on Darwin x86_64";
+assert_not_exists "${darwin_x86_home}/.local/bin" "Does not create .local/bin on Darwin x86_64";
+assert_not_exists "${darwin_x86_home}/src/vllm-project" "Does not create src/vllm-project on Darwin x86_64";
+
+# Test 4c: Unsupported OS zero-side-effect skip
+echo "Test 4c: bin/configure-vllm unsupported OS zero-side-effect skip";
+other_os_home="${TEST_TMP_DIR}/other-os-home";
+mkdir -p "${other_os_home}";
+set +e;
+output=$(HOME="${other_os_home}" EXTENDED_BOOTSTRAP=true VLLM_UNAME_S=FreeBSD "${CONFIGURE_VLLM}" 2>&1);
+status=$?;
+set -e;
+assert_exit_code 0 "${status}" "Exits with code 0 on unsupported OS";
+assert_contains "${output}" "Linux" "Skip notice mentions Linux";
+assert_contains "${output}" "macOS" "Skip notice mentions macOS";
+assert_not_exists "${other_os_home}/.bashrc" "Does not create .bashrc on unsupported OS";
+assert_not_exists "${other_os_home}/.zshrc" "Does not create .zshrc on unsupported OS";
+assert_not_exists "${other_os_home}/.local/share/vllm" "Does not create .local/share/vllm on unsupported OS";
+assert_not_exists "${other_os_home}/.local/bin" "Does not create .local/bin on unsupported OS";
+assert_not_exists "${other_os_home}/src/vllm-project" "Does not create src/vllm-project on unsupported OS";
 
 # Test 5: EXTENDED_BOOTSTRAP unset on Linux
 echo "Test 5: bin/configure-vllm with EXTENDED_BOOTSTRAP unset";
@@ -292,6 +333,286 @@ status=$?;
 set -e;
 assert_exit_code 0 "${status}" "--dry-run with tilde VLLM_VENV_DIR exits with code 0";
 assert_contains "${output}" "-> ${dry_home}/tilde-venv/bin/vllm" "Expands tilde in VLLM_VENV_DIR to absolute path for symlink";
+
+# Test 7f: Darwin arm64 --dry-run and VLLM_METAL_DIR normalization
+echo "Test 7f: bin/configure-vllm Darwin arm64 --dry-run and VLLM_METAL_DIR normalization";
+darwin_dry_home="${TEST_TMP_DIR}/darwin-dry-home";
+mkdir -p "${darwin_dry_home}";
+fake_py312="${TEST_TMP_DIR}/fake-python-3.12-arm64";
+cat > "${fake_py312}" <<'EOF'
+#!/usr/bin/env bash
+echo "3 12 arm64"
+EOF
+chmod +x "${fake_py312}";
+
+set +e;
+output=$(
+  env -u VLLM_WHEEL_URL -u VLLM_VERSION -u VLLM_USE_NIGHTLY -u VLLM_NIGHTLY_INDEX_URL -u VLLM_VENV_DIR -u VLLM_METAL_DIR -u VLLM_METAL_REPO_URL -u VLLM_METAL_BRANCH -u VLLM_SKIP_METAL_BUILD \
+  HOME="${darwin_dry_home}" EXTENDED_BOOTSTRAP=true VLLM_UNAME_S=Darwin VLLM_UNAME_M=arm64 VLLM_PYTHON="${fake_py312}" \
+  "${CONFIGURE_VLLM}" --dry-run 2>&1
+);
+status=$?;
+set -e;
+assert_exit_code 0 "${status}" "Darwin arm64 --dry-run exits with code 0";
+assert_contains "${output}" "vllm-metal" "Darwin --dry-run mentions vllm-metal";
+assert_contains "${output}" "${darwin_dry_home}/src/vllm-project/vllm-metal" "Darwin --dry-run prints default VLLM_METAL_DIR";
+assert_contains "${output}" "${darwin_dry_home}/.local/share/vllm/venv" "Darwin --dry-run prints default VLLM_VENV_DIR";
+assert_contains "${output}" "${darwin_dry_home}/.local/bin/vllm" "Darwin --dry-run prints symlink destination";
+assert_not_exists "${darwin_dry_home}/.bashrc" "Darwin --dry-run does not create .bashrc";
+assert_not_exists "${darwin_dry_home}/.zshrc" "Darwin --dry-run does not create .zshrc";
+assert_not_exists "${darwin_dry_home}/.local/share/vllm" "Darwin --dry-run does not create .local/share/vllm";
+assert_not_exists "${darwin_dry_home}/.local/bin" "Darwin --dry-run does not create .local/bin";
+assert_not_exists "${darwin_dry_home}/src/vllm-project" "Darwin --dry-run does not create src/vllm-project";
+
+set +e;
+output=$(
+  env -u VLLM_WHEEL_URL -u VLLM_VERSION -u VLLM_USE_NIGHTLY -u VLLM_VENV_DIR \
+  HOME="${darwin_dry_home}" EXTENDED_BOOTSTRAP=true VLLM_UNAME_S=Darwin VLLM_UNAME_M=arm64 VLLM_PYTHON="${fake_py312}" VLLM_METAL_DIR="~/custom-vllm-metal" \
+  "${CONFIGURE_VLLM}" --dry-run 2>&1
+);
+status=$?;
+set -e;
+assert_exit_code 0 "${status}" "Darwin --dry-run with tilde VLLM_METAL_DIR exits with code 0";
+assert_contains "${output}" "${darwin_dry_home}/custom-vllm-metal" "Expands tilde in VLLM_METAL_DIR";
+
+set +e;
+output=$(
+  cd "${TEST_TMP_DIR}" && \
+  env -u VLLM_WHEEL_URL -u VLLM_VERSION -u VLLM_USE_NIGHTLY -u VLLM_VENV_DIR \
+  HOME="${darwin_dry_home}" EXTENDED_BOOTSTRAP=true VLLM_UNAME_S=Darwin VLLM_UNAME_M=arm64 VLLM_PYTHON="${fake_py312}" VLLM_METAL_DIR="rel-vllm-metal" \
+  "${CONFIGURE_VLLM}" --dry-run 2>&1
+);
+status=$?;
+set -e;
+assert_exit_code 0 "${status}" "Darwin --dry-run with relative VLLM_METAL_DIR exits with code 0";
+assert_contains "${output}" "${TEST_TMP_DIR}/rel-vllm-metal" "Resolves relative VLLM_METAL_DIR to absolute path";
+
+# Test 7g: Darwin Python version & arch validation (and Linux 3.14 still passes)
+echo "Test 7g: bin/configure-vllm Darwin Python version and arch validation";
+fake_py314="${TEST_TMP_DIR}/fake-python-3.14-arm64";
+cat > "${fake_py314}" <<'EOF'
+#!/usr/bin/env bash
+echo "3 14 arm64"
+EOF
+chmod +x "${fake_py314}";
+
+fake_py311="${TEST_TMP_DIR}/fake-python-3.11-arm64";
+cat > "${fake_py311}" <<'EOF'
+#!/usr/bin/env bash
+echo "3 11 arm64"
+EOF
+chmod +x "${fake_py311}";
+
+fake_py312_x86="${TEST_TMP_DIR}/fake-python-3.12-x86_64";
+cat > "${fake_py312_x86}" <<'EOF'
+#!/usr/bin/env bash
+echo "3 12 x86_64"
+EOF
+chmod +x "${fake_py312_x86}";
+
+set +e;
+output=$(
+  env -u VLLM_WHEEL_URL -u VLLM_VERSION -u VLLM_USE_NIGHTLY -u VLLM_VENV_DIR \
+  HOME="${darwin_dry_home}" EXTENDED_BOOTSTRAP=true VLLM_UNAME_S=Darwin VLLM_UNAME_M=arm64 VLLM_PYTHON="${fake_py314}" \
+  "${CONFIGURE_VLLM}" --dry-run 2>&1
+);
+status=$?;
+set -e;
+assert_exit_code 1 "${status}" "Rejects Python 3.14 on Darwin with exit code 1";
+assert_contains "${output}" ">= 3.12, < 3.14" "Python 3.14 error on Darwin mentions >= 3.12, < 3.14";
+assert_contains "${output}" "bin/configure-python" "Python 3.14 error on Darwin directs to bin/configure-python";
+
+set +e;
+output=$(
+  env -u VLLM_WHEEL_URL -u VLLM_VERSION -u VLLM_USE_NIGHTLY -u VLLM_VENV_DIR \
+  HOME="${darwin_dry_home}" EXTENDED_BOOTSTRAP=true VLLM_UNAME_S=Darwin VLLM_UNAME_M=arm64 VLLM_PYTHON="${fake_py311}" \
+  "${CONFIGURE_VLLM}" --dry-run 2>&1
+);
+status=$?;
+set -e;
+assert_exit_code 1 "${status}" "Rejects Python 3.11 on Darwin with exit code 1";
+assert_contains "${output}" ">= 3.12, < 3.14" "Python 3.11 error on Darwin mentions >= 3.12, < 3.14";
+
+set +e;
+output=$(
+  env -u VLLM_WHEEL_URL -u VLLM_VERSION -u VLLM_USE_NIGHTLY -u VLLM_VENV_DIR \
+  HOME="${darwin_dry_home}" EXTENDED_BOOTSTRAP=true VLLM_UNAME_S=Darwin VLLM_UNAME_M=arm64 VLLM_PYTHON="${fake_py312_x86}" \
+  "${CONFIGURE_VLLM}" --dry-run 2>&1
+);
+status=$?;
+set -e;
+assert_exit_code 1 "${status}" "Rejects x86_64 Python on Darwin arm64 with exit code 1";
+assert_contains "${output}" "arm64" "Non-arm64 Python error mentions arm64";
+
+set +e;
+output=$(
+  env -u VLLM_WHEEL_URL -u VLLM_VERSION -u VLLM_USE_NIGHTLY -u VLLM_VENV_DIR \
+  HOME="${dry_home}" EXTENDED_BOOTSTRAP=true VLLM_UNAME_S=Linux VLLM_FORCE_CUDA=true VLLM_PYTHON="${fake_py314}" \
+  "${CONFIGURE_VLLM}" --dry-run 2>&1
+);
+status=$?;
+set -e;
+assert_exit_code 0 "${status}" "Python 3.14 still passes on Linux --dry-run";
+
+# Test 7h: Stubbed Darwin end-to-end source build + venv Python major.minor mismatch recreation
+echo "Test 7h: bin/configure-vllm stubbed Darwin source build and venv mismatch recreation";
+fake_metal_origin="${TEST_TMP_DIR}/fake-vllm-metal-origin";
+mkdir -p "${fake_metal_origin}/.github" "${fake_metal_origin}/vllm_metal";
+echo "v0.35.0" > "${fake_metal_origin}/.github/vllm-release-tag.commit";
+echo "torch==2.16.0.dev20261130" > "${fake_metal_origin}/vllm_metal/requirements-torch.txt";
+git -C "${fake_metal_origin}" init -b main >/dev/null 2>&1;
+git -C "${fake_metal_origin}" config user.email "test@example.com";
+git -C "${fake_metal_origin}" config user.name "Test User";
+git -C "${fake_metal_origin}" add . >/dev/null 2>&1;
+git -C "${fake_metal_origin}" commit -m "init" >/dev/null 2>&1;
+
+fake_py312_builder="${TEST_TMP_DIR}/fake-python-3.12-builder";
+cat > "${fake_py312_builder}" <<'EOF'
+#!/usr/bin/env bash
+set -e;
+if [[ "${1:-}" == "-c" ]]; then
+  echo "3 12 arm64";
+  exit 0;
+fi
+if [[ "${1:-}" == "-m" && "${2:-}" == "venv" && -n "${3:-}" ]]; then
+  venv_dir="${3}";
+  mkdir -p "${venv_dir}/bin";
+  cat > "${venv_dir}/bin/python" <<'PYEOF'
+#!/usr/bin/env bash
+echo "3 12"
+PYEOF
+  chmod +x "${venv_dir}/bin/python";
+  cat > "${venv_dir}/bin/pip" <<'PIPEOF'
+#!/usr/bin/env bash
+echo "$*" >> "${STUB_PIP_LOG}"
+PIPEOF
+  chmod +x "${venv_dir}/bin/pip";
+  cat > "${venv_dir}/bin/vllm" <<'VLLMEOF'
+#!/usr/bin/env bash
+echo "0.35.0-stub"
+VLLMEOF
+  chmod +x "${venv_dir}/bin/vllm";
+  exit 0;
+fi
+echo "Unexpected fake_py312_builder args: $*" >&2;
+exit 1;
+EOF
+chmod +x "${fake_py312_builder}";
+
+e2e_home="${TEST_TMP_DIR}/darwin-e2e-home";
+mkdir -p "${e2e_home}/.local/share/vllm/venv/bin";
+cat > "${e2e_home}/.local/share/vllm/venv/bin/python" <<'EOF'
+#!/usr/bin/env bash
+echo "3 14"
+EOF
+chmod +x "${e2e_home}/.local/share/vllm/venv/bin/python";
+touch "${e2e_home}/.local/share/vllm/venv/STALE_314_MARKER";
+
+pip_log="${TEST_TMP_DIR}/darwin-e2e-pip.log";
+: > "${pip_log}";
+
+set +e;
+output=$(
+  env -u VLLM_WHEEL_URL -u VLLM_VERSION -u VLLM_USE_NIGHTLY -u VLLM_VENV_DIR -u VLLM_METAL_DIR -u VLLM_METAL_BRANCH \
+  HOME="${e2e_home}" EXTENDED_BOOTSTRAP=true VLLM_UNAME_S=Darwin VLLM_UNAME_M=arm64 \
+  VLLM_PYTHON="${fake_py312_builder}" VLLM_METAL_REPO_URL="file://${fake_metal_origin}" \
+  VLLM_SKIP_METAL_BUILD=true STUB_PIP_LOG="${pip_log}" \
+  "${CONFIGURE_VLLM}" 2>&1
+);
+status=$?;
+set -e;
+assert_exit_code 0 "${status}" "Stubbed Darwin end-to-end build exits with code 0";
+assert_contains "${output}" "3.14" "Output reports mismatched existing venv Python 3.14";
+assert_contains "${output}" "3.12" "Output reports expected target Python 3.12";
+assert_contains "${output}" "recreating" "Output reports recreating mismatched venv";
+assert_not_exists "${e2e_home}/.local/share/vllm/venv/STALE_314_MARKER" "Stale 3.14 venv marker removed on recreation";
+assert_exists "${e2e_home}/src/vllm-project/vllm-metal/.git" "Clones vllm-metal repository to default VLLM_METAL_DIR";
+
+pip_log_content="$(cat "${pip_log}")";
+expected_pip_1="install --upgrade pip";
+expected_pip_2="install --upgrade https://github.com/vllm-project/vllm/releases/download/v0.35.0/vllm-0.35.0%2Bcpu-cp38-abi3-macosx_11_0_arm64.whl";
+expected_pip_3="install --upgrade -e ${e2e_home}/src/vllm-project/vllm-metal[build]";
+expected_pip_4="install --upgrade -r ${e2e_home}/src/vllm-project/vllm-metal/vllm_metal/requirements-torch.txt";
+
+assert_contains "${pip_log_content}" "${expected_pip_1}" "pip upgrades pip";
+assert_contains "${pip_log_content}" "${expected_pip_2}" "pip installs paired vLLM macOS arm64 core wheel";
+assert_contains "${pip_log_content}" "${expected_pip_3}" "pip installs editable vllm-metal[build]";
+assert_contains "${pip_log_content}" "${expected_pip_4}" "pip installs vllm_metal requirements-torch.txt";
+
+line_pip_1="$(grep -nF -- "${expected_pip_1}" "${pip_log}" | head -n 1 | cut -d: -f1)";
+line_pip_2="$(grep -nF -- "${expected_pip_2}" "${pip_log}" | head -n 1 | cut -d: -f1)";
+line_pip_3="$(grep -nF -- "${expected_pip_3}" "${pip_log}" | head -n 1 | cut -d: -f1)";
+line_pip_4="$(grep -nF -- "${expected_pip_4}" "${pip_log}" | head -n 1 | cut -d: -f1)";
+line_pip_1="${line_pip_1:-0}";
+line_pip_2="${line_pip_2:-0}";
+line_pip_3="${line_pip_3:-0}";
+line_pip_4="${line_pip_4:-0}";
+if [[ "${line_pip_1}" -gt 0 && "${line_pip_2}" -gt "${line_pip_1}" && "${line_pip_3}" -gt "${line_pip_2}" && "${line_pip_4}" -gt "${line_pip_3}" ]]; then
+  echo "  [PASS] pip installs execute in exact upstream order (1 < 2 < 3 < 4)";
+  PASSED=$((PASSED + 1));
+else
+  echo "  [FAIL] Expected pip install order 1 < 2 < 3 < 4, got lines (${line_pip_1}, ${line_pip_2}, ${line_pip_3}, ${line_pip_4})";
+  FAILED=$((FAILED + 1));
+fi
+
+assert_exists "${e2e_home}/.local/bin/vllm" "Installs ~/.local/bin/vllm symlink";
+symlink_target="$(readlink "${e2e_home}/.local/bin/vllm" 2>/dev/null || echo "")";
+if [[ "${symlink_target}" == "${e2e_home}/.local/share/vllm/venv/bin/vllm" ]]; then
+  echo "  [PASS] ~/.local/bin/vllm points to venv/bin/vllm";
+  PASSED=$((PASSED + 1));
+else
+  echo "  [FAIL] Expected ~/.local/bin/vllm -> '${e2e_home}/.local/share/vllm/venv/bin/vllm', got '${symlink_target}'";
+  FAILED=$((FAILED + 1));
+fi
+
+# Re-run with matching 3.12 venv reuses it
+: > "${pip_log}";
+set +e;
+output=$(
+  env -u VLLM_WHEEL_URL -u VLLM_VERSION -u VLLM_USE_NIGHTLY -u VLLM_VENV_DIR -u VLLM_METAL_DIR -u VLLM_METAL_BRANCH \
+  HOME="${e2e_home}" EXTENDED_BOOTSTRAP=true VLLM_UNAME_S=Darwin VLLM_UNAME_M=arm64 \
+  VLLM_PYTHON="${fake_py312_builder}" VLLM_METAL_REPO_URL="file://${fake_metal_origin}" \
+  VLLM_SKIP_METAL_BUILD=true STUB_PIP_LOG="${pip_log}" \
+  "${CONFIGURE_VLLM}" 2>&1
+);
+status=$?;
+set -e;
+assert_exit_code 0 "${status}" "Re-run with matching 3.12 venv exits with code 0";
+assert_contains "${output}" "Using existing vLLM virtual environment" "Re-run reuses existing matching 3.12 venv";
+
+# Test 7i: Malformed .github/vllm-release-tag.commit fails fast
+echo "Test 7i: bin/configure-vllm fails fast on malformed vllm-release-tag.commit";
+bad_tag_origin="${TEST_TMP_DIR}/fake-vllm-metal-bad-tag";
+mkdir -p "${bad_tag_origin}/.github";
+echo "not-a-valid-tag" > "${bad_tag_origin}/.github/vllm-release-tag.commit";
+git -C "${bad_tag_origin}" init -b main >/dev/null 2>&1;
+git -C "${bad_tag_origin}" config user.email "test@example.com";
+git -C "${bad_tag_origin}" config user.name "Test User";
+git -C "${bad_tag_origin}" add . >/dev/null 2>&1;
+git -C "${bad_tag_origin}" commit -m "bad tag" >/dev/null 2>&1;
+
+bad_tag_home="${TEST_TMP_DIR}/darwin-bad-tag-home";
+mkdir -p "${bad_tag_home}";
+bad_tag_err="${TEST_TMP_DIR}/darwin-bad-tag.err";
+bad_tag_pip_log="${TEST_TMP_DIR}/darwin-bad-tag-pip.log";
+: > "${bad_tag_pip_log}";
+
+set +e;
+output=$(
+  env -u VLLM_WHEEL_URL -u VLLM_VERSION -u VLLM_USE_NIGHTLY -u VLLM_VENV_DIR -u VLLM_METAL_DIR -u VLLM_METAL_BRANCH \
+  HOME="${bad_tag_home}" EXTENDED_BOOTSTRAP=true VLLM_UNAME_S=Darwin VLLM_UNAME_M=arm64 \
+  VLLM_PYTHON="${fake_py312_builder}" VLLM_METAL_REPO_URL="file://${bad_tag_origin}" \
+  VLLM_SKIP_METAL_BUILD=true STUB_PIP_LOG="${bad_tag_pip_log}" \
+  "${CONFIGURE_VLLM}" 2>"${bad_tag_err}"
+);
+status=$?;
+set -e;
+stderr_out="$(cat "${bad_tag_err}")";
+bad_tag_pip_content="$(cat "${bad_tag_pip_log}")";
+assert_exit_code 1 "${status}" "Malformed vllm-release-tag.commit exits with code 1";
+assert_contains "${stderr_out}" "vllm-release-tag.commit" "Stderr mentions vllm-release-tag.commit";
+assert_contains "${stderr_out}" "VLLM_WHEEL_URL" "Stderr mentions VLLM_WHEEL_URL override";
+assert_not_contains "${bad_tag_pip_content}" "not-a-valid-tag" "pip log does not contain malformed tag";
 
 # Test 8: --resolve-spec offline fixtures
 echo "Test 8: bin/configure-vllm --resolve-spec offline fixtures";

@@ -8,28 +8,100 @@ print_help() {
   cat <<'EOF'
 Usage: bin/configure-vllm [OPTIONS]
 
-Installs vLLM into an isolated Python virtual environment on Linux hosts with
-NVIDIA CUDA and symlinks ~/.local/bin/vllm.
+Installs vLLM into an isolated Python virtual environment and symlinks
+~/.local/bin/vllm:
+  - Linux (NVIDIA CUDA): installs stable or nightly CUDA vLLM wheel and
+    preloads FlashInfer kernels.
+  - macOS (Apple Silicon arm64): clones/updates vllm-project/vllm-metal from
+    source, installs the paired upstream vLLM macOS arm64 core wheel, editable
+    vllm-metal[build], and pinned Torch requirements, and compiles native
+    Metal/NAX shaders.
 
 Options:
   -h, --help      Show this help message and exit
   --dry-run       Print planned installation details without modifying disk or network
-  --resolve-spec  Print the resolved pip install target (stable or nightly wheel) and exit
+  --resolve-spec  Print the resolved Linux pip install target (stable or nightly wheel) and exit
 
 Environment Variables:
   EXTENDED_BOOTSTRAP            Must be non-empty to run setup (otherwise skips with exit 0)
   VLLM_VENV_DIR                 Virtualenv path (default: $HOME/.local/share/vllm/venv)
-  VLLM_PYTHON                   Override Python binary (must be >= 3.11 and < 3.15)
+  VLLM_PYTHON                   Override Python binary (Linux: >= 3.11, < 3.15; macOS: >= 3.12, < 3.14, arm64)
   VLLM_WHEEL_URL                Install this exact wheel URL directly
-  VLLM_VERSION                  Install a specific version (e.g. 0.36.1 or >=0.36.0)
-  VLLM_USE_NIGHTLY              auto (default), true, or false
-  VLLM_NIGHTLY_INDEX_URL        Nightly wheel index base (default: https://wheels.vllm.ai/nightly)
-  VLLM_PYPI_JSON_URL            PyPI JSON metadata URL (default: https://pypi.org/pypi/vllm/json)
-  VLLM_SKIP_FLASHINFER_KERNELS  Set to "true" to skip FlashInfer kernel preloading
+  VLLM_VERSION                  Linux: install a specific version (e.g. 0.36.1 or >=0.36.0)
+  VLLM_USE_NIGHTLY              Linux: auto (default), true, or false
+  VLLM_NIGHTLY_INDEX_URL        Linux: nightly wheel index base (default: https://wheels.vllm.ai/nightly)
+  VLLM_PYPI_JSON_URL            Linux: PyPI JSON metadata URL (default: https://pypi.org/pypi/vllm/json)
+  VLLM_SKIP_FLASHINFER_KERNELS  Linux: set to "true" to skip FlashInfer kernel preloading
+  VLLM_METAL_DIR                macOS: vllm-metal source checkout path (default: $HOME/src/vllm-project/vllm-metal)
+  VLLM_METAL_REPO_URL           macOS: vllm-metal git repo URL (default: https://github.com/vllm-project/vllm-metal.git)
+  VLLM_METAL_BRANCH             macOS: vllm-metal git branch (default: main)
+  MACOSX_DEPLOYMENT_TARGET      macOS: deployment target for Metal/NAX shader builds (default: 15.0)
+  VLLM_SKIP_METAL_BUILD         macOS: set to "true" to skip native Metal/NAX shader compilation
   VLLM_UNAME_S                  Override OS detection for testing
   VLLM_UNAME_M                  Override architecture detection for testing
-  VLLM_FORCE_CUDA               Set to "true" or "false" to override CUDA detection for testing
+  VLLM_FORCE_CUDA               Linux: set to "true" or "false" to override CUDA detection for testing
 EOF
+}
+
+normalize_path() {
+  local raw_path="${1}";
+  case "${raw_path}" in
+    "~")
+      raw_path="${HOME}";
+      ;;
+    "~/"*)
+      raw_path="${HOME}/${raw_path#\~/}";
+      ;;
+    /*)
+      ;;
+    ".")
+      raw_path="${PWD}";
+      ;;
+    "./"*)
+      raw_path="${PWD}/${raw_path#./}";
+      ;;
+    *)
+      raw_path="${PWD}/${raw_path}";
+      ;;
+  esac
+  if [ "${raw_path}" != "/" ]; then
+    raw_path="${raw_path%/}";
+  fi
+  echo "${raw_path}";
+}
+
+source_pyenv() {
+  local is_dry_run="${1}";
+  if [ "${is_dry_run}" = "true" ]; then
+    # Avoid running 'pyenv rehash' during --dry-run to guarantee zero filesystem mutations
+    if [ -d "$HOME/.pyenv/bin" ] && [[ ! "${PATH}" =~ "$HOME/.pyenv/bin" ]]; then
+      export PATH="$HOME/.pyenv/bin:${PATH}";
+    fi
+    if [ -d "$HOME/.pyenv/shims" ] && [[ ! "${PATH}" =~ "$HOME/.pyenv/shims" ]]; then
+      export PATH="$HOME/.pyenv/shims:${PATH}";
+    fi
+  else
+    if [ -f "$HOME/.jzaleski/init/rc4/pyenv.bash" ]; then
+      source "$HOME/.jzaleski/init/rc4/pyenv.bash";
+    elif [ -f "${repo_root}/home/.jzaleski/init/rc4/pyenv.bash" ]; then
+      source "${repo_root}/home/.jzaleski/init/rc4/pyenv.bash";
+    fi
+  fi
+}
+
+configure_shell_init() {
+  # Configure shell init for .jzaleskirc if it exists (matching bin/configure-llama-dot-cpp)
+  if [ -e "$HOME/.jzaleskirc" ] || [ -e "${repo_root}/home/.jzaleskirc" ]; then
+    for shell_init_script in "$HOME/.bashrc" "$HOME/.zshrc"; do
+      if [ ! -e "${shell_init_script}" ]; then
+        touch "${shell_init_script}";
+      fi
+
+      if ! grep "source \$HOME/.jzaleskirc" "${shell_init_script}" > /dev/null 2>&1; then
+        echo -e "\n# _jzaleski_ specific initialization\n[[ -e \"\$HOME/.jzaleskirc\" ]] && JZALESKI_BASE_PATH=\$PATH source \$HOME/.jzaleskirc;" >> "${shell_init_script}";
+      fi
+    done
+  fi
 }
 
 find_python() {
@@ -47,30 +119,155 @@ find_python() {
   echo "${candidate}";
 }
 
+query_python_mm() {
+  local py_bin="${1}";
+  local ver_out="" maj="" min="" rest="";
+  if ! ver_out="$("${py_bin}" -c 'import sys; print(sys.version_info[0], sys.version_info[1])' 2>/dev/null)"; then
+    echo "";
+    return 0;
+  fi
+  read -r maj min rest <<< "${ver_out}";
+  if [[ "${maj}" =~ ^[0-9]+$ ]] && [[ "${min}" =~ ^[0-9]+$ ]]; then
+    echo "${maj}.${min}";
+  else
+    echo "";
+  fi
+}
+
 validate_python_version() {
   local py_bin="${1}";
+  local target_os="${2:-Linux}";
+
   if [ -z "${py_bin}" ] || { [ ! -x "${py_bin}" ] && ! command -v "${py_bin}" >/dev/null 2>&1; }; then
-    echo "Error: Suitable Python (>= 3.11, < 3.15) not found. Please run bin/configure-python first." >&2;
+    if [ "${target_os}" = "Darwin" ]; then
+      echo "Error: Suitable Python (>= 3.12, < 3.14, arm64) not found. Please run bin/configure-python first." >&2;
+    else
+      echo "Error: Suitable Python (>= 3.11, < 3.15) not found. Please run bin/configure-python first." >&2;
+    fi
     exit 1;
   fi
 
   local ver_output="";
-  if ! ver_output="$("${py_bin}" -c 'import sys; print(sys.version_info[0], sys.version_info[1])' 2>/dev/null)"; then
+  if ! ver_output="$("${py_bin}" -c 'import platform, sys; print(sys.version_info[0], sys.version_info[1], platform.machine())' 2>/dev/null)"; then
     echo "Error: Failed to query Python version from '${py_bin}'. Please run bin/configure-python." >&2;
     exit 1;
   fi
 
-  local py_major="" py_minor="";
-  read -r py_major py_minor <<< "${ver_output}";
+  local py_major="" py_minor="" py_arch="" py_rest="";
+  read -r py_major py_minor py_arch py_rest <<< "${ver_output}";
 
   if ! [[ "${py_major}" =~ ^[0-9]+$ ]] || ! [[ "${py_minor}" =~ ^[0-9]+$ ]]; then
     echo "Error: Could not parse Python version '${ver_output}' from '${py_bin}'. Please run bin/configure-python." >&2;
     exit 1;
   fi
 
-  if [ "${py_major}" -ne 3 ] || [ "${py_minor}" -lt 11 ] || [ "${py_minor}" -ge 15 ]; then
-    echo "Error: Python ${py_major}.${py_minor} (${py_bin}) is unsupported for vLLM (requires >= 3.11, < 3.15). Please run bin/configure-python." >&2;
+  if [ "${target_os}" = "Darwin" ]; then
+    if [ "${py_major}" -ne 3 ] || [ "${py_minor}" -lt 12 ] || [ "${py_minor}" -ge 14 ]; then
+      echo "Error: Python ${py_major}.${py_minor} (${py_bin}) is unsupported for vllm-metal on macOS (requires >= 3.12, < 3.14). Please run bin/configure-python." >&2;
+      exit 1;
+    fi
+    if [ -n "${py_arch}" ] && [ "${py_arch}" != "arm64" ]; then
+      echo "Error: Python (${py_bin}) architecture '${py_arch}' is unsupported for vllm-metal on macOS (requires native arm64). Please run bin/configure-python." >&2;
+      exit 1;
+    fi
+  else
+    if [ "${py_major}" -ne 3 ] || [ "${py_minor}" -lt 11 ] || [ "${py_minor}" -ge 15 ]; then
+      echo "Error: Python ${py_major}.${py_minor} (${py_bin}) is unsupported for vLLM (requires >= 3.11, < 3.15). Please run bin/configure-python." >&2;
+      exit 1;
+    fi
+  fi
+}
+
+ensure_venv() {
+  local venv_dir="${1}";
+  local py_bin="${2}";
+  local target_mm="";
+  target_mm="$(query_python_mm "${py_bin}")";
+
+  if [ -x "${venv_dir}/bin/python" ]; then
+    local venv_mm="";
+    venv_mm="$(query_python_mm "${venv_dir}/bin/python")";
+    if [ -n "${target_mm}" ] && [ "${venv_mm}" != "${target_mm}" ]; then
+      echo "Existing vLLM virtual environment at ${venv_dir} uses Python ${venv_mm:-unknown}, expected ${target_mm}; recreating...";
+      rm -rf "${venv_dir}";
+    fi
+  fi
+
+  if [ ! -x "${venv_dir}/bin/python" ]; then
+    echo "Creating vLLM virtual environment at ${venv_dir} ...";
+    mkdir -p "$(dirname "${venv_dir}")";
+    "${py_bin}" -m venv "${venv_dir}";
+  else
+    echo "Using existing vLLM virtual environment at ${venv_dir} ...";
+  fi
+}
+
+read_vllm_metal_core_wheel_url() {
+  local metal_dir="${1}";
+  if [ -n "${VLLM_WHEEL_URL:-}" ]; then
+    echo "${VLLM_WHEEL_URL}";
+    return 0;
+  fi
+
+  local tag_file="${metal_dir}/.github/vllm-release-tag.commit";
+  if [ ! -f "${tag_file}" ]; then
+    echo "Error: Missing paired vLLM release tag file '${tag_file}'. Set VLLM_WHEEL_URL=<wheel-url> to specify a wheel directly." >&2;
     exit 1;
+  fi
+
+  local release_tag="";
+  release_tag="$(tr -d '[:space:]' < "${tag_file}")";
+  local tag_regex='^v[0-9]+\.[0-9]+\.[0-9]+([.-].*)?$';
+  if ! [[ "${release_tag}" =~ ${tag_regex} ]]; then
+    echo "Error: Invalid vLLM release tag '${release_tag}' in '${tag_file}' (expected e.g. v0.35.0). Set VLLM_WHEEL_URL=<wheel-url> to specify a wheel directly." >&2;
+    exit 1;
+  fi
+
+  local release_ver="${release_tag#v}";
+  echo "https://github.com/vllm-project/vllm/releases/download/${release_tag}/vllm-${release_ver}%2Bcpu-cp38-abi3-macosx_11_0_arm64.whl";
+}
+
+ensure_metal_toolchain() {
+  if ! command -v xcrun >/dev/null 2>&1; then
+    echo "Error: xcrun is required to compile Metal shaders for vllm-metal. Please install Xcode." >&2;
+    exit 1;
+  fi
+
+  local probe_dir="";
+  probe_dir="$(mktemp -d "${TMPDIR:-/tmp}/vllm-metal-probe.XXXXXX")";
+  local probe_src="${probe_dir}/probe.metal";
+  local probe_out="${probe_dir}/probe.metallib";
+  echo '[[kernel]] void _t() {}' > "${probe_src}";
+
+  if xcrun -sdk macosx metal -o "${probe_out}" "${probe_src}" >/dev/null 2>&1; then
+    rm -rf "${probe_dir}";
+    return 0;
+  fi
+
+  echo "Metal toolchain not ready; attempting 'xcodebuild -downloadComponent MetalToolchain'...";
+  if command -v xcodebuild >/dev/null 2>&1; then
+    xcodebuild -downloadComponent MetalToolchain || true;
+  fi
+
+  if xcrun -sdk macosx metal -o "${probe_out}" "${probe_src}" >/dev/null 2>&1; then
+    rm -rf "${probe_dir}";
+    return 0;
+  fi
+
+  rm -rf "${probe_dir}";
+  echo "Error: Apple Metal toolchain ('xcrun -sdk macosx metal') is unavailable. Install Xcode and run 'xcodebuild -downloadComponent MetalToolchain'." >&2;
+  exit 1;
+}
+
+install_vllm_symlink() {
+  local venv_dir="${1}";
+  mkdir -p "$HOME/.local/bin";
+  ln -sf "${venv_dir}/bin/vllm" "$HOME/.local/bin/vllm";
+  echo "Installed symlink: $HOME/.local/bin/vllm -> ${venv_dir}/bin/vllm";
+
+  echo "vLLM setup complete:";
+  if [ -x "$HOME/.local/bin/vllm" ]; then
+    "$HOME/.local/bin/vllm" --version || true;
   fi
 }
 
@@ -381,10 +578,10 @@ if [ "${resolve_spec}" = "true" ]; then
   exit 0;
 fi
 
-# Gate 1: Linux-only (must run BEFORE any shell-init sourcing or filesystem access)
+# Gate 1: Supported OS check (must run BEFORE any shell-init sourcing or filesystem access)
 os_type="${VLLM_UNAME_S:-"$(uname -s 2>/dev/null || echo "unknown")"}";
-if [ "${os_type}" != "Linux" ]; then
-  echo "vLLM setup is only supported on Linux with NVIDIA CUDA (detected ${os_type}), skipping.";
+if [ "${os_type}" != "Linux" ] && [ "${os_type}" != "Darwin" ]; then
+  echo "vLLM setup is only supported on Linux (NVIDIA CUDA) and macOS (Apple Silicon) (detected ${os_type}), skipping.";
   exit 0;
 fi
 
@@ -394,150 +591,189 @@ if [ -z "${EXTENDED_BOOTSTRAP:-}" ]; then
   exit 0;
 fi
 
-# Source CUDA init script if available (home first, repo fallback)
-if [ -f "$HOME/.jzaleski/init/rc3/cuda.bash" ]; then
-  source "$HOME/.jzaleski/init/rc3/cuda.bash";
-elif [ -f "${repo_root}/home/.jzaleski/init/rc3/cuda.bash" ]; then
-  source "${repo_root}/home/.jzaleski/init/rc3/cuda.bash";
-fi
+if [ "${os_type}" = "Linux" ]; then
+  # Source CUDA init script if available (home first, repo fallback)
+  if [ -f "$HOME/.jzaleski/init/rc3/cuda.bash" ]; then
+    source "$HOME/.jzaleski/init/rc3/cuda.bash";
+  elif [ -f "${repo_root}/home/.jzaleski/init/rc3/cuda.bash" ]; then
+    source "${repo_root}/home/.jzaleski/init/rc3/cuda.bash";
+  fi
 
-# Gate 3: NVIDIA CUDA availability
-cuda_available="false";
-if [ "${VLLM_FORCE_CUDA:-}" = "true" ]; then
-  cuda_available="true";
-elif [ "${VLLM_FORCE_CUDA:-}" = "false" ]; then
+  # Gate 3: NVIDIA CUDA availability
   cuda_available="false";
-elif command -v nvcc >/dev/null 2>&1 || [ -x "/usr/local/cuda/bin/nvcc" ] || command -v nvidia-smi >/dev/null 2>&1; then
-  cuda_available="true";
-fi
+  if [ "${VLLM_FORCE_CUDA:-}" = "true" ]; then
+    cuda_available="true";
+  elif [ "${VLLM_FORCE_CUDA:-}" = "false" ]; then
+    cuda_available="false";
+  elif command -v nvcc >/dev/null 2>&1 || [ -x "/usr/local/cuda/bin/nvcc" ] || command -v nvidia-smi >/dev/null 2>&1; then
+    cuda_available="true";
+  fi
 
-if [ "${cuda_available}" != "true" ]; then
-  echo "NVIDIA CUDA not detected, skipping vLLM setup.";
+  if [ "${cuda_available}" != "true" ]; then
+    echo "NVIDIA CUDA not detected, skipping vLLM setup.";
+    exit 0;
+  fi
+
+  source_pyenv "${dry_run}";
+
+  python_bin="$(find_python)";
+  validate_python_version "${python_bin}" "Linux";
+
+  VLLM_VENV_DIR="$(normalize_path "${VLLM_VENV_DIR:-"$HOME/.local/share/vllm/venv"}")";
+
+  use_nightly="${VLLM_USE_NIGHTLY:-auto}";
+  validate_use_nightly "${use_nightly}";
+  nightly_index="${VLLM_NIGHTLY_INDEX_URL:-https://wheels.vllm.ai/nightly}";
+
+  if [ -n "${VLLM_WHEEL_URL:-}" ]; then
+    install_mode="direct wheel (${VLLM_WHEEL_URL})";
+  elif [ -n "${VLLM_VERSION:-}" ]; then
+    install_mode="pinned version (${VLLM_VERSION})";
+  elif [ "${use_nightly}" = "false" ]; then
+    install_mode="VLLM_USE_NIGHTLY=false (PyPI vllm>=0.36.0)";
+  elif [ "${use_nightly}" = "true" ]; then
+    install_mode="VLLM_USE_NIGHTLY=true (nightly wheel from ${nightly_index})";
+  else
+    install_mode="VLLM_USE_NIGHTLY=auto (PyPI >=0.36.0 else nightly from ${nightly_index})";
+  fi
+
+  if [ "${VLLM_SKIP_FLASHINFER_KERNELS:-}" = "true" ]; then
+    flashinfer_plan="skip (VLLM_SKIP_FLASHINFER_KERNELS=true)";
+  else
+    flashinfer_plan="${VLLM_VENV_DIR}/bin/flashinfer download-kernels (non-fatal)";
+  fi
+
+  if [ "${dry_run}" = "true" ]; then
+    echo "Dry run — planned vLLM setup:";
+    echo "  Python binary:      ${python_bin}";
+    echo "  Virtualenv dir:     ${VLLM_VENV_DIR}";
+    echo "  Install mode:       ${install_mode}";
+    echo "  FlashInfer preload: ${flashinfer_plan}";
+    echo "  Symlink:            $HOME/.local/bin/vllm -> ${VLLM_VENV_DIR}/bin/vllm";
+    exit 0;
+  fi
+
+  configure_shell_init;
+
+  ensure_venv "${VLLM_VENV_DIR}" "${python_bin}";
+
+  echo "Upgrading pip in ${VLLM_VENV_DIR} ...";
+  "${VLLM_VENV_DIR}/bin/pip" install --upgrade pip;
+
+  echo "Resolving vLLM install target (${install_mode}) ...";
+  install_target="$(resolve_vllm_spec "${python_bin}")";
+  echo "Installing vLLM target: ${install_target}";
+  "${VLLM_VENV_DIR}/bin/pip" install --upgrade "${install_target}";
+
+  if [ "${VLLM_SKIP_FLASHINFER_KERNELS:-}" != "true" ]; then
+    if [ -x "${VLLM_VENV_DIR}/bin/flashinfer" ]; then
+      echo "Preloading FlashInfer kernels...";
+      if ! "${VLLM_VENV_DIR}/bin/flashinfer" download-kernels; then
+        echo "Warning: FlashInfer kernel preload failed; continuing (kernels will download on first run)." >&2;
+      fi
+    fi
+  else
+    echo "VLLM_SKIP_FLASHINFER_KERNELS=true, skipping FlashInfer kernel preload.";
+  fi
+
+  install_vllm_symlink "${VLLM_VENV_DIR}";
   exit 0;
 fi
 
-# Source pyenv init script if available (home first, repo fallback)
-if [ "${dry_run}" = "true" ]; then
-  # Avoid running 'pyenv rehash' during --dry-run to guarantee zero filesystem mutations
-  if [ -d "$HOME/.pyenv/bin" ] && [[ ! "${PATH}" =~ "$HOME/.pyenv/bin" ]]; then
-    export PATH="$HOME/.pyenv/bin:${PATH}";
-  fi
-  if [ -d "$HOME/.pyenv/shims" ] && [[ ! "${PATH}" =~ "$HOME/.pyenv/shims" ]]; then
-    export PATH="$HOME/.pyenv/shims:${PATH}";
-  fi
-else
-  if [ -f "$HOME/.jzaleski/init/rc4/pyenv.bash" ]; then
-    source "$HOME/.jzaleski/init/rc4/pyenv.bash";
-  elif [ -f "${repo_root}/home/.jzaleski/init/rc4/pyenv.bash" ]; then
-    source "${repo_root}/home/.jzaleski/init/rc4/pyenv.bash";
-  fi
+# Darwin (macOS Apple Silicon) branch
+# Gate 3: Apple Silicon arm64 check
+arch_type="${VLLM_UNAME_M:-"$(uname -m 2>/dev/null || echo "unknown")"}";
+if [ "${arch_type}" != "arm64" ]; then
+  echo "vLLM Metal setup requires Apple Silicon (arm64; detected ${arch_type}), skipping.";
+  exit 0;
 fi
+
+source_pyenv "${dry_run}";
 
 python_bin="$(find_python)";
-validate_python_version "${python_bin}";
+validate_python_version "${python_bin}" "Darwin";
 
-VLLM_VENV_DIR="${VLLM_VENV_DIR:-"$HOME/.local/share/vllm/venv"}";
-case "${VLLM_VENV_DIR}" in
-  "~")
-    VLLM_VENV_DIR="${HOME}";
-    ;;
-  "~/"*)
-    VLLM_VENV_DIR="${HOME}/${VLLM_VENV_DIR#\~/}";
-    ;;
-  /*)
-    ;;
-  ".")
-    VLLM_VENV_DIR="${PWD}";
-    ;;
-  "./"*)
-    VLLM_VENV_DIR="${PWD}/${VLLM_VENV_DIR#./}";
-    ;;
-  *)
-    VLLM_VENV_DIR="${PWD}/${VLLM_VENV_DIR}";
-    ;;
-esac
-if [ "${VLLM_VENV_DIR}" != "/" ]; then
-  VLLM_VENV_DIR="${VLLM_VENV_DIR%/}";
-fi
-
-use_nightly="${VLLM_USE_NIGHTLY:-auto}";
-validate_use_nightly "${use_nightly}";
-nightly_index="${VLLM_NIGHTLY_INDEX_URL:-https://wheels.vllm.ai/nightly}";
+VLLM_VENV_DIR="$(normalize_path "${VLLM_VENV_DIR:-"$HOME/.local/share/vllm/venv"}")";
+VLLM_METAL_DIR="$(normalize_path "${VLLM_METAL_DIR:-"$HOME/src/vllm-project/vllm-metal"}")";
+VLLM_METAL_REPO_URL="${VLLM_METAL_REPO_URL:-"https://github.com/vllm-project/vllm-metal.git"}";
+VLLM_METAL_BRANCH="${VLLM_METAL_BRANCH:-"main"}";
+metal_deployment_target="${MACOSX_DEPLOYMENT_TARGET:-15.0}";
 
 if [ -n "${VLLM_WHEEL_URL:-}" ]; then
-  install_mode="direct wheel (${VLLM_WHEEL_URL})";
-elif [ -n "${VLLM_VERSION:-}" ]; then
-  install_mode="pinned version (${VLLM_VERSION})";
-elif [ "${use_nightly}" = "false" ]; then
-  install_mode="VLLM_USE_NIGHTLY=false (PyPI vllm>=0.36.0)";
-elif [ "${use_nightly}" = "true" ]; then
-  install_mode="VLLM_USE_NIGHTLY=true (nightly wheel from ${nightly_index})";
+  core_wheel_plan="direct wheel (${VLLM_WHEEL_URL})";
 else
-  install_mode="VLLM_USE_NIGHTLY=auto (PyPI >=0.36.0 else nightly from ${nightly_index})";
+  core_wheel_plan="paired vLLM macOS arm64 core wheel from .github/vllm-release-tag.commit";
 fi
 
-if [ "${VLLM_SKIP_FLASHINFER_KERNELS:-}" = "true" ]; then
-  flashinfer_plan="skip (VLLM_SKIP_FLASHINFER_KERNELS=true)";
+if [ "${VLLM_SKIP_METAL_BUILD:-}" = "true" ]; then
+  metal_build_plan="skip (VLLM_SKIP_METAL_BUILD=true)";
 else
-  flashinfer_plan="${VLLM_VENV_DIR}/bin/flashinfer download-kernels (non-fatal)";
+  metal_build_plan="MACOSX_DEPLOYMENT_TARGET=${metal_deployment_target} python -m vllm_metal.metal.build";
 fi
 
 if [ "${dry_run}" = "true" ]; then
-  echo "Dry run — planned vLLM setup:";
-  echo "  Python binary:      ${python_bin}";
-  echo "  Virtualenv dir:     ${VLLM_VENV_DIR}";
-  echo "  Install mode:       ${install_mode}";
-  echo "  FlashInfer preload: ${flashinfer_plan}";
-  echo "  Symlink:            $HOME/.local/bin/vllm -> ${VLLM_VENV_DIR}/bin/vllm";
+  echo "Dry run — planned macOS vllm-metal source-build setup:";
+  echo "  Python binary:       ${python_bin}";
+  echo "  vllm-metal dir:      ${VLLM_METAL_DIR}";
+  echo "  vllm-metal repo:     ${VLLM_METAL_REPO_URL} (branch: ${VLLM_METAL_BRANCH})";
+  echo "  Virtualenv dir:      ${VLLM_VENV_DIR}";
+  echo "  Core wheel mode:     ${core_wheel_plan}";
+  echo "  Metal native build:  ${metal_build_plan}";
+  echo "  Symlink:             $HOME/.local/bin/vllm -> ${VLLM_VENV_DIR}/bin/vllm";
   exit 0;
 fi
 
-# Configure shell init for .jzaleskirc if it exists (matching bin/configure-llama-dot-cpp)
-if [ -e "$HOME/.jzaleskirc" ] || [ -e "${repo_root}/home/.jzaleskirc" ]; then
-  for shell_init_script in "$HOME/.bashrc" "$HOME/.zshrc"; do
-    if [ ! -e "${shell_init_script}" ]; then
-      touch "${shell_init_script}";
-    fi
-
-    if ! grep "source \$HOME/.jzaleskirc" "${shell_init_script}" > /dev/null 2>&1; then
-      echo -e "\n# _jzaleski_ specific initialization\n[[ -e \"\$HOME/.jzaleskirc\" ]] && JZALESKI_BASE_PATH=\$PATH source \$HOME/.jzaleskirc;" >> "${shell_init_script}";
-    fi
-  done
+if ! command -v git >/dev/null 2>&1; then
+  echo "Error: git is required to clone and build vllm-metal." >&2;
+  exit 1;
 fi
 
-# Create isolated virtual environment if missing
-if [ ! -x "${VLLM_VENV_DIR}/bin/python" ]; then
-  echo "Creating vLLM virtual environment at ${VLLM_VENV_DIR} ...";
-  mkdir -p "$(dirname "${VLLM_VENV_DIR}")";
-  "${python_bin}" -m venv "${VLLM_VENV_DIR}";
+if ! command -v cmake >/dev/null 2>&1; then
+  echo "Error: cmake is required to build vllm-metal. Please run bin/install-dependencies or brew install cmake." >&2;
+  exit 1;
+fi
+
+configure_shell_init;
+
+if [ ! -d "${VLLM_METAL_DIR}/.git" ]; then
+  echo "Cloning vllm-metal (${VLLM_METAL_BRANCH}) to ${VLLM_METAL_DIR} ...";
+  mkdir -p "$(dirname "${VLLM_METAL_DIR}")";
+  git clone --branch "${VLLM_METAL_BRANCH}" "${VLLM_METAL_REPO_URL}" "${VLLM_METAL_DIR}";
 else
-  echo "Using existing vLLM virtual environment at ${VLLM_VENV_DIR} ...";
+  echo "Updating existing vllm-metal repository at ${VLLM_METAL_DIR} ...";
+  git -C "${VLLM_METAL_DIR}" fetch origin "${VLLM_METAL_BRANCH}" || true;
+  current_branch="$(git -C "${VLLM_METAL_DIR}" rev-parse --abbrev-ref HEAD 2>/dev/null || echo "")";
+  if [ "${current_branch}" = "${VLLM_METAL_BRANCH}" ]; then
+    git -C "${VLLM_METAL_DIR}" pull --ff-only origin "${VLLM_METAL_BRANCH}" 2>/dev/null || echo "Notice: fast-forward pull skipped.";
+  fi
 fi
+
+# Resolve paired core wheel URL BEFORE mutating the virtualenv or running pip
+vllm_core_url="$(read_vllm_metal_core_wheel_url "${VLLM_METAL_DIR}")";
+
+ensure_venv "${VLLM_VENV_DIR}" "${python_bin}";
 
 echo "Upgrading pip in ${VLLM_VENV_DIR} ...";
 "${VLLM_VENV_DIR}/bin/pip" install --upgrade pip;
 
-echo "Resolving vLLM install target (${install_mode}) ...";
-install_target="$(resolve_vllm_spec "${python_bin}")";
-echo "Installing vLLM target: ${install_target}";
-"${VLLM_VENV_DIR}/bin/pip" install --upgrade "${install_target}";
+echo "Installing paired vLLM core wheel: ${vllm_core_url}";
+"${VLLM_VENV_DIR}/bin/pip" install --upgrade "${vllm_core_url}";
 
-if [ "${VLLM_SKIP_FLASHINFER_KERNELS:-}" != "true" ]; then
-  if [ -x "${VLLM_VENV_DIR}/bin/flashinfer" ]; then
-    echo "Preloading FlashInfer kernels...";
-    if ! "${VLLM_VENV_DIR}/bin/flashinfer" download-kernels; then
-      echo "Warning: FlashInfer kernel preload failed; continuing (kernels will download on first run)." >&2;
-    fi
-  fi
+echo "Installing editable vllm-metal[build] from ${VLLM_METAL_DIR} ...";
+"${VLLM_VENV_DIR}/bin/pip" install --upgrade -e "${VLLM_METAL_DIR}[build]";
+
+if [ -f "${VLLM_METAL_DIR}/vllm_metal/requirements-torch.txt" ]; then
+  echo "Installing vllm-metal pinned Torch requirements ...";
+  "${VLLM_VENV_DIR}/bin/pip" install --upgrade -r "${VLLM_METAL_DIR}/vllm_metal/requirements-torch.txt";
+fi
+
+if [ "${VLLM_SKIP_METAL_BUILD:-}" != "true" ]; then
+  ensure_metal_toolchain;
+  echo "Verifying NAX SDK and building native Metal shaders (MACOSX_DEPLOYMENT_TARGET=${metal_deployment_target}) ...";
+  MACOSX_DEPLOYMENT_TARGET="${metal_deployment_target}" "${VLLM_VENV_DIR}/bin/python" -c "from vllm_metal.metal.build import require_nax_sdk; require_nax_sdk()";
+  MACOSX_DEPLOYMENT_TARGET="${metal_deployment_target}" "${VLLM_VENV_DIR}/bin/python" -m vllm_metal.metal.build;
 else
-  echo "VLLM_SKIP_FLASHINFER_KERNELS=true, skipping FlashInfer kernel preload.";
+  echo "VLLM_SKIP_METAL_BUILD=true, skipping native Metal shader build.";
 fi
 
-mkdir -p "$HOME/.local/bin";
-ln -sf "${VLLM_VENV_DIR}/bin/vllm" "$HOME/.local/bin/vllm";
-echo "Installed symlink: $HOME/.local/bin/vllm -> ${VLLM_VENV_DIR}/bin/vllm";
-
-echo "vLLM setup complete:";
-if [ -x "$HOME/.local/bin/vllm" ]; then
-  "$HOME/.local/bin/vllm" --version || true;
-fi
+install_vllm_symlink "${VLLM_VENV_DIR}";
