@@ -191,6 +191,9 @@ ensure_venv() {
       echo "Existing vLLM virtual environment at ${venv_dir} uses Python ${venv_mm:-unknown}, expected ${target_mm}; recreating...";
       rm -rf "${venv_dir}";
     fi
+  elif [ -e "${venv_dir}" ] || [ -L "${venv_dir}" ]; then
+    echo "Existing vLLM virtual environment at ${venv_dir} is missing a working Python executable; recreating...";
+    rm -rf "${venv_dir}";
   fi
 
   if [ ! -x "${venv_dir}/bin/python" ]; then

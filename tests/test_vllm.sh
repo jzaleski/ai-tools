@@ -580,6 +580,46 @@ set -e;
 assert_exit_code 0 "${status}" "Re-run with matching 3.12 venv exits with code 0";
 assert_contains "${output}" "Using existing vLLM virtual environment" "Re-run reuses existing matching 3.12 venv";
 
+# Test 7h2: Broken bin/python symlink in existing venv triggers clean recreation
+echo "Test 7h2: bin/configure-vllm recreates venv when bin/python symlink is broken";
+broken_venv_home="${TEST_TMP_DIR}/darwin-broken-venv-home";
+mkdir -p "${broken_venv_home}/.local/share/vllm/venv/bin";
+ln -s /nonexistent/pyenv/versions/3.14.3/bin/python "${broken_venv_home}/.local/share/vllm/venv/bin/python";
+touch "${broken_venv_home}/.local/share/vllm/venv/BROKEN_VENV_MARKER";
+broken_pip_log="${TEST_TMP_DIR}/darwin-broken-venv-pip.log";
+: > "${broken_pip_log}";
+
+set +e;
+output=$(
+  env -u VLLM_WHEEL_URL -u VLLM_VERSION -u VLLM_USE_NIGHTLY -u VLLM_VENV_DIR -u VLLM_METAL_DIR -u VLLM_METAL_BRANCH \
+  HOME="${broken_venv_home}" EXTENDED_BOOTSTRAP=true VLLM_UNAME_S=Darwin VLLM_UNAME_M=arm64 \
+  VLLM_PYTHON="${fake_py312_builder}" VLLM_METAL_REPO_URL="file://${fake_metal_origin}" \
+  VLLM_SKIP_METAL_BUILD=true STUB_PIP_LOG="${broken_pip_log}" \
+  "${CONFIGURE_VLLM}" 2>&1
+);
+status=$?;
+set -e;
+assert_exit_code 0 "${status}" "Broken venv symlink run exits with code 0";
+assert_contains "${output}" "recreating" "Output reports recreating broken venv";
+assert_not_exists "${broken_venv_home}/.local/share/vllm/venv/BROKEN_VENV_MARKER" "Broken venv marker removed on recreation";
+assert_exists "${broken_venv_home}/.local/share/vllm/venv/bin/python" "Recreated venv bin/python exists";
+if [[ -x "${broken_venv_home}/.local/share/vllm/venv/bin/python" ]]; then
+  echo "  [PASS] Recreated venv bin/python is executable";
+  PASSED=$((PASSED + 1));
+else
+  echo "  [FAIL] Recreated venv bin/python is not executable";
+  FAILED=$((FAILED + 1));
+fi
+assert_exists "${broken_venv_home}/.local/bin/vllm" "Installs ~/.local/bin/vllm symlink after broken venv recreation";
+broken_symlink_target="$(readlink "${broken_venv_home}/.local/bin/vllm" 2>/dev/null || echo "")";
+if [[ "${broken_symlink_target}" == "${broken_venv_home}/.local/share/vllm/venv/bin/vllm" ]]; then
+  echo "  [PASS] ~/.local/bin/vllm points to recreated venv/bin/vllm";
+  PASSED=$((PASSED + 1));
+else
+  echo "  [FAIL] Expected ~/.local/bin/vllm -> '${broken_venv_home}/.local/share/vllm/venv/bin/vllm', got '${broken_symlink_target}'";
+  FAILED=$((FAILED + 1));
+fi
+
 # Test 7i: Malformed .github/vllm-release-tag.commit fails fast
 echo "Test 7i: bin/configure-vllm fails fast on malformed vllm-release-tag.commit";
 bad_tag_origin="${TEST_TMP_DIR}/fake-vllm-metal-bad-tag";
