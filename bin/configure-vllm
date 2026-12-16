@@ -178,9 +178,30 @@ validate_python_version() {
   fi
 }
 
+is_safe_to_remove_venv_dir() {
+  local dir="${1}";
+  if [ -f "${dir}/pyvenv.cfg" ]; then
+    return 0;
+  fi
+  if [ -L "${dir}" ] && [ ! -e "${dir}" ]; then
+    return 0;
+  fi
+  if [ -d "${dir}" ] && [ ! -L "${dir}" ] && [ -z "$(ls -A "${dir}")" ]; then
+    return 0;
+  fi
+  return 1;
+}
+
 ensure_venv() {
   local venv_dir="${1}";
   local py_bin="${2}";
+  local home_norm="${HOME%/}";
+
+  if [ -z "${venv_dir}" ] || [ "${venv_dir}" = "/" ] || { [ -n "${home_norm}" ] && [ "${venv_dir}" = "${home_norm}" ]; }; then
+    echo "Error: Refusing unsafe VLLM_VENV_DIR='${venv_dir}' (must not be empty, '/', or HOME)." >&2;
+    exit 1;
+  fi
+
   local target_mm="";
   target_mm="$(query_python_mm "${py_bin}")";
 
@@ -188,10 +209,18 @@ ensure_venv() {
     local venv_mm="";
     venv_mm="$(query_python_mm "${venv_dir}/bin/python")";
     if [ -n "${target_mm}" ] && [ "${venv_mm}" != "${target_mm}" ]; then
+      if ! is_safe_to_remove_venv_dir "${venv_dir}"; then
+        echo "Error: '${venv_dir}' already exists and does not appear to be a Python virtual environment (missing pyvenv.cfg); refusing to delete it. Set VLLM_VENV_DIR to a dedicated venv path." >&2;
+        exit 1;
+      fi
       echo "Existing vLLM virtual environment at ${venv_dir} uses Python ${venv_mm:-unknown}, expected ${target_mm}; recreating...";
       rm -rf "${venv_dir}";
     fi
   elif [ -e "${venv_dir}" ] || [ -L "${venv_dir}" ]; then
+    if ! is_safe_to_remove_venv_dir "${venv_dir}"; then
+      echo "Error: '${venv_dir}' already exists and does not appear to be a Python virtual environment (missing pyvenv.cfg); refusing to delete it. Set VLLM_VENV_DIR to a dedicated venv path." >&2;
+      exit 1;
+    fi
     echo "Existing vLLM virtual environment at ${venv_dir} is missing a working Python executable; recreating...";
     rm -rf "${venv_dir}";
   fi
@@ -220,7 +249,7 @@ read_vllm_metal_core_wheel_url() {
 
   local release_tag="";
   release_tag="$(tr -d '[:space:]' < "${tag_file}")";
-  local tag_regex='^v[0-9]+\.[0-9]+\.[0-9]+([.-].*)?$';
+  local tag_regex='^v[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z._-]+)?$';
   if ! [[ "${release_tag}" =~ ${tag_regex} ]]; then
     echo "Error: Invalid vLLM release tag '${release_tag}' in '${tag_file}' (expected e.g. v0.35.0). Set VLLM_WHEEL_URL=<wheel-url> to specify a wheel directly." >&2;
     exit 1;
@@ -236,30 +265,34 @@ ensure_metal_toolchain() {
     exit 1;
   fi
 
-  local probe_dir="";
-  probe_dir="$(mktemp -d "${TMPDIR:-/tmp}/vllm-metal-probe.XXXXXX")";
-  local probe_src="${probe_dir}/probe.metal";
-  local probe_out="${probe_dir}/probe.metallib";
-  echo '[[kernel]] void _t() {}' > "${probe_src}";
+  local tmp_base="${TMPDIR:-/tmp}";
+  tmp_base="${tmp_base%/}";
+  tmp_base="${tmp_base:-/tmp}";
 
-  if xcrun -sdk macosx metal -o "${probe_out}" "${probe_src}" >/dev/null 2>&1; then
-    rm -rf "${probe_dir}";
-    return 0;
-  fi
+  (
+    set -e;
+    probe_dir="$(mktemp -d "${tmp_base}/vllm-metal-probe.XXXXXX")";
+    trap 'rm -rf "${probe_dir}"' EXIT;
+    probe_src="${probe_dir}/probe.metal";
+    probe_out="${probe_dir}/probe.metallib";
+    echo '[[kernel]] void _t() {}' > "${probe_src}";
 
-  echo "Metal toolchain not ready; attempting 'xcodebuild -downloadComponent MetalToolchain'...";
-  if command -v xcodebuild >/dev/null 2>&1; then
-    xcodebuild -downloadComponent MetalToolchain || true;
-  fi
+    if xcrun -sdk macosx metal -o "${probe_out}" "${probe_src}" >/dev/null 2>&1; then
+      exit 0;
+    fi
 
-  if xcrun -sdk macosx metal -o "${probe_out}" "${probe_src}" >/dev/null 2>&1; then
-    rm -rf "${probe_dir}";
-    return 0;
-  fi
+    echo "Metal toolchain not ready; attempting 'xcodebuild -downloadComponent MetalToolchain'...";
+    if command -v xcodebuild >/dev/null 2>&1; then
+      xcodebuild -downloadComponent MetalToolchain || true;
+    fi
 
-  rm -rf "${probe_dir}";
-  echo "Error: Apple Metal toolchain ('xcrun -sdk macosx metal') is unavailable. Install Xcode and run 'xcodebuild -downloadComponent MetalToolchain'." >&2;
-  exit 1;
+    if xcrun -sdk macosx metal -o "${probe_out}" "${probe_src}" >/dev/null 2>&1; then
+      exit 0;
+    fi
+
+    echo "Error: Apple Metal toolchain ('xcrun -sdk macosx metal') is unavailable. Install Xcode and run 'xcodebuild -downloadComponent MetalToolchain'." >&2;
+    exit 1;
+  )
 }
 
 install_vllm_symlink() {
@@ -738,7 +771,7 @@ fi
 
 configure_shell_init;
 
-if [ ! -d "${VLLM_METAL_DIR}/.git" ]; then
+if [ ! -e "${VLLM_METAL_DIR}/.git" ]; then
   echo "Cloning vllm-metal (${VLLM_METAL_BRANCH}) to ${VLLM_METAL_DIR} ...";
   mkdir -p "$(dirname "${VLLM_METAL_DIR}")";
   git clone --branch "${VLLM_METAL_BRANCH}" "${VLLM_METAL_REPO_URL}" "${VLLM_METAL_DIR}";

@@ -466,6 +466,14 @@ git -C "${fake_metal_origin}" config user.name "Test User";
 git -C "${fake_metal_origin}" add . >/dev/null 2>&1;
 git -C "${fake_metal_origin}" commit -m "init" >/dev/null 2>&1;
 
+stub_cmake_bin="${TEST_TMP_DIR}/stub-cmake-bin";
+mkdir -p "${stub_cmake_bin}";
+cat > "${stub_cmake_bin}/cmake" <<'EOF'
+#!/usr/bin/env bash
+exit 0
+EOF
+chmod +x "${stub_cmake_bin}/cmake";
+
 fake_py312_builder="${TEST_TMP_DIR}/fake-python-3.12-builder";
 cat > "${fake_py312_builder}" <<'EOF'
 #!/usr/bin/env bash
@@ -477,6 +485,7 @@ fi
 if [[ "${1:-}" == "-m" && "${2:-}" == "venv" && -n "${3:-}" ]]; then
   venv_dir="${3}";
   mkdir -p "${venv_dir}/bin";
+  echo "home = /usr/bin" > "${venv_dir}/pyvenv.cfg";
   cat > "${venv_dir}/bin/python" <<'PYEOF'
 #!/usr/bin/env bash
 echo "3 12"
@@ -501,6 +510,7 @@ chmod +x "${fake_py312_builder}";
 
 e2e_home="${TEST_TMP_DIR}/darwin-e2e-home";
 mkdir -p "${e2e_home}/.local/share/vllm/venv/bin";
+echo "home = /usr/bin" > "${e2e_home}/.local/share/vllm/venv/pyvenv.cfg";
 cat > "${e2e_home}/.local/share/vllm/venv/bin/python" <<'EOF'
 #!/usr/bin/env bash
 echo "3 14"
@@ -514,6 +524,7 @@ pip_log="${TEST_TMP_DIR}/darwin-e2e-pip.log";
 set +e;
 output=$(
   env -u VLLM_WHEEL_URL -u VLLM_VERSION -u VLLM_USE_NIGHTLY -u VLLM_VENV_DIR -u VLLM_METAL_DIR -u VLLM_METAL_BRANCH \
+  PATH="${stub_cmake_bin}:${PATH}" \
   HOME="${e2e_home}" EXTENDED_BOOTSTRAP=true VLLM_UNAME_S=Darwin VLLM_UNAME_M=arm64 \
   VLLM_PYTHON="${fake_py312_builder}" VLLM_METAL_REPO_URL="file://${fake_metal_origin}" \
   VLLM_SKIP_METAL_BUILD=true STUB_PIP_LOG="${pip_log}" \
@@ -570,6 +581,7 @@ fi
 set +e;
 output=$(
   env -u VLLM_WHEEL_URL -u VLLM_VERSION -u VLLM_USE_NIGHTLY -u VLLM_VENV_DIR -u VLLM_METAL_DIR -u VLLM_METAL_BRANCH \
+  PATH="${stub_cmake_bin}:${PATH}" \
   HOME="${e2e_home}" EXTENDED_BOOTSTRAP=true VLLM_UNAME_S=Darwin VLLM_UNAME_M=arm64 \
   VLLM_PYTHON="${fake_py312_builder}" VLLM_METAL_REPO_URL="file://${fake_metal_origin}" \
   VLLM_SKIP_METAL_BUILD=true STUB_PIP_LOG="${pip_log}" \
@@ -584,6 +596,7 @@ assert_contains "${output}" "Using existing vLLM virtual environment" "Re-run re
 echo "Test 7h2: bin/configure-vllm recreates venv when bin/python symlink is broken";
 broken_venv_home="${TEST_TMP_DIR}/darwin-broken-venv-home";
 mkdir -p "${broken_venv_home}/.local/share/vllm/venv/bin";
+echo "home = /usr/bin" > "${broken_venv_home}/.local/share/vllm/venv/pyvenv.cfg";
 ln -s /nonexistent/pyenv/versions/3.14.3/bin/python "${broken_venv_home}/.local/share/vllm/venv/bin/python";
 touch "${broken_venv_home}/.local/share/vllm/venv/BROKEN_VENV_MARKER";
 broken_pip_log="${TEST_TMP_DIR}/darwin-broken-venv-pip.log";
@@ -592,6 +605,7 @@ broken_pip_log="${TEST_TMP_DIR}/darwin-broken-venv-pip.log";
 set +e;
 output=$(
   env -u VLLM_WHEEL_URL -u VLLM_VERSION -u VLLM_USE_NIGHTLY -u VLLM_VENV_DIR -u VLLM_METAL_DIR -u VLLM_METAL_BRANCH \
+  PATH="${stub_cmake_bin}:${PATH}" \
   HOME="${broken_venv_home}" EXTENDED_BOOTSTRAP=true VLLM_UNAME_S=Darwin VLLM_UNAME_M=arm64 \
   VLLM_PYTHON="${fake_py312_builder}" VLLM_METAL_REPO_URL="file://${fake_metal_origin}" \
   VLLM_SKIP_METAL_BUILD=true STUB_PIP_LOG="${broken_pip_log}" \
@@ -620,6 +634,65 @@ else
   FAILED=$((FAILED + 1));
 fi
 
+# Test 7h3: ensure_venv refuses to delete non-venv directory or unsafe paths (~, /)
+echo "Test 7h3: bin/configure-vllm refuses to delete non-venv directory or unsafe VLLM_VENV_DIR";
+guard_home="${TEST_TMP_DIR}/darwin-guard-home";
+non_venv_dir="${TEST_TMP_DIR}/darwin-non-venv-dir";
+mkdir -p "${guard_home}" "${non_venv_dir}";
+touch "${non_venv_dir}/KEEP_ME.txt" "${guard_home}/HOME_SENTINEL.txt";
+guard_err="${TEST_TMP_DIR}/darwin-guard.err";
+guard_pip_log="${TEST_TMP_DIR}/darwin-guard-pip.log";
+: > "${guard_pip_log}";
+
+set +e;
+output=$(
+  env -u VLLM_WHEEL_URL -u VLLM_VERSION -u VLLM_USE_NIGHTLY -u VLLM_METAL_DIR -u VLLM_METAL_BRANCH \
+  PATH="${stub_cmake_bin}:${PATH}" \
+  HOME="${guard_home}" EXTENDED_BOOTSTRAP=true VLLM_UNAME_S=Darwin VLLM_UNAME_M=arm64 \
+  VLLM_PYTHON="${fake_py312_builder}" VLLM_METAL_REPO_URL="file://${fake_metal_origin}" \
+  VLLM_VENV_DIR="${non_venv_dir}" VLLM_SKIP_METAL_BUILD=true STUB_PIP_LOG="${guard_pip_log}" \
+  "${CONFIGURE_VLLM}" 2>"${guard_err}"
+);
+status=$?;
+set -e;
+guard_stderr="$(cat "${guard_err}")";
+assert_exit_code 1 "${status}" "Refuses non-empty non-venv VLLM_VENV_DIR with exit code 1";
+assert_contains "${guard_stderr}" "virtual environment" "Stderr explains VLLM_VENV_DIR is not a virtual environment";
+assert_exists "${non_venv_dir}/KEEP_ME.txt" "Preserves sentinel file inside non-venv directory";
+
+guard_home_err="${TEST_TMP_DIR}/darwin-guard-home.err";
+set +e;
+output=$(
+  env -u VLLM_WHEEL_URL -u VLLM_VERSION -u VLLM_USE_NIGHTLY -u VLLM_METAL_DIR -u VLLM_METAL_BRANCH \
+  PATH="${stub_cmake_bin}:${PATH}" \
+  HOME="${guard_home}" EXTENDED_BOOTSTRAP=true VLLM_UNAME_S=Darwin VLLM_UNAME_M=arm64 \
+  VLLM_PYTHON="${fake_py312_builder}" VLLM_METAL_REPO_URL="file://${fake_metal_origin}" \
+  VLLM_VENV_DIR="~" VLLM_SKIP_METAL_BUILD=true STUB_PIP_LOG="${guard_pip_log}" \
+  "${CONFIGURE_VLLM}" 2>"${guard_home_err}"
+);
+status=$?;
+set -e;
+guard_home_stderr="$(cat "${guard_home_err}")";
+assert_exit_code 1 "${status}" "Refuses VLLM_VENV_DIR='~' with exit code 1";
+assert_contains "${guard_home_stderr}" "VLLM_VENV_DIR" "Stderr mentions unsafe VLLM_VENV_DIR for '~'";
+assert_exists "${guard_home}/HOME_SENTINEL.txt" "Preserves sentinel file inside HOME when VLLM_VENV_DIR='~'";
+
+guard_root_err="${TEST_TMP_DIR}/darwin-guard-root.err";
+set +e;
+output=$(
+  env -u VLLM_WHEEL_URL -u VLLM_VERSION -u VLLM_USE_NIGHTLY -u VLLM_METAL_DIR -u VLLM_METAL_BRANCH \
+  PATH="${stub_cmake_bin}:${PATH}" \
+  HOME="${guard_home}" EXTENDED_BOOTSTRAP=true VLLM_UNAME_S=Darwin VLLM_UNAME_M=arm64 \
+  VLLM_PYTHON="${fake_py312_builder}" VLLM_METAL_REPO_URL="file://${fake_metal_origin}" \
+  VLLM_VENV_DIR="/" VLLM_SKIP_METAL_BUILD=true STUB_PIP_LOG="${guard_pip_log}" \
+  "${CONFIGURE_VLLM}" 2>"${guard_root_err}"
+);
+status=$?;
+set -e;
+guard_root_stderr="$(cat "${guard_root_err}")";
+assert_exit_code 1 "${status}" "Refuses VLLM_VENV_DIR='/' with exit code 1";
+assert_contains "${guard_root_stderr}" "VLLM_VENV_DIR" "Stderr mentions unsafe VLLM_VENV_DIR for '/'";
+
 # Test 7i: Malformed .github/vllm-release-tag.commit fails fast
 echo "Test 7i: bin/configure-vllm fails fast on malformed vllm-release-tag.commit";
 bad_tag_origin="${TEST_TMP_DIR}/fake-vllm-metal-bad-tag";
@@ -640,6 +713,7 @@ bad_tag_pip_log="${TEST_TMP_DIR}/darwin-bad-tag-pip.log";
 set +e;
 output=$(
   env -u VLLM_WHEEL_URL -u VLLM_VERSION -u VLLM_USE_NIGHTLY -u VLLM_VENV_DIR -u VLLM_METAL_DIR -u VLLM_METAL_BRANCH \
+  PATH="${stub_cmake_bin}:${PATH}" \
   HOME="${bad_tag_home}" EXTENDED_BOOTSTRAP=true VLLM_UNAME_S=Darwin VLLM_UNAME_M=arm64 \
   VLLM_PYTHON="${fake_py312_builder}" VLLM_METAL_REPO_URL="file://${bad_tag_origin}" \
   VLLM_SKIP_METAL_BUILD=true STUB_PIP_LOG="${bad_tag_pip_log}" \
