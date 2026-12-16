@@ -4,11 +4,13 @@ Guidelines for agentic coding tools in this repository.
 
 ## Project Overview
 
-Unified utilities for running local AI models: `llama-server` for text and multimodal LLM inference, and a persistent Python server for OpenAI-compatible Whisper audio transcription.
+Unified utilities for running local AI models: `llama-server` and `vllm serve` for text and multimodal LLM inference, and a persistent Python server for OpenAI-compatible Whisper audio transcription.
 
 All model hosting is unified behind `bin/run-model` with purpose-oriented model aliases:
 - **`jzaleski/text`**: Mistral-Small 3.2 24B Instruct running on port 8080 (default). High-throughput text generation and coding model with Jinja templating, flash attention, self-contained BF16 mmproj support, and speculative decoding via `draft-simple` (when draft model provided) or `ngram-mod` (when requested).
-- **`jzaleski/multi`**: Qwen4-35B-A3B running on port 8080 with a self-contained BF16 multimodal projector (`<tag>.mmproj`, auto-downloaded). Vision-capable model with reasoning preservation (`--reasoning on --reasoning-effort high`), F16 KV cache, and self-contained MTP speculative decoding (`<tag>.mtp`, `draft-mtp`, auto-downloaded). On Linux/CUDA hosts, `bin/run-model multi --vllm` alternatively serves `primitive-ai/Qwen4-35B-A3B-NVFP4A16` as `jzaleski/multi` via vLLM (DGX Spark GB10 tuned: `GPU_MEMORY_UTILIZATION=0.60`, shared INT4 `lm_head`, NVFP4 KV cache, FP8 indexer, MTP-4 speculative decoding, Rust frontend).
+- **`jzaleski/multi`**: Qwen4-35B-A3B running on port 8080 with a self-contained BF16 multimodal projector (`<tag>.mmproj`, auto-downloaded). Vision-capable model with reasoning preservation (`--reasoning on --reasoning-effort high`), F16 KV cache, and self-contained MTP speculative decoding (`<tag>.mtp`, `draft-mtp`, auto-downloaded). With `--vllm`, `bin/run-model multi --vllm` alternatively serves `jzaleski/multi` via vLLM across both platforms:
+  - **Linux/CUDA (DGX Spark GB10):** `primitive-ai/Qwen4-35B-A3B-NVFP4A16` (`GPU_MEMORY_UTILIZATION=0.60`, shared INT4 `lm_head`, NVFP4 KV cache, FP8 indexer, MTP-4 speculative decoding, `qwen4` parsers, Rust frontend).
+  - **macOS/Apple Silicon (`vllm-metal`):** `mlx-community/Qwen4-35B-A3B-oQ4e-mtp` (~35.2 GB MLX-VLM checkpoint), auto-downloaded `Qwen/Qwen4-35B-A3B` chat template (`tokenizer-compat/chat_template.jinja` co-located in the model dir), `--max-model-len 65536`, `GPU_MEMORY_UTILIZATION=0.60`, and `qwen3_coder`/`qwen3` parsers (overridable via `VLLM_TOOL_CALL_PARSER`/`VLLM_REASONING_PARSER`, chat template via `VLLM_CHAT_TEMPLATE`; currently text-only without MTP or prefix caching pending upstream `vllm-metal#1485`, while vision and MTP weights are already included on disk).
 - **`jzaleski/transcription`**: Persistent OpenAI-compatible Whisper HTTP server running on port 8765 (`lib/whisper_server.py`). Supports `/v1/audio/transcriptions`, `/health`, and `/v1/models` with hardware-accelerated inference (`cuda` -> `mps` -> `cpu`).
 
 Both LLMs (`text` and `multi`) support standard quantizations (`-q 2|3|4|5|6|8`, defaulting to `4`), universal default context (`65536` tokens, overrideable via `-c / --ctx-size` or `CTX_SIZE`; up to 131072 for `text`, and 262144+ for `multi` depending on available memory), and full unified memory optimizations (`--load-mode mlock`, `--cache-reuse 256`, `--cache-ram -1`). Bind address is controlled by the `HOST` env var (default `127.0.0.1`; set `HOST=0.0.0.0` to expose on the LAN, or `HOST=0.0.0.0,::` for dual-stack IPv4/IPv6). Listen ports default to `8080` (text/multi LLMs) and `8765` (transcription), overrideable via `PORT` or `-p / --port`.
@@ -53,13 +55,16 @@ Agent configurations are managed via the bootstrap system and integrate with the
 │   ├── bootstrap                          # System setup and configuration bootstrap
 │   ├── install-dependencies               # Installs/upgrades Homebrew base packages
 │   ├── configure-git                      # Configures global git settings (core.excludesfile)
-│   ├── configure-python                   # Sets up pyenv, installs Python 3.14.3 and requirements.txt
+│   ├── configure-python                   # Sets up pyenv, installs Python 3.12.16 and requirements.txt
 │   ├── configure-opencode                 # Installs opencode-v2 via the anomalyco/tap Homebrew tap, configures shell init
 │   ├── configure-llama-dot-cpp            # Clones and builds llama.cpp with Metal/CUDA (EXTENDED_BOOTSTRAP=true)
-│   ├── configure-vllm                     # Installs vLLM into isolated venv ~/.local/share/vllm/venv and symlinks ~/.local/bin/vllm (Linux/CUDA, EXTENDED_BOOTSTRAP=true)
+│   ├── configure-vllm                     # Installs vLLM into isolated venv ~/.local/share/vllm/venv and symlinks ~/.local/bin/vllm (Linux/CUDA & macOS Apple Silicon, EXTENDED_BOOTSTRAP=true)
 │   ├── download-model                     # Downloads a single GGUF file from Hugging Face via curl
-│   └── run-model                          # Unified model launcher (text, multi, transcription)
-├── lib/                                   # Supporting server libraries
+│   └── run-model                          # Unified model launcher (CLI orchestrator for text, multi, transcription)
+├── lib/                                   # Backend runners and supporting server libraries
+│   ├── run-model-llama-dot-cpp.sh         # llama-server / llama-cli backend for text and multi GGUF
+│   ├── run-model-vllm.sh                  # vLLM backend for multi --vllm on Linux/CUDA and macOS/Apple Silicon
+│   ├── run-model-whisper.sh               # Whisper transcription backend
 │   └── whisper_server.py                  # Persistent OpenAI-compatible Whisper HTTP server
 ├── tests/                                 # Test suites
 │   ├── test_opencode_agents_skills.py     # OpenCode V2 structural contract tests (opencode.json, 9 agents, 21 skills)
@@ -86,7 +91,7 @@ Agent configurations are managed via the bootstrap system and integrate with the
 │   │           └── opencode.zsh -> opencode.bash
 │   ├── .jzaleskirc                            # Shell environment and custom init-scripts loader
 │   ├── .local/lib/opencode.sh                 # Opencode wrapper (clean sessions, config defaults, session persistence)
-├── .default-python-version                # Default Python version for pyenv (3.14.3)
+├── .default-python-version                # Default Python version for pyenv (3.12.16)
 └── requirements.txt                       # Python dependencies (huggingface_hub, openai-whisper, torch)
 ```
 
@@ -100,7 +105,7 @@ Scripts in `bin/` bind to `127.0.0.1` by default; set `HOST=0.0.0.0` to expose o
 ./bin/run-model                                                  # text generation (Mistral 24B, Q4, port 8080)
 ./bin/run-model text -q 6                                        # text generation, Q6 quantization
 ./bin/run-model multi                                            # vision-capable model (Qwen4-35B-A3B, Q4, port 8080)
-./bin/run-model multi --vllm                                     # vision-capable model via vLLM (Qwen4 NVFP4A16, Linux/CUDA, port 8080)
+./bin/run-model multi --vllm                                     # multi model via vLLM (Qwen4 NVFP4A16 on Linux/CUDA, Qwen4 oQ4e-mtp on macOS/Metal, port 8080)
 HOST="0.0.0.0,::" ./bin/run-model multi --vllm -p 8081 -c 262144 # dual-stack vLLM server (port 8081, 256K ctx)
 ./bin/run-model transcription                                    # Whisper transcription server (port 8765)
 ./bin/run-model --cli text                                       # drop into interactive llama-cli
@@ -110,7 +115,7 @@ HOST=0.0.0.0 ./bin/run-model text                                # expose on LAN
 Test with:
 ```bash
 bash tests/test_run_model.sh                  # run-model CLI test harness (59 assertions)
-bash tests/test_vllm.sh                       # offline stub-based tests for bin/configure-vllm and bin/run-model multi --vllm
+bash tests/test_vllm.sh                       # offline stub-based tests for bin/configure-vllm and bin/run-model multi --vllm (Linux & macOS)
 bash tests/test_opencode_wrapper.sh           # opencode wrapper test harness (stubbed opencode, 29 assertions)
 python3 -m unittest discover -s tests         # Whisper server unit tests + OpenCode V2 structural contract tests
 ```
@@ -153,9 +158,12 @@ python3 -m unittest discover -s tests         # Whisper server unit tests + Open
 | `PORT` | Network port | `8080` (text/multi), `8765` (transcription) |
 | `MODEL` | Override model path (text/multi) or Whisper model name | derived from quantization (text/multi), `turbo` (transcription) |
 | `DEVICE` | Compute device for Whisper transcription (`auto`, `mps`, `cuda`, `cpu`) | `auto` |
-| `MODELS_DIR` | Directory for downloaded GGUF and Hugging Face (`--vllm`) models | `~/.cache/models` |
+| `MODELS_DIR` | Directory for downloaded GGUF and Hugging Face (`--vllm`) models (`${MODELS_DIR}/<namespace>/<model-name>`) | `~/.cache/models` |
 | `CTX_SIZE` | Context window size in tokens | `65536` |
 | `GPU_MEMORY_UTILIZATION` | vLLM GPU memory fraction for `multi --vllm` | `0.60` |
+| `VLLM_TOOL_CALL_PARSER` | Override vLLM tool-call parser for `multi --vllm` | `qwen4` (Linux/CUDA), `qwen3_coder` (macOS/Metal) |
+| `VLLM_REASONING_PARSER` | Override vLLM reasoning parser for `multi --vllm` | `qwen4` (Linux/CUDA), `qwen3` (macOS/Metal) |
+| `VLLM_CHAT_TEMPLATE` | Override `--chat-template` path for `multi --vllm` | built-in (Linux/CUDA), `<model-dir>/tokenizer-compat/chat_template.jinja` (macOS/Metal) |
 | `N_GPU_LAYERS` | Layers offloaded to GPU | `-1` (all) |
 | `THREADS` | CPU threads for inference | `8` |
 
@@ -181,7 +189,11 @@ Model-specific parameters (quantization, context size, sampling settings, etc.) 
     └──────────────────────┘ └──────────────────────┘       └──────────────────────────┘
 ```
 
-On Linux/CUDA hosts (DGX Spark GB10), `bin/run-model multi --vllm` forks the `multi` launcher to `vllm serve` for `primitive-ai/Qwen4-35B-A3B-NVFP4A16` under the same `jzaleski/multi` alias (`GPU_MEMORY_UTILIZATION=0.60`, shared INT4 `lm_head`, NVFP4 KV cache, FP8 indexer, MTP-4 speculative decoding, Rust frontend; `HOST="0.0.0.0,::"` normalizes to `--host ::`).
+On both Linux/CUDA and macOS/Apple Silicon, `bin/run-model` delegates to modular backend runners under `lib/` (`lib/run-model-llama-dot-cpp.sh`, `lib/run-model-vllm.sh`, `lib/run-model-whisper.sh`). With `--vllm`, `bin/run-model multi --vllm` launches `vllm serve` under the same `jzaleski/multi` alias (`--max-model-len 65536`, `GPU_MEMORY_UTILIZATION=0.60`, `HOST="0.0.0.0,::"` normalized to `--host ::`):
+- **Linux/CUDA (DGX Spark GB10):** serves `primitive-ai/Qwen4-35B-A3B-NVFP4A16` (shared INT4 `lm_head`, NVFP4 KV cache, FP8 indexer, MTP-4 speculative decoding, `qwen4` parsers, Rust frontend; vision requires NVIDIA driver R595+, pass `-- --language-model-only` on R580).
+- **macOS/Apple Silicon (`vllm-metal`):** serves `mlx-community/Qwen4-35B-A3B-oQ4e-mtp` (~35.2 GB MLX-VLM checkpoint) with auto-downloaded `Qwen/Qwen4-35B-A3B` chat template (`tokenizer-compat/chat_template.jinja` co-located in the model dir) and `qwen3_coder`/`qwen3` parsers (currently text-only without MTP or prefix caching pending upstream `vllm-metal#1485`, while vision and MTP weights are already included on disk).
+
+All GGUF and Hugging Face checkpoints use `${MODELS_DIR}/<namespace>/<model-name>` (default `~/.cache/models`), keeping `unsloth/...`, `primitive-ai/...`, and `mlx-community/...` collision-free.
 
 ---
 
@@ -288,10 +300,10 @@ Bootstrap scripts are defined as an explicit ordered array in `bin/bootstrap` an
 |--------|---------|
 | `bin/install-dependencies` | Installs Homebrew (if missing) and base packages (`ag`, `btop`, `cmake`, `curl`, `git`, `gitleaks`, `jq`, `htop`, `llama.cpp`, `nvtop`, `openssl`, `osv-scanner`, `readline`, `sqlite`, `wget`, `zsh`) |
 | `bin/configure-git` | Configures global git settings — sets `core.excludesfile` to `~/.gitignore` if not already set |
-| `bin/configure-python` | Sets up `pyenv` at `~/.pyenv`, installs Python version from `.default-python-version` (`3.14.3`), and installs pip packages from `requirements.txt` (`huggingface_hub`, `openai-whisper`, `torch`); appends `.jzaleskirc` sourcing to `~/.bashrc` and `~/.zshrc` |
+| `bin/configure-python` | Sets up `pyenv` at `~/.pyenv`, installs Python version from `.default-python-version` (`3.12.16`), and installs pip packages from `requirements.txt` (`huggingface_hub`, `openai-whisper`, `torch`); appends `.jzaleskirc` sourcing to `~/.bashrc` and `~/.zshrc` |
 | `bin/configure-opencode` | Adds the `anomalyco/tap` Homebrew tap (if not already tapped) and trusts and installs/upgrades `anomalyco/tap/opencode-v2`; disables the shared background service (`opencode service set disabled true`) so CLI sessions run with private servers; pre-dismisses the TUI's "Getting started" sidebar card; appends `.jzaleskirc` sourcing to `~/.bashrc` and `~/.zshrc` |
 | `bin/configure-llama-dot-cpp` | Sources and configures `~/.jzaleski/init/rc3/cuda.bash` in `~/.bashrc` and `~/.zshrc` via `.jzaleskirc` when CUDA is present; clones and compiles upstream `llama.cpp` locally (Metal on Apple Silicon, CUDA on NVIDIA) and installs symlinks for `llama-server` and `llama-cli` in `~/.local/bin/` (guarded by `EXTENDED_BOOTSTRAP=true`) |
-| `bin/configure-vllm` | Linux-only (zero-side-effect short-circuit on Darwin); guarded by `EXTENDED_BOOTSTRAP=true` and CUDA detection; creates/updates an isolated venv at `~/.local/share/vllm/venv`, installs vLLM (`>= 0.36.0` stable or matching-arch CUDA nightly wheel), preloads FlashInfer kernels (non-fatal), and symlinks `~/.local/bin/vllm` |
+| `bin/configure-vllm` | Guarded by `EXTENDED_BOOTSTRAP=true` (skips with zero side effects when unset, on Intel macOS, or on unsupported OSes); creates/updates an isolated venv at `~/.local/share/vllm/venv` (recreating it automatically if its Python `major.minor` mismatches the active Python) and symlinks `~/.local/bin/vllm`. On **Linux/CUDA**: installs vLLM (`>= 0.36.0` stable or matching-arch CUDA nightly wheel) and preloads FlashInfer kernels (non-fatal). On **macOS Apple Silicon (`arm64`)**: clones/updates `vllm-project/vllm-metal` at `~/src/vllm-project/vllm-metal`, installs the paired `vllm` macOS arm64 core wheel, editable `vllm-metal[build]`, and pinned Torch requirements, and compiles native Metal/NAX shaders |
 
 To run only a subset of scripts, use `BOOTSTRAP_SCRIPTS`:
 ```bash
