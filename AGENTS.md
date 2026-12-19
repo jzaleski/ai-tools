@@ -257,7 +257,7 @@ MCP integrations are declared under `mcp.servers` in `opencode.json` and **disab
 | Google Cloud | local | `npx -y @google-cloud/gcloud-mcp` |
 | GitHub | remote | `https://api.githubcopilot.com/mcp/` |
 | Jira | remote | `https://mcp.atlassian.com/v2/mcp` |
-| Playwright | local | `npx @playwright/mcp@latest` |
+| Playwright | local | `npx @playwright/mcp@latest --browser chromium` |
 | Sentry | remote | `https://mcp.sentry.dev/mcp` |
 | Vercel | remote | `https://mcp.vercel.com/v1/mcp` |
 

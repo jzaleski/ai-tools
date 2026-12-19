@@ -554,7 +554,7 @@ The following MCP integrations are configured under `mcp.servers` in `opencode.j
 | Google Cloud | local | `npx -y @google-cloud/gcloud-mcp` | Set `"disabled": false` in `opencode.json` to use; requires Node.js/npm on `PATH` (not installed by the bootstrap system) |
 | GitHub | remote | `https://api.githubcopilot.com/mcp/` | Set `"disabled": false` in `opencode.json` to use; requires a Personal Access Token in headers |
 | Jira | remote | `https://mcp.atlassian.com/v2/mcp` | Set `"disabled": false` in `opencode.json` to use |
-| Playwright | local | `npx @playwright/mcp@latest` | Set `"disabled": false` in `opencode.json` to use; requires Node.js/npm on `PATH` (not installed by the bootstrap system) |
+| Playwright | local | `npx @playwright/mcp@latest --browser chromium` | Set `"disabled": false` in `opencode.json` to use; requires Node.js/npm on `PATH` (not installed by the bootstrap system) |
 | Sentry | remote | `https://mcp.sentry.dev/mcp` | Set `"disabled": false` in `opencode.json` to use; authenticate via OAuth on first use |
 | Vercel | remote | `https://mcp.vercel.com/v1/mcp` | Set `"disabled": false` in `opencode.json` to use |
 
