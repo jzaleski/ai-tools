@@ -115,7 +115,12 @@ STALE_MECHANICAL_EDIT_SCOPE_RE = re.compile(
     r"`edit` is restricted to|strictly inside `docs/"
 )
 COMMIT_DISCIPLINE_HEADING_RE = re.compile(r"^## Commit Discipline\s*$", re.MULTILINE)
-REQUIRED_DENIED_PROVIDERS: tuple[str, ...] = ("opencode", "openai", "vllm")
+REQUIRED_DENIED_PROVIDERS: tuple[str, ...] = (
+    "huggingface",
+    "opencode",
+    "openai",
+    "vllm",
+)
 REQUIRED_LOCAL_PROVIDERS: tuple[str, ...] = ("local-multi", "local-text")
 REQUIRED_PLUGIN_PACKAGE = "./plugins/model-curator"
 
@@ -541,6 +546,7 @@ def _make_valid_opencode_config() -> dict[str, object]:
         },
         "default_agent": "engineer",
         "policies": [
+            {"action": "provider.use", "resource": "huggingface", "effect": "deny"},
             {"action": "provider.use", "resource": "opencode", "effect": "deny"},
             {"action": "provider.use", "resource": "openai", "effect": "deny"},
             {"action": "provider.use", "resource": "vllm", "effect": "deny"},
@@ -659,6 +665,9 @@ class TestValidatorCatchesBreaks(unittest.TestCase):
             {"action": "provider.use", "resource": "opencode", "effect": "deny"},
         ]
         policy_errors = validate_opencode_config(missing_policy)
+        self.assertTrue(
+            any("huggingface" in err for err in policy_errors), policy_errors
+        )
         self.assertTrue(any("openai" in err for err in policy_errors), policy_errors)
         self.assertTrue(any("vllm" in err for err in policy_errors), policy_errors)
 

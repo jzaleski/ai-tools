@@ -638,7 +638,7 @@ Commit a `.opencode-config` JSON file to a repo root (or a subdirectory) to set 
 
 - `update`: `"disable"` (manual updates only)
 - `default_agent`: `"engineer"` (full tool access for general work; switch to `executive` or any specialist via `--agent`, `.opencode-config`, or the TUI switcher)
-- `policies`: denies `provider.use` for `opencode`, `openai`, and `vllm`
+- `policies`: denies `provider.use` for `huggingface`, `opencode`, `openai`, and `vllm`
 - `agents`: built-in `build` and `plan` agents are disabled (`disabled: true`)
 - `experimental.subagent_depth`: `3` (supports flat `executive` orchestration and bounded peer tag-in DAGs while per-agent V2 `permissions` mechanically block upward and self recursion)
 - `providers`: `local-multi` (`http://server-hostname-or-ip:8081/v1`) and `local-text` (`http://server-hostname-or-ip:8082/v1`) ship with a `server-hostname-or-ip` placeholder in `settings.baseURL` — replace with `localhost` or the actual hostname/IP

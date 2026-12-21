@@ -240,7 +240,7 @@ Both providers are unopinionated about network topology — the `HOST` env var g
 ### Disabled Providers, Built-in Agents & V2 Runtime Settings
 
 `home/.config/opencode/opencode.json` uses native OpenCode V2 configuration keys:
-- **`policies`**: Denies `provider.use` for `opencode`, `openai`, and `vllm`.
+- **`policies`**: Denies `provider.use` for `huggingface`, `opencode`, `openai`, and `vllm`.
 - **`agents`**: Disables built-in `agents.build.disabled: true` and `agents.plan.disabled: true` — only the 9 custom agents (`executive`, `engineer`, `analyst`, `product`, `quality`, `security`, `support`, `marketing`, `design`) are active, with `default_agent: "engineer"`.
 - **`update`**: Set to `"disable"` (manual updates only).
 - **`experimental.subagent_depth`**: Set to `3` so flat orchestration (`executive` → specialist) and bounded peer tag-in DAGs (e.g., `executive` → `product` → `engineer` → `general`) have headroom while V2 `permissions` mechanically deny upward (`executive`) and self recursion.
