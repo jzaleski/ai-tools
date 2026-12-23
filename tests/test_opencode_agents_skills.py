@@ -121,7 +121,12 @@ REQUIRED_DENIED_PROVIDERS: tuple[str, ...] = (
     "openai",
     "vllm",
 )
-REQUIRED_LOCAL_PROVIDERS: tuple[str, ...] = ("local-multi", "local-text")
+REQUIRED_LOCAL_PROVIDERS: tuple[str, ...] = (
+    "local-high",
+    "local-medium",
+    "local-low",
+    "local-text",
+)
 REQUIRED_PLUGIN_PACKAGE = "./plugins/model-curator"
 
 _SKILL_IDS_PATTERN = "|".join(re.escape(skill_id) for skill_id in EXPECTED_SKILLS)
@@ -552,7 +557,9 @@ def _make_valid_opencode_config() -> dict[str, object]:
             {"action": "provider.use", "resource": "vllm", "effect": "deny"},
         ],
         "providers": {
-            "local-multi": {"name": "local-multi"},
+            "local-high": {"name": "local-high"},
+            "local-medium": {"name": "local-medium"},
+            "local-low": {"name": "local-low"},
             "local-text": {"name": "local-text"},
         },
         "experimental": {"subagent_depth": 3},
@@ -920,6 +927,42 @@ class TestOpencodeRepositoryContracts(unittest.TestCase):
         self.assertIsInstance(data, dict)
         errors = validate_opencode_config(data)
         self.assertEqual(errors, [], f"opencode.json contract violations: {errors}")
+
+    def test_opencode_json_tiered_local_providers(self) -> None:
+        data = json.loads(OPENCODE_CONFIG_PATH.read_text(encoding="utf-8"))
+        providers = data["providers"]
+        labels = data["plugins"][0]["options"]["labels"]
+
+        self.assertNotIn("local-multi", providers)
+        self.assertNotIn("local-multi", labels)
+
+        expected_tiers = (
+            ("local-high", "jzaleski/high", ["text", "image"]),
+            ("local-medium", "jzaleski/medium", ["text", "image"]),
+            ("local-low", "jzaleski/low", ["text", "image"]),
+            ("local-text", "jzaleski/text", ["text"]),
+        )
+        for provider_id, model_id, expected_input in expected_tiers:
+            with self.subTest(provider_id=provider_id):
+                self.assertIn(provider_id, providers)
+                provider = providers[provider_id]
+                self.assertEqual(
+                    provider["settings"]["baseURL"],
+                    "http://server-hostname-or-ip:server-port/v1",
+                )
+                models = provider["models"]
+                self.assertIn(model_id, models)
+                model = models[model_id]
+                self.assertNotIn("name", model)
+                self.assertEqual(
+                    model["limit"],
+                    {"context": 65536, "input": 57344, "output": 8192},
+                )
+                caps = model["capabilities"]
+                self.assertIs(caps["tools"], True)
+                self.assertEqual(caps["input"], expected_input)
+                self.assertEqual(caps["output"], ["text"])
+                self.assertEqual(labels.get(provider_id), "Local")
 
     def test_exact_agent_roster_and_no_retired_data(self) -> None:
         self.assertFalse(
