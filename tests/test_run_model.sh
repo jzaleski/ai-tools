@@ -551,6 +551,88 @@ assert_contains "${output}" "--reasoning off" "Sets --reasoning off";
 assert_not_contains "${output}" "chat-template-kwargs" "Omits reasoning_effort kwargs when --no-reasoning";
 assert_not_contains "${output}" "--reasoning-effort" "Omits --reasoning-effort when --no-reasoning";
 
+# Test 29a: low --dry-run
+echo "Test 29a: bin/run-model low --dry-run";
+set +e;
+output=$("${RUN_MODEL}" low --dry-run 2>&1);
+status=$?;
+set -e;
+assert_exit_code 0 "${status}" "Exits with code 0";
+assert_contains "${output}" "llama-server" "Contains llama-server";
+assert_contains "${output}" "unsloth/gemma-4-26B-A4B-it-GGUF/gemma-4-26B-A4B-it-UD-Q4_K_XL.gguf" "Selects Gemma 4 26B-A4B Q4_K_XL model";
+assert_contains "${output}" "gemma-4-26B-A4B-it-UD-Q4_K_XL.mmproj" "Uses per-tag self-contained mmproj";
+assert_contains "${output}" "--alias jzaleski/low" "Uses alias jzaleski/low";
+assert_contains "${output}" "--port 8080" "Uses default port 8080";
+assert_contains "${output}" "--ctx-size 65536" "Uses default ctx-size 65536";
+assert_contains "${output}" "--cache-type-k q8_0" "Uses q8_0 K cache";
+assert_contains "${output}" "--cache-type-v q8_0" "Uses q8_0 V cache";
+assert_contains "${output}" "--temp 1.0" "Uses temp 1.0";
+assert_contains "${output}" "--top-p 0.95" "Uses top-p 0.95";
+assert_contains "${output}" "--top-k 64" "Uses top-k 64";
+assert_contains "${output}" "--reasoning off" "Defaults reasoning off";
+assert_contains "${output}" '--chat-template-kwargs {"enable_thinking":false}' "Defaults enable_thinking to false";
+assert_not_contains "${output}" "--spec-type" "Omits --spec-type by default";
+
+# Test 29b: low -q 6 -c 32768 --reasoning on --dry-run
+echo "Test 29b: bin/run-model low -q 6 -c 32768 --reasoning on --dry-run";
+set +e;
+output=$("${RUN_MODEL}" low -q 6 -c 32768 --reasoning on --dry-run 2>&1);
+status=$?;
+set -e;
+assert_exit_code 0 "${status}" "Exits with code 0";
+assert_contains "${output}" "gemma-4-26B-A4B-it-UD-Q6_K_XL.gguf" "Selects Gemma 4 Q6_K_XL model";
+assert_contains "${output}" "--ctx-size 32768" "Overrides ctx-size to 32768";
+assert_contains "${output}" "--reasoning on" "Enables reasoning";
+assert_contains "${output}" '--chat-template-kwargs {"enable_thinking":true}' "Sets enable_thinking to true";
+
+# Test 29c: low explicit --chat-template-kwargs is not overwritten
+echo "Test 29c: bin/run-model low --reasoning on --chat-template-kwargs '{\"custom\":true}' --dry-run";
+set +e;
+output=$("${RUN_MODEL}" low --reasoning on --chat-template-kwargs '{"custom":true}' --dry-run 2>&1);
+status=$?;
+set -e;
+assert_exit_code 0 "${status}" "Exits with code 0";
+assert_contains "${output}" '--chat-template-kwargs {"custom":true}' "Preserves explicit --chat-template-kwargs";
+assert_not_contains "${output}" "enable_thinking" "Does not overwrite explicit --chat-template-kwargs";
+
+# Test 29d: --low -q 5 --dry-run and low --download-only --dry-run
+echo "Test 29d: bin/run-model --low -q 5 --dry-run and low --download-only --dry-run";
+set +e;
+output=$("${RUN_MODEL}" --low -q 5 --dry-run 2>&1);
+status=$?;
+set -e;
+assert_exit_code 0 "${status}" "--low -q 5 --dry-run exits with code 0";
+assert_contains "${output}" "gemma-4-26B-A4B-it-UD-Q5_K_XL.gguf" "Selects Q5_K_XL Gemma 4 model via --low";
+assert_contains "${output}" "gemma-4-26B-A4B-it-UD-Q5_K_XL.mmproj" "Selects Q5_K_XL mmproj via --low";
+assert_contains "${output}" "--alias jzaleski/low" "Uses alias jzaleski/low";
+
+set +e;
+output=$("${RUN_MODEL}" low --download-only --dry-run 2>&1);
+status=$?;
+set -e;
+assert_exit_code 0 "${status}" "low --download-only --dry-run exits with code 0";
+assert_contains "${output}" "bin/download-model" "Prints bin/download-model commands";
+assert_contains "${output}" "gemma-4-26B-A4B-it-UD-Q4_K_XL.gguf" "Includes single-file Q4_K_XL download";
+assert_contains "${output}" "mmproj-BF16.gguf" "Includes mmproj-BF16.gguf download";
+assert_not_contains "${output}" "00001-of-" "Does not use split shard suffix for single-file model";
+assert_not_contains "${output}" "llama-server" "Does not print llama-server in --download-only mode";
+
+set +e;
+output=$("${RUN_MODEL}" --low -q 5 --download-only --dry-run 2>&1);
+status=$?;
+set -e;
+assert_exit_code 0 "${status}" "--low -q 5 --download-only --dry-run exits with code 0";
+assert_contains "${output}" "gemma-4-26B-A4B-it-UD-Q5_K_XL.gguf" "Includes single-file Q5_K_XL download";
+assert_contains "${output}" "mmproj-BF16.gguf" "Includes mmproj-BF16.gguf download for Q5";
+
+# Test 29e: low --vllm --dry-run rejected
+echo "Test 29e: bin/run-model low --vllm --dry-run";
+set +e;
+output=$("${RUN_MODEL}" low --vllm --dry-run 2>&1);
+status=$?;
+set -e;
+assert_exit_code 1 "${status}" "Rejects --vllm for low with exit code 1";
+
 echo "";
 echo "=== Test Summary ===";
 echo "Passed: ${PASSED}";
