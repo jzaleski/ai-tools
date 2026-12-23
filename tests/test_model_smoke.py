@@ -9,6 +9,7 @@ import os
 import subprocess
 import sys
 import threading
+import time
 import unittest
 
 
@@ -23,10 +24,12 @@ class MockServerState:
         models=None,
         transcription_model="turbo",
         omit_models=False,
+        stream_null_choices_and_delta=False,
     ):
         self.models = models if models is not None else ["jzaleski/medium"]
         self.transcription_model = transcription_model
         self.omit_models = omit_models
+        self.stream_null_choices_and_delta = stream_null_choices_and_delta
         self.lock = threading.Lock()
         self.requests = []
         self.image_url_requests = 0
@@ -186,6 +189,30 @@ def make_mock_handler(state: MockServerState):
                             ],
                         },
                     ]
+                    if state.stream_null_choices_and_delta:
+                        chunks.append(
+                            {
+                                "id": "chatcmpl-stream-1",
+                                "object": "chat.completion.chunk",
+                                "model": model_id,
+                                "choices": [
+                                    {
+                                        "index": 0,
+                                        "delta": None,
+                                        "finish_reason": "stop",
+                                    }
+                                ],
+                            }
+                        )
+                        chunks.append(
+                            {
+                                "id": "chatcmpl-stream-1",
+                                "object": "chat.completion.chunk",
+                                "model": model_id,
+                                "choices": None,
+                                "usage": {"total_tokens": 12},
+                            }
+                        )
                     payload_bytes = b"".join(
                         f"data: {json.dumps(c)}\n\n".encode("utf-8") for c in chunks
                     ) + b"data: [DONE]\n\n"
@@ -251,6 +278,9 @@ def make_mock_handler(state: MockServerState):
                                 return
                         reply_text = f"Observed {len(image_urls)} PNG image(s)."
                     else:
+                        first_content = messages[0].get("content", "") if messages else ""
+                        if isinstance(first_content, str) and first_content.startswith("Reply with ok #"):
+                            time.sleep(0.05)
                         reply_text = "pong"
 
                 self._send_json(
@@ -344,6 +374,7 @@ class TestModelSmokeCLI(unittest.TestCase):
                     distinct_image_sets.append(len(set(urls)))
         self.assertEqual(image_counts, [1, 2])
         self.assertEqual(distinct_image_sets, [1, 2])
+        self.assertGreaterEqual(state.max_concurrent_seen, 2)
 
     def test_llm_text_only_skips_vision_checks(self):
         state_med = MockServerState(models=["jzaleski/medium"])
@@ -507,6 +538,24 @@ class TestModelSmokeCLI(unittest.TestCase):
         self.assertEqual(proc.returncode, 0, msg=proc.stderr + proc.stdout)
         self.assertIn("[medium] custom/qwen4", proc.stdout)
         self.assertIn("Summary (medium): 10 passed, 0 failed, 0 skipped", proc.stdout)
+
+    def test_streaming_handles_null_choices_and_delta(self):
+        state = MockServerState(
+            models=["jzaleski/medium"],
+            stream_null_choices_and_delta=True,
+        )
+        with RunningMockServer(state) as srv:
+            proc = self._run_cli(
+                "medium",
+                "--url",
+                f"http://127.0.0.1:{srv.port}/v1",
+                "--json",
+            )
+        self.assertEqual(proc.returncode, 0, msg=proc.stderr + proc.stdout)
+        payload = json.loads(proc.stdout)
+        self.assertTrue(payload["ok"])
+        checks = {c["name"]: c["status"] for c in payload["results"][0]["checks"]}
+        self.assertEqual(checks["streaming"], "PASS")
 
 
 if __name__ == "__main__":

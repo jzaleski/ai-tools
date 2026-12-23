@@ -161,10 +161,6 @@ port_cli="";
 model="${MODEL:-""}";
 model_cli="";
 ctx_size="${CTX_SIZE:-"65536"}";
-ctx_size_set="false";
-if [[ -n "${CTX_SIZE:-}" ]]; then
-  ctx_size_set="true";
-fi
 n_gpu_layers="${N_GPU_LAYERS:-"-1"}";
 threads="${THREADS:-"8"}";
 temp="";
@@ -257,12 +253,10 @@ while [[ $# -gt 0 ]]; do
     -c|--ctx-size)
       if [[ $# -lt 2 ]]; then echo "Error: ${1} requires an argument." >&2; exit 1; fi
       ctx_size="${2}";
-      ctx_size_set="true";
       shift 2;
       ;;
     --ctx-size=*|-c=*)
       ctx_size="${1#*=}";
-      ctx_size_set="true";
       shift;
       ;;
     -ngl|--n-gpu-layers|--gpu-layers)

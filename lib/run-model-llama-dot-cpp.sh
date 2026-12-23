@@ -28,9 +28,12 @@ run_llama_dot_cpp_backend() {
 
   local expanded_model="${model/#\~/$HOME}";
   local expanded_base="${base_model:+"${base_model/#\~/$HOME}"}";
+  if [[ -n "${draft_model}" ]]; then
+    draft_model="${draft_model/#\~/$HOME}";
+  fi
 
   local mmproj="";
-  if [[ "${mmproj_required}" == "true" ]]; then
+  if [[ "${mmproj_required}" == "true" && "${using_default_gguf}" == "true" ]]; then
     if [[ -n "${expanded_base:-}" ]]; then
       mmproj="${expanded_base%.gguf}.mmproj";
     else

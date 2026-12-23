@@ -3,6 +3,7 @@
 
 import argparse
 import base64
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import io
 import json
@@ -10,6 +11,7 @@ import os
 import struct
 import sys
 import time
+from typing import Any
 import urllib.error
 import urllib.request
 import uuid
@@ -91,11 +93,11 @@ def http_json(
     url: str,
     *,
     method: str = "GET",
-    payload: dict | None = None,
+    payload: dict[str, Any] | None = None,
     raw_body: bytes | None = None,
     headers: dict[str, str] | None = None,
     timeout: float = 120.0,
-) -> tuple[int, dict]:
+) -> tuple[int, dict[str, Any]]:
     req_headers = dict(headers or {})
     data = raw_body
     if payload is not None:
@@ -114,7 +116,7 @@ def http_json(
     return status, json.loads(body)
 
 
-def extract_message_text(msg: dict) -> str:
+def extract_message_text(msg: dict[str, Any]) -> str:
     if not isinstance(msg, dict):
         return ""
     for key in ("content", "reasoning_content", "reasoning"):
@@ -145,7 +147,7 @@ def resolve_transcription_endpoints(base_url: str) -> tuple[str, str, str]:
     return f"{root}/health", f"{root}/v1/models", f"{root}/v1/audio/transcriptions"
 
 
-def run_check(name: str, fn) -> dict:
+def run_check(name: str, fn: Callable[[], tuple[str, str]]) -> dict[str, Any]:
     start = time.monotonic()
     try:
         status, detail = fn()
@@ -181,7 +183,7 @@ def run_llm_suite(
     concurrency: int,
     context_tokens: int,
     timeout: float,
-) -> dict:
+) -> dict[str, Any]:
     models_url, chat_url = resolve_llm_endpoints(base_url)
     skip_vision = text_only or target == "text"
 
@@ -248,8 +250,8 @@ def run_llm_suite(
                         saw_done = True
                         break
                     chunk_json = json.loads(data_str)
-                    for ch in chunk_json.get("choices", []):
-                        delta = ch.get("delta", {})
+                    for ch in (chunk_json.get("choices") or []):
+                        delta = ch.get("delta") or {}
                         for key in ("content", "reasoning_content", "reasoning"):
                             piece = delta.get(key)
                             if isinstance(piece, str) and piece:
@@ -511,7 +513,9 @@ def run_llm_suite(
     return summarize_target(target, base_url, model_id, checks)
 
 
-def run_transcription_suite(target: str, base_url: str, model_id: str, *, timeout: float) -> dict:
+def run_transcription_suite(
+    target: str, base_url: str, model_id: str, *, timeout: float
+) -> dict[str, Any]:
     health_url, models_url, trans_url = resolve_transcription_endpoints(base_url)
 
     def check_health():
@@ -555,7 +559,9 @@ def run_transcription_suite(target: str, base_url: str, model_id: str, *, timeou
     return summarize_target(target, base_url, model_id, checks)
 
 
-def summarize_target(target: str, base_url: str, model_id: str, checks: list[dict]) -> dict:
+def summarize_target(
+    target: str, base_url: str, model_id: str, checks: list[dict[str, Any]]
+) -> dict[str, Any]:
     passed = sum(1 for c in checks if c["status"] == "PASS")
     failed = sum(1 for c in checks if c["status"] == "FAIL")
     skipped = sum(1 for c in checks if c["status"] == "SKIP")
@@ -651,7 +657,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     return args
 
 
-def print_human_report(report: dict) -> None:
+def print_human_report(report: dict[str, Any]) -> None:
     for res in report["results"]:
         print(f"[{res['target']}] {res['model']} @ {res['url']}")
         for chk in res["checks"]:
@@ -667,7 +673,7 @@ def print_human_report(report: dict) -> None:
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
     targets = list(ALL_TARGETS) if args.all else [args.target]
-    results: list[dict] = []
+    results: list[dict[str, Any]] = []
 
     for target in targets:
         url = resolve_target_url(args, target)

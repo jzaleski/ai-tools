@@ -549,18 +549,18 @@ The OpenCode V2 setup provides a 9-persona agentic organization: one top-level `
              Direct user entrypoints AND peer tag-in via subagent (DAG, depth ≤ 3)
                                              │
                                              ▼
-   ┌─────────────────────────────────────────────────────────────────────────────────────────────────┐
-   │                                    Local LLM Providers (V2)                                     │
-   │                                                                                                 │
-   │ ┌─────────────────────────┐ ┌─────────────────────────┐ ┌─────────────────────────┐ ┌─────────┐ │
-   │ │ local-high              │ │ local-medium            │ │ local-low               │ │local-text│ │
-   │ │ server-hostname-or-ip:  │ │ server-hostname-or-ip:  │ │ server-hostname-or-ip:  │ │server-  │ │
-   │ │   server-port/v1        │ │   server-port/v1        │ │   server-port/v1        │ │hostname-│ │
-   │ │ • jzaleski/high         │ │ • jzaleski/medium       │ │ • jzaleski/low          │ │or-ip:   │ │
-   │ │   GLM-5.3-Flash         │ │   Qwen4-35B-A3B         │ │   Gemma 4 26B-A4B       │ │port/v1  │ │
-   │ │   (text+image, 64K)     │ │   (text+image, 64K)     │ │   (text+image, 64K)     │ │• jz/text│ │
-   │ └─────────────────────────┘ └─────────────────────────┘ └─────────────────────────┘ └─────────┘ │
-   └─────────────────────────────────────────────────────────────────────────────────────────────────┘
+   ┌─────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+   │                                          Local LLM Providers (V2)                                           │
+   │                                                                                                             │
+   │ ┌────────────────────────┐ ┌────────────────────────┐ ┌────────────────────────┐ ┌────────────────────────┐ │
+   │ │ local-high             │ │ local-medium           │ │ local-low              │ │ local-text             │ │
+   │ │ server-hostname-or-ip: │ │ server-hostname-or-ip: │ │ server-hostname-or-ip: │ │ server-hostname-or-ip: │ │
+   │ │   server-port/v1       │ │   server-port/v1       │ │   server-port/v1       │ │   server-port/v1       │ │
+   │ │ • jzaleski/high        │ │ • jzaleski/medium      │ │ • jzaleski/low         │ │ • jzaleski/text        │ │
+   │ │   GLM-5.3-Flash        │ │   Qwen4-35B-A3B        │ │   Gemma 4 26B-A4B      │ │   Mistral-Small 24B    │ │
+   │ │   (text+image, 64K)    │ │   (text+image, 64K)    │ │   (text+image, 64K)    │ │   (text-only, 64K)     │ │
+   │ └────────────────────────┘ └────────────────────────┘ └────────────────────────┘ └────────────────────────┘ │
+   └─────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
 ```
 
 ### Provider Configuration

@@ -242,18 +242,18 @@ All GGUF and Hugging Face checkpoints use `${MODELS_DIR}/<namespace>/<model-name
              Direct user entrypoints AND peer tag-in via subagent (DAG, depth ≤ 3)
                                              │
                                              ▼
-   ┌─────────────────────────────────────────────────────────────────────────────────────────────────┐
-   │                                    Local LLM Providers (V2)                                     │
-   │                                                                                                 │
-   │ ┌─────────────────────────┐ ┌─────────────────────────┐ ┌─────────────────────────┐ ┌─────────┐ │
-   │ │ local-high              │ │ local-medium            │ │ local-low               │ │local-text│ │
-   │ │ server-hostname-or-ip:  │ │ server-hostname-or-ip:  │ │ server-hostname-or-ip:  │ │server-  │ │
-   │ │   server-port/v1        │ │   server-port/v1        │ │   server-port/v1        │ │hostname-│ │
-   │ │ • jzaleski/high         │ │ • jzaleski/medium       │ │ • jzaleski/low          │ │or-ip:   │ │
-   │ │   (text+image, 64K)     │ │   (text+image, 64K)     │ │   (text+image, 64K)     │ │port/v1  │ │
-   │ │                         │ │                         │ │                         │ │• jz/text│ │
-   │ └─────────────────────────┘ └─────────────────────────┘ └─────────────────────────┘ └─────────┘ │
-   └─────────────────────────────────────────────────────────────────────────────────────────────────┘
+   ┌─────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+   │                                          Local LLM Providers (V2)                                           │
+   │                                                                                                             │
+   │ ┌────────────────────────┐ ┌────────────────────────┐ ┌────────────────────────┐ ┌────────────────────────┐ │
+   │ │ local-high             │ │ local-medium           │ │ local-low              │ │ local-text             │ │
+   │ │ server-hostname-or-ip: │ │ server-hostname-or-ip: │ │ server-hostname-or-ip: │ │ server-hostname-or-ip: │ │
+   │ │   server-port/v1       │ │   server-port/v1       │ │   server-port/v1       │ │   server-port/v1       │ │
+   │ │ • jzaleski/high        │ │ • jzaleski/medium      │ │ • jzaleski/low         │ │ • jzaleski/text        │ │
+   │ │   GLM-5.3-Flash        │ │   Qwen4-35B-A3B        │ │   Gemma 4 26B-A4B      │ │   Mistral-Small 24B    │ │
+   │ │   (text+image, 64K)    │ │   (text+image, 64K)    │ │   (text+image, 64K)    │ │   (text-only, 64K)     │ │
+   │ └────────────────────────┘ └────────────────────────┘ └────────────────────────┘ └────────────────────────┘ │
+   └─────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
 ```
 
 The OpenCode V2 configuration (`home/.config/opencode/opencode.json`) defines four local OpenAI-compatible `providers` templated with `http://server-hostname-or-ip:server-port/v1` placeholders in `settings.baseURL` (replace `server-hostname-or-ip` with `localhost` or an actual hostname/IP, and `server-port` with the listening port such as `8080`):

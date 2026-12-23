@@ -551,6 +551,33 @@ assert_contains "${output}" "--reasoning off" "Sets --reasoning off";
 assert_not_contains "${output}" "chat-template-kwargs" "Omits reasoning_effort kwargs when --no-reasoning";
 assert_not_contains "${output}" "--reasoning-effort" "Omits --reasoning-effort when --no-reasoning";
 
+# Test 28e: medium custom local -m sidecar mmproj behavior and ~ expansion on -md
+echo "Test 28e: bin/run-model medium custom -m sidecar mmproj and -md tilde expansion";
+tmp_custom_dir="$(mktemp -d)";
+touch "${tmp_custom_dir}/custom.gguf";
+set +e;
+output=$("${RUN_MODEL}" medium -m "${tmp_custom_dir}/custom.gguf" --dry-run 2>&1);
+status=$?;
+set -e;
+assert_exit_code 0 "${status}" "Custom -m without sidecar mmproj exits with code 0";
+assert_not_contains "${output}" "--mmproj" "Omits --mmproj when custom -m has no sidecar mmproj";
+
+touch "${tmp_custom_dir}/custom.mmproj";
+set +e;
+output=$("${RUN_MODEL}" medium -m "${tmp_custom_dir}/custom.gguf" --dry-run 2>&1);
+status=$?;
+set -e;
+rm -rf "${tmp_custom_dir}";
+assert_exit_code 0 "${status}" "Custom -m with sidecar mmproj exits with code 0";
+assert_contains "${output}" "--mmproj ${tmp_custom_dir}/custom.mmproj" "Includes --mmproj when sidecar mmproj exists";
+
+set +e;
+output=$(HOME="/tmp/opencode/fake-home" "${RUN_MODEL}" medium -md "~/my-mtp.gguf" --dry-run 2>&1);
+status=$?;
+set -e;
+assert_exit_code 0 "${status}" "medium -md ~/my-mtp.gguf exits with code 0";
+assert_contains "${output}" "--spec-draft-model /tmp/opencode/fake-home/my-mtp.gguf" "Expands tilde in draft_model path";
+
 # Test 29a: low --dry-run
 echo "Test 29a: bin/run-model low --dry-run";
 set +e;
