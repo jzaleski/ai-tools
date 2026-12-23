@@ -9,7 +9,7 @@ run_whisper_backend() {
     echo "Error: --cli is not supported for 'transcription'. Transcription runs a persistent Python Whisper HTTP server." >&2;
     exit 1;
   fi
-  port="${port:-8765}";
+  port="${port:-${PROFILE_DEFAULT_PORT:-8765}}";
   model="${model:-"turbo"}";
   device="${device:-"auto"}";
   local python_bin;
