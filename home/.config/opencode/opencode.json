@@ -17,14 +17,56 @@
     { "action": "provider.use", "resource": "vllm", "effect": "deny" }
   ],
   "providers": {
-    "local-multi": {
+    "local-high": {
       "package": "@opencode/ai/providers/openai-compatible",
-      "name": "local-multi",
+      "name": "local-high",
       "settings": {
-        "baseURL": "http://server-hostname-or-ip:8081/v1"
+        "baseURL": "http://server-hostname-or-ip:server-port/v1"
       },
       "models": {
-        "jzaleski/multi": {
+        "jzaleski/high": {
+          "limit": {
+            "context": 65536,
+            "input": 57344,
+            "output": 8192
+          },
+          "capabilities": {
+            "input": ["text", "image"],
+            "output": ["text"],
+            "tools": true
+          }
+        }
+      }
+    },
+    "local-medium": {
+      "package": "@opencode/ai/providers/openai-compatible",
+      "name": "local-medium",
+      "settings": {
+        "baseURL": "http://server-hostname-or-ip:server-port/v1"
+      },
+      "models": {
+        "jzaleski/medium": {
+          "limit": {
+            "context": 65536,
+            "input": 57344,
+            "output": 8192
+          },
+          "capabilities": {
+            "input": ["text", "image"],
+            "output": ["text"],
+            "tools": true
+          }
+        }
+      }
+    },
+    "local-low": {
+      "package": "@opencode/ai/providers/openai-compatible",
+      "name": "local-low",
+      "settings": {
+        "baseURL": "http://server-hostname-or-ip:server-port/v1"
+      },
+      "models": {
+        "jzaleski/low": {
           "limit": {
             "context": 65536,
             "input": 57344,
@@ -42,7 +84,7 @@
       "package": "@opencode/ai/providers/openai-compatible",
       "name": "local-text",
       "settings": {
-        "baseURL": "http://server-hostname-or-ip:8082/v1"
+        "baseURL": "http://server-hostname-or-ip:server-port/v1"
       },
       "models": {
         "jzaleski/text": {
@@ -75,7 +117,9 @@
         "labels": {
           "amazon-bedrock": "Bedrock",
           "google-vertex": "Vertex AI",
-          "local-multi": "Local",
+          "local-high": "Local",
+          "local-medium": "Local",
+          "local-low": "Local",
           "local-text": "Local"
         },
         "stripRegion": true

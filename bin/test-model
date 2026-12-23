@@ -1,0 +1,709 @@
+#!/usr/bin/env python3
+"""Stdlib-only live endpoint smoke and capability validator for local AI models."""
+
+import argparse
+import base64
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor, as_completed
+import io
+import json
+import os
+import struct
+import sys
+import time
+from typing import Any
+import urllib.error
+import urllib.request
+import uuid
+import wave
+import zlib
+
+
+LLM_TARGETS = ("high", "medium", "low", "text")
+ALL_TARGETS = ("high", "medium", "low", "text", "transcription")
+
+DEFAULT_URLS = {
+    "high": "http://127.0.0.1:8080/v1",
+    "medium": "http://127.0.0.1:8080/v1",
+    "low": "http://127.0.0.1:8080/v1",
+    "text": "http://127.0.0.1:8080/v1",
+    "transcription": "http://127.0.0.1:8765",
+}
+
+DEFAULT_MODELS = {
+    "high": "jzaleski/high",
+    "medium": "jzaleski/medium",
+    "low": "jzaleski/low",
+    "text": "jzaleski/text",
+    "transcription": "turbo",
+}
+
+
+def make_png(width: int = 32, height: int = 32, rgb: tuple[int, int, int] = (255, 0, 0)) -> bytes:
+    """Build a minimal valid 8-bit RGB PNG image in memory using zlib and struct."""
+    r, g, b = rgb
+    row = b"\x00" + bytes((r, g, b)) * width
+    raw = row * height
+
+    def chunk(chunk_type: bytes, data: bytes) -> bytes:
+        crc = zlib.crc32(chunk_type + data) & 0xFFFFFFFF
+        return struct.pack("!I", len(data)) + chunk_type + data + struct.pack("!I", crc)
+
+    ihdr = struct.pack("!IIBBBBB", width, height, 8, 2, 0, 0, 0)
+    idat = chunk(b"IDAT", zlib.compress(raw))
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", ihdr) + idat + chunk(b"IEND", b"")
+
+
+def make_wav(duration_sec: float = 1.0, sample_rate: int = 16000) -> bytes:
+    """Build a minimal valid silent 16-bit mono PCM WAV in memory."""
+    num_frames = max(1, int(duration_sec * sample_rate))
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(sample_rate)
+        wf.writeframes(b"\x00\x00" * num_frames)
+    return buf.getvalue()
+
+
+def build_multipart(fields: dict[str, str], files: list[tuple[str, str, str, bytes]]) -> tuple[str, bytes]:
+    """Encode multipart/form-data payload using stdlib only."""
+    boundary = f"----TestModelBoundary{uuid.uuid4().hex}"
+    parts: list[bytes] = []
+    for name, value in fields.items():
+        parts.append(
+            (
+                f"--{boundary}\r\n"
+                f'Content-Disposition: form-data; name="{name}"\r\n\r\n'
+                f"{value}\r\n"
+            ).encode("utf-8")
+        )
+    for name, filename, content_type, data in files:
+        header = (
+            f"--{boundary}\r\n"
+            f'Content-Disposition: form-data; name="{name}"; filename="{filename}"\r\n'
+            f"Content-Type: {content_type}\r\n\r\n"
+        ).encode("utf-8")
+        parts.append(header + data + b"\r\n")
+    parts.append(f"--{boundary}--\r\n".encode("utf-8"))
+    return f"multipart/form-data; boundary={boundary}", b"".join(parts)
+
+
+def http_json(
+    url: str,
+    *,
+    method: str = "GET",
+    payload: dict[str, Any] | None = None,
+    raw_body: bytes | None = None,
+    headers: dict[str, str] | None = None,
+    timeout: float = 120.0,
+) -> tuple[int, dict[str, Any]]:
+    req_headers = dict(headers or {})
+    data = raw_body
+    if payload is not None:
+        data = json.dumps(payload).encode("utf-8")
+        req_headers.setdefault("Content-Type", "application/json")
+    req = urllib.request.Request(url, data=data, headers=req_headers, method=method)
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            status = resp.status
+            body = resp.read().decode("utf-8", errors="replace")
+    except urllib.error.HTTPError as exc:
+        err_body = exc.read().decode("utf-8", errors="replace")
+        raise RuntimeError(f"HTTP {exc.code} from {url}: {err_body[:300]}") from exc
+    except urllib.error.URLError as exc:
+        raise RuntimeError(f"Connection error for {url}: {exc.reason}") from exc
+    return status, json.loads(body)
+
+
+def extract_message_text(msg: dict[str, Any]) -> str:
+    if not isinstance(msg, dict):
+        return ""
+    for key in ("content", "reasoning_content", "reasoning"):
+        val = msg.get(key)
+        if isinstance(val, str) and val.strip():
+            return val.strip()
+    return ""
+
+
+def strip_code_fences(text: str) -> str:
+    stripped = text.strip()
+    if stripped.startswith("```"):
+        lines = stripped.splitlines()
+        if len(lines) >= 3 and lines[-1].strip() == "```":
+            return "\n".join(lines[1:-1]).strip()
+    return stripped
+
+
+def resolve_llm_endpoints(base_url: str) -> tuple[str, str]:
+    base = base_url.rstrip("/")
+    v1_base = base if base.endswith("/v1") else f"{base}/v1"
+    return f"{v1_base}/models", f"{v1_base}/chat/completions"
+
+
+def resolve_transcription_endpoints(base_url: str) -> tuple[str, str, str]:
+    base = base_url.rstrip("/")
+    root = base[:-3] if base.endswith("/v1") else base
+    return f"{root}/health", f"{root}/v1/models", f"{root}/v1/audio/transcriptions"
+
+
+def run_check(name: str, fn: Callable[[], tuple[str, str]]) -> dict[str, Any]:
+    start = time.monotonic()
+    try:
+        status, detail = fn()
+    except Exception as exc:
+        status, detail = "FAIL", str(exc)
+    duration_ms = round((time.monotonic() - start) * 1000.0, 2)
+    return {
+        "name": name,
+        "status": status,
+        "duration_ms": duration_ms,
+        "detail": detail,
+    }
+
+
+def build_context_prompt(context_tokens: int) -> str:
+    needle = "CONTEXT-OK-99"
+    header = f"Remember this token: {needle}.\n"
+    footer = "\nReply with the remembered token."
+    filler_unit = "alpha beta gamma delta epsilon zeta eta theta "
+    # Approximate ~4 chars per token across filler text.
+    target_chars = max(64, context_tokens * 4 - len(header) - len(footer))
+    repeats = max(1, target_chars // len(filler_unit))
+    body = (filler_unit * repeats)[:target_chars]
+    return header + body + footer
+
+
+def run_llm_suite(
+    target: str,
+    base_url: str,
+    model_id: str,
+    *,
+    text_only: bool,
+    concurrency: int,
+    context_tokens: int,
+    timeout: float,
+) -> dict[str, Any]:
+    models_url, chat_url = resolve_llm_endpoints(base_url)
+    skip_vision = text_only or target == "text"
+
+    def check_models():
+        _, data = http_json(models_url, timeout=timeout)
+        entries = data.get("data")
+        if not isinstance(entries, list):
+            return "FAIL", f"Expected 'data' list in /v1/models, got: {type(entries).__name__}"
+        ids = [m.get("id") for m in entries if isinstance(m, dict)]
+        if model_id not in ids:
+            return "FAIL", f"Model '{model_id}' not listed in /v1/models (found: {ids})"
+        return "PASS", f"Found {model_id}"
+
+    def check_chat_completion():
+        _, data = http_json(
+            chat_url,
+            method="POST",
+            payload={
+                "model": model_id,
+                "messages": [{"role": "user", "content": "Reply with the single word: pong"}],
+                "max_tokens": 256,
+                "temperature": 0.0,
+            },
+            timeout=timeout,
+        )
+        choices = data.get("choices") or []
+        if not choices:
+            return "FAIL", "Empty choices in chat completion response"
+        text = extract_message_text(choices[0].get("message", {}))
+        if not text:
+            return "FAIL", "Empty message content in chat completion response"
+        return "PASS", f"Received {len(text)} chars"
+
+    def check_streaming():
+        payload = json.dumps(
+            {
+                "model": model_id,
+                "messages": [{"role": "user", "content": "Reply briefly with: hello"}],
+                "max_tokens": 256,
+                "temperature": 0.0,
+                "stream": True,
+            }
+        ).encode("utf-8")
+        req = urllib.request.Request(
+            chat_url,
+            data=payload,
+            headers={"Content-Type": "application/json", "Accept": "text/event-stream"},
+            method="POST",
+        )
+        saw_done = False
+        chunks = 0
+        collected: list[str] = []
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                ctype = resp.headers.get("Content-Type", "")
+                if "text/event-stream" not in ctype.lower():
+                    return "FAIL", f"Expected text/event-stream Content-Type, got '{ctype}'"
+                for raw_line in resp:
+                    line = raw_line.decode("utf-8", errors="replace").strip()
+                    if not line.startswith("data:"):
+                        continue
+                    data_str = line[5:].strip()
+                    if data_str == "[DONE]":
+                        saw_done = True
+                        break
+                    chunk_json = json.loads(data_str)
+                    for ch in (chunk_json.get("choices") or []):
+                        delta = ch.get("delta") or {}
+                        for key in ("content", "reasoning_content", "reasoning"):
+                            piece = delta.get(key)
+                            if isinstance(piece, str) and piece:
+                                chunks += 1
+                                collected.append(piece)
+        except urllib.error.HTTPError as exc:
+            err_body = exc.read().decode("utf-8", errors="replace")
+            return "FAIL", f"HTTP {exc.code}: {err_body[:200]}"
+        except urllib.error.URLError as exc:
+            return "FAIL", f"Connection error: {exc.reason}"
+
+        if not saw_done:
+            return "FAIL", "SSE stream ended without [DONE]"
+        if chunks == 0 or not "".join(collected).strip():
+            return "FAIL", "SSE stream emitted [DONE] but no content/reasoning chunks"
+        return "PASS", f"Received {chunks} SSE delta chunk(s) + [DONE]"
+
+    def check_single_image():
+        if skip_vision:
+            reason = "--text-only specified" if text_only else "text-only target"
+            return "SKIP", f"Skipped ({reason})"
+        b64 = base64.b64encode(make_png(32, 32, (255, 0, 0))).decode("ascii")
+        _, data = http_json(
+            chat_url,
+            method="POST",
+            payload={
+                "model": model_id,
+                "messages": [
+                    {
+                        "role": "user",
+                        "content": [
+                            {"type": "text", "text": "What color is this image? Reply briefly."},
+                            {"type": "image_url", "image_url": {"url": f"data:image/png;base64,{b64}"}},
+                        ],
+                    }
+                ],
+                "max_tokens": 256,
+            },
+            timeout=timeout,
+        )
+        choices = data.get("choices") or []
+        text = extract_message_text(choices[0].get("message", {})) if choices else ""
+        if not text:
+            return "FAIL", "Empty response for single-image request"
+        return "PASS", f"Received {len(text)} chars"
+
+    def check_multi_image():
+        if skip_vision:
+            reason = "--text-only specified" if text_only else "text-only target"
+            return "SKIP", f"Skipped ({reason})"
+        b64_red = base64.b64encode(make_png(32, 32, (255, 0, 0))).decode("ascii")
+        b64_blue = base64.b64encode(make_png(32, 32, (0, 0, 255))).decode("ascii")
+        _, data = http_json(
+            chat_url,
+            method="POST",
+            payload={
+                "model": model_id,
+                "messages": [
+                    {
+                        "role": "user",
+                        "content": [
+                            {"type": "text", "text": "Compare the colors of these two images briefly."},
+                            {"type": "image_url", "image_url": {"url": f"data:image/png;base64,{b64_red}"}},
+                            {"type": "image_url", "image_url": {"url": f"data:image/png;base64,{b64_blue}"}},
+                        ],
+                    }
+                ],
+                "max_tokens": 256,
+            },
+            timeout=timeout,
+        )
+        choices = data.get("choices") or []
+        text = extract_message_text(choices[0].get("message", {})) if choices else ""
+        if not text:
+            return "FAIL", "Empty response for multi-image request"
+        return "PASS", f"Received {len(text)} chars"
+
+    def check_json_output():
+        _, data = http_json(
+            chat_url,
+            method="POST",
+            payload={
+                "model": model_id,
+                "messages": [
+                    {
+                        "role": "user",
+                        "content": 'Return only a JSON object with keys "status" ("ok") and "count" (2).',
+                    }
+                ],
+                "response_format": {"type": "json_object"},
+                "max_tokens": 256,
+                "temperature": 0.0,
+            },
+            timeout=timeout,
+        )
+        choices = data.get("choices") or []
+        msg = choices[0].get("message", {}) if choices else {}
+        content = msg.get("content") or ""
+        if not isinstance(content, str) or not content.strip():
+            return "FAIL", "Empty JSON content in response"
+        parsed = json.loads(strip_code_fences(content))
+        if not isinstance(parsed, dict):
+            return "FAIL", f"Expected JSON object, got {type(parsed).__name__}"
+        return "PASS", f"Valid JSON object ({len(parsed)} keys)"
+
+    def check_tool_calling():
+        weather_tool = {
+            "type": "function",
+            "function": {
+                "name": "get_weather",
+                "description": "Get the current weather for a city",
+                "parameters": {
+                    "type": "object",
+                    "properties": {"city": {"type": "string"}},
+                    "required": ["city"],
+                },
+            },
+        }
+        user_msg = {
+            "role": "user",
+            "content": "Call the get_weather tool for city Paris, then summarize the weather.",
+        }
+        _, step1 = http_json(
+            chat_url,
+            method="POST",
+            payload={
+                "model": model_id,
+                "messages": [user_msg],
+                "tools": [weather_tool],
+                "tool_choice": "auto",
+                "max_tokens": 512,
+                "temperature": 0.0,
+            },
+            timeout=timeout,
+        )
+        choices1 = step1.get("choices") or []
+        if not choices1:
+            return "FAIL", "Empty choices in tool-call step 1"
+        assistant_msg = choices1[0].get("message", {})
+        tool_calls = assistant_msg.get("tool_calls") or []
+        if not tool_calls:
+            return "FAIL", "Model did not return tool_calls"
+        tc = tool_calls[0]
+        tc_id = tc.get("id") or "call_1"
+        fn_info = tc.get("function") or {}
+        if fn_info.get("name") != "get_weather":
+            return "FAIL", f"Unexpected tool name: {fn_info.get('name')}"
+        raw_args = fn_info.get("arguments", "{}")
+        parsed_args = json.loads(raw_args) if isinstance(raw_args, str) else raw_args
+        if not isinstance(parsed_args, dict):
+            return "FAIL", "Tool arguments did not parse as JSON object"
+
+        _, step2 = http_json(
+            chat_url,
+            method="POST",
+            payload={
+                "model": model_id,
+                "messages": [
+                    user_msg,
+                    assistant_msg,
+                    {
+                        "role": "tool",
+                        "tool_call_id": tc_id,
+                        "content": json.dumps({"city": "Paris", "temp_c": 18, "condition": "sunny"}),
+                    },
+                ],
+                "tools": [weather_tool],
+                "max_tokens": 512,
+                "temperature": 0.0,
+            },
+            timeout=timeout,
+        )
+        choices2 = step2.get("choices") or []
+        final_text = extract_message_text(choices2[0].get("message", {})) if choices2 else ""
+        if not final_text:
+            return "FAIL", "Empty final response after role=tool continuation"
+        return "PASS", "Tool call + continuation succeeded"
+
+    def check_multi_turn():
+        _, data = http_json(
+            chat_url,
+            method="POST",
+            payload={
+                "model": model_id,
+                "messages": [
+                    {"role": "user", "content": "Remember the secret code: ALPHA-742."},
+                    {"role": "assistant", "content": "Understood. I will remember ALPHA-742."},
+                    {"role": "user", "content": "What was the secret code I just gave you?"},
+                ],
+                "max_tokens": 256,
+                "temperature": 0.0,
+            },
+            timeout=timeout,
+        )
+        choices = data.get("choices") or []
+        text = extract_message_text(choices[0].get("message", {})) if choices else ""
+        if not text:
+            return "FAIL", "Empty response in multi-turn check"
+        if "alpha-742" not in text.lower():
+            return "FAIL", f"Multi-turn state not retained in reply: {text[:120]}"
+        return "PASS", "Multi-turn state retained"
+
+    def check_context_window():
+        prompt = build_context_prompt(context_tokens)
+        _, data = http_json(
+            chat_url,
+            method="POST",
+            payload={
+                "model": model_id,
+                "messages": [{"role": "user", "content": prompt}],
+                "max_tokens": 256,
+                "temperature": 0.0,
+            },
+            timeout=timeout,
+        )
+        choices = data.get("choices") or []
+        text = extract_message_text(choices[0].get("message", {})) if choices else ""
+        if not text:
+            return "FAIL", "Empty response for context-window prompt"
+        return "PASS", f"Handled ~{context_tokens}-token prompt ({len(prompt)} chars)"
+
+    def check_concurrent():
+        def single_req(idx: int) -> str:
+            _, data = http_json(
+                chat_url,
+                method="POST",
+                payload={
+                    "model": model_id,
+                    "messages": [{"role": "user", "content": f"Reply with ok #{idx}"}],
+                    "max_tokens": 128,
+                    "temperature": 0.0,
+                },
+                timeout=timeout,
+            )
+            choices = data.get("choices") or []
+            text = extract_message_text(choices[0].get("message", {})) if choices else ""
+            if not text:
+                raise RuntimeError(f"Empty response for concurrent request #{idx}")
+            return text
+
+        with ThreadPoolExecutor(max_workers=concurrency) as pool:
+            futures = [pool.submit(single_req, i) for i in range(concurrency)]
+            for fut in as_completed(futures):
+                fut.result()
+        return "PASS", f"{concurrency}/{concurrency} concurrent requests succeeded"
+
+    checks = [
+        run_check("models", check_models),
+        run_check("chat_completion", check_chat_completion),
+        run_check("streaming", check_streaming),
+        run_check("single_image", check_single_image),
+        run_check("multi_image", check_multi_image),
+        run_check("json_output", check_json_output),
+        run_check("tool_calling", check_tool_calling),
+        run_check("multi_turn", check_multi_turn),
+        run_check("context_window", check_context_window),
+        run_check("concurrent", check_concurrent),
+    ]
+    return summarize_target(target, base_url, model_id, checks)
+
+
+def run_transcription_suite(
+    target: str, base_url: str, model_id: str, *, timeout: float
+) -> dict[str, Any]:
+    health_url, models_url, trans_url = resolve_transcription_endpoints(base_url)
+
+    def check_health():
+        _, data = http_json(health_url, timeout=timeout)
+        if data.get("status") != "ok":
+            return "FAIL", f"Unexpected /health status: {data.get('status')!r}"
+        return "PASS", "status=ok"
+
+    def check_models():
+        _, data = http_json(models_url, timeout=timeout)
+        entries = data.get("data")
+        if not isinstance(entries, list):
+            return "FAIL", f"Expected 'data' list in /v1/models, got: {type(entries).__name__}"
+        ids = [m.get("id") for m in entries if isinstance(m, dict)]
+        if model_id not in ids:
+            return "FAIL", f"Model '{model_id}' not listed in /v1/models (found: {ids})"
+        return "PASS", f"Found {model_id}"
+
+    def check_transcriptions():
+        wav_bytes = make_wav(duration_sec=1.0, sample_rate=16000)
+        ctype, body = build_multipart(
+            fields={"model": model_id, "response_format": "json"},
+            files=[("file", "sample.wav", "audio/wav", wav_bytes)],
+        )
+        _, data = http_json(
+            trans_url,
+            method="POST",
+            raw_body=body,
+            headers={"Content-Type": ctype},
+            timeout=timeout,
+        )
+        if not isinstance(data, dict) or not isinstance(data.get("text"), str):
+            return "FAIL", f"Unexpected transcription payload: {data!r}"
+        return "PASS", f"Transcribed {len(wav_bytes)}B WAV (text={len(data['text'])} chars)"
+
+    checks = [
+        run_check("health", check_health),
+        run_check("models", check_models),
+        run_check("transcriptions", check_transcriptions),
+    ]
+    return summarize_target(target, base_url, model_id, checks)
+
+
+def summarize_target(
+    target: str, base_url: str, model_id: str, checks: list[dict[str, Any]]
+) -> dict[str, Any]:
+    passed = sum(1 for c in checks if c["status"] == "PASS")
+    failed = sum(1 for c in checks if c["status"] == "FAIL")
+    skipped = sum(1 for c in checks if c["status"] == "SKIP")
+    return {
+        "target": target,
+        "url": base_url,
+        "model": model_id,
+        "ok": failed == 0,
+        "checks": checks,
+        "summary": {
+            "pass": passed,
+            "fail": failed,
+            "skip": skipped,
+            "total": len(checks),
+        },
+    }
+
+
+def resolve_target_url(args: argparse.Namespace, target: str) -> str:
+    cli_tier = getattr(args, f"{target}_url", None)
+    env_tier = os.getenv(f"TEST_MODEL_{target.upper()}_URL")
+    env_generic = os.getenv("TEST_MODEL_URL")
+    return cli_tier or env_tier or args.url or env_generic or DEFAULT_URLS[target]
+
+
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        description="Smoke and capability validator for local AI model endpoints."
+    )
+    parser.add_argument(
+        "target",
+        nargs="?",
+        choices=ALL_TARGETS,
+        help="Target tier/purpose to test (high, medium, low, text, transcription)",
+    )
+    parser.add_argument(
+        "--all",
+        action="store_true",
+        help="Run checks against all targets (high, medium, low, text, transcription)",
+    )
+    parser.add_argument("--url", help="Base URL override (env: TEST_MODEL_URL)")
+    parser.add_argument("--high-url", help="Base URL for high tier (env: TEST_MODEL_HIGH_URL)")
+    parser.add_argument("--medium-url", help="Base URL for medium tier (env: TEST_MODEL_MEDIUM_URL)")
+    parser.add_argument("--low-url", help="Base URL for low tier (env: TEST_MODEL_LOW_URL)")
+    parser.add_argument("--text-url", help="Base URL for text target (env: TEST_MODEL_TEXT_URL)")
+    parser.add_argument(
+        "--transcription-url",
+        help="Base URL for transcription target (env: TEST_MODEL_TRANSCRIPTION_URL)",
+    )
+    parser.add_argument("--model", help="Override expected model ID (single-target mode)")
+    parser.add_argument(
+        "--text-only",
+        action="store_true",
+        help="Skip single_image and multi_image vision checks",
+    )
+    parser.add_argument(
+        "--concurrency",
+        type=int,
+        default=4,
+        help="Parallel request count for concurrent check (default: 4)",
+    )
+    parser.add_argument(
+        "--context-tokens",
+        type=int,
+        default=4096,
+        help="Approximate prompt size in tokens for context_window check (default: 4096)",
+    )
+    parser.add_argument(
+        "--timeout",
+        type=float,
+        default=120.0,
+        help="Per-request HTTP timeout in seconds (default: 120)",
+    )
+    parser.add_argument(
+        "--json",
+        action="store_true",
+        help="Emit machine-readable JSON summary to stdout",
+    )
+
+    args = parser.parse_args(argv)
+    if args.all and args.target is not None:
+        parser.error("Cannot specify both a positional target and --all")
+    if not args.all and args.target is None:
+        parser.error("Must specify a target (high, medium, low, text, transcription) or --all")
+    if args.all and args.model is not None:
+        parser.error("Cannot use --model together with --all")
+    if args.concurrency < 1:
+        parser.error("--concurrency must be >= 1")
+    if args.context_tokens < 1:
+        parser.error("--context-tokens must be >= 1")
+    if args.timeout <= 0:
+        parser.error("--timeout must be > 0")
+    return args
+
+
+def print_human_report(report: dict[str, Any]) -> None:
+    for res in report["results"]:
+        print(f"[{res['target']}] {res['model']} @ {res['url']}")
+        for chk in res["checks"]:
+            print(
+                f"  {chk['status']:<4}  {chk['name']:<16} ({chk['duration_ms']:.1f}ms) - {chk['detail']}"
+            )
+        s = res["summary"]
+        print(
+            f"Summary ({res['target']}): {s['pass']} passed, {s['fail']} failed, {s['skip']} skipped"
+        )
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = parse_args(argv)
+    targets = list(ALL_TARGETS) if args.all else [args.target]
+    results: list[dict[str, Any]] = []
+
+    for target in targets:
+        url = resolve_target_url(args, target)
+        model_id = args.model if args.model else DEFAULT_MODELS[target]
+        if target == "transcription":
+            res = run_transcription_suite(target, url, model_id, timeout=args.timeout)
+        else:
+            res = run_llm_suite(
+                target,
+                url,
+                model_id,
+                text_only=args.text_only,
+                concurrency=args.concurrency,
+                context_tokens=args.context_tokens,
+                timeout=args.timeout,
+            )
+        results.append(res)
+
+    report = {
+        "ok": all(r["ok"] for r in results),
+        "results": results,
+    }
+
+    if args.json:
+        print(json.dumps(report, indent=2))
+    else:
+        print_human_report(report)
+
+    return 0 if report["ok"] else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

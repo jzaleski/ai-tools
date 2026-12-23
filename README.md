@@ -4,16 +4,18 @@ Utilities for running local LLMs and audio transcription servers
 
 ## Overview
 
-This repository provides unified scripts and configurations for hosting local AI models: `llama-server` and `vllm serve` for text and multimodal LLM inference, and a persistent Python server for OpenAI-compatible Whisper audio transcription.
+This repository provides unified scripts and configurations for hosting local AI models: `llama-server` and `vllm serve` for text and multimodal LLM inference, a persistent Python server for OpenAI-compatible Whisper audio transcription, and a live endpoint smoke/capability validator (`bin/test-model`).
 
-All model hosting is unified behind a single entrypoint `bin/run-model` with purpose-oriented model aliases:
-- **`jzaleski/text`**: Mistral-Small 3.2 24B Instruct running on port 8080 (default). High-throughput text generation and coding model with Jinja templating, flash attention, self-contained BF16 mmproj support, and speculative decoding via `draft-simple` (when draft model provided) or `ngram-mod` (when requested).
-- **`jzaleski/multi`**: Qwen4-35B-A3B running on port 8080 with a self-contained BF16 multimodal projector (`<tag>.mmproj`, auto-downloaded). Vision-capable model with reasoning preservation (`--reasoning on --reasoning-effort high`), F16 KV cache, and self-contained MTP speculative decoding (`<tag>.mtp`, `draft-mtp`, auto-downloaded). With `--vllm`, `bin/run-model multi --vllm` alternatively serves `jzaleski/multi` via vLLM across both platforms:
-  - **Linux/CUDA (DGX Spark GB10):** `primitive-ai/Qwen4-35B-A3B-NVFP4A16` (`GPU_MEMORY_UTILIZATION=0.60`, shared INT4 `lm_head`, NVFP4 KV cache, FP8 indexer, MTP-3 speculative decoding, `qwen4` parsers, Rust frontend).
+All model hosting is unified behind a single entrypoint `bin/run-model` backed by modular per-tier Bash profiles under `lib/models/`:
+- **`jzaleski/high`** (`high`): GLM-5.3-Flash 320B-A18B (`unsloth/GLM-5.3-Flash-GGUF`) running on port 8080 (default). Flagship multimodal reasoning tier for Mac Studio (M3 Ultra) with 6-shard Q4 default (`UD-Q4_K_XL`, up to 8-shard `Q8_0`), required BF16 multimodal projector (`mmproj-BF16.gguf`, auto-downloaded), F16 KV cache, `reasoning_effort` preservation (`high` default), and opt-in native MTP speculative decoding (`--speculative` → `draft-mtp`).
+- **`jzaleski/medium`** (`medium`): Qwen4-35B-A3B (`unsloth/Qwen4-35B-A3B-GGUF`) running on port 8080 with a 2-part GGUF split, required BF16 multimodal projector (`mmproj-BF16.gguf`, auto-downloaded), F16 KV cache, `reasoning_effort` preservation (`high` default), and `draft-mtp` speculative decoding. With `--vllm`, `bin/run-model medium --vllm` serves `jzaleski/medium` via vLLM across both platforms:
+  - **Linux/CUDA (DGX Spark GB10):** official `Qwen/Qwen4-35B-A3B-FP8` default (`GPU_MEMORY_UTILIZATION=0.75`, NVFP4 KV cache, FP8 indexer, MTP-3 speculative decoding, `qwen4` parsers, Rust frontend). Explicit `-m primitive-ai/Qwen4-35B-A3B-NVFP4A16` automatically applies its shared INT4 `lm_head` `--quantization-config`, while custom `-m` repos omit checkpoint-specific overrides.
   - **macOS/Apple Silicon (`vllm-metal`):** `mlx-community/Qwen4-35B-A3B-oQ4e-mtp` (~35.2 GB MLX-VLM checkpoint), auto-downloaded `Qwen/Qwen4-35B-A3B` chat template (`tokenizer-compat/chat_template.jinja` co-located in the model dir), `--max-model-len 65536`, `GPU_MEMORY_UTILIZATION=0.60`, and `qwen3_coder`/`qwen3` parsers (currently text-only without MTP or prefix caching pending upstream `vllm-metal#1485`, while vision and MTP weights are already included on disk).
-- **`jzaleski/transcription`**: Persistent OpenAI-compatible Whisper HTTP server running on port 8765 (`lib/whisper_server.py`). Supports `/v1/audio/transcriptions` (both `multipart/form-data` uploads and JSON payloads with local file paths), `/health`, and `/v1/models` with hardware-accelerated inference (`cuda` -> `mps` -> `cpu`).
+- **`jzaleski/low`** (`low`): Gemma 4 26B-A4B (`unsloth/gemma-4-26B-A4B-it-GGUF`) running on port 8080. Fast low-latency multimodal tier (32 GB RTX 5090 / Mac Studio) with single-file Q4 default (`gemma-4-26B-A4B-it-UD-Q4_K_XL.gguf`), required BF16 multimodal projector (`mmproj-BF16.gguf`, auto-downloaded), `q8_0` KV cache, thinking disabled by default (`--reasoning off`, `--chat-template-kwargs '{"enable_thinking":false}'`), and opt-in `--reasoning on` (`'{"enable_thinking":true}'`) and `--speculative` (`draft-mtp`).
+- **`jzaleski/text`** (`text`, default): Mistral-Small 3.2 24B Instruct (`unsloth/Mistral-Small-3.2-24B-Instruct-2506-GGUF`) running on port 8080 (default). High-throughput text generation and coding model with Jinja templating, flash attention, `q8_0` KV cache, `--cache-ram 8192`, optional local `.mmproj` support, and speculative decoding via `draft-simple` (when draft model provided) or `ngram-mod`.
+- **`jzaleski/transcription`** (`transcription`): Persistent OpenAI-compatible Whisper HTTP server running on port 8765 (`lib/whisper_server.py`). Supports `/v1/audio/transcriptions` (both `multipart/form-data` uploads and JSON payloads with local file paths), `/health`, and `/v1/models` with hardware-accelerated inference (`cuda` -> `mps` -> `cpu`).
 
-Both LLMs (`text` and `multi`) support standard quantizations (`-q 2|3|4|5|6|8`, defaulting to `4`), a universal default context window (`65536` tokens, overrideable via `-c / --ctx-size` or `CTX_SIZE`; up to 131072 for `text`, and 262144+ for `multi` depending on available memory), and full unified memory optimizations (`--load-mode mlock`, `--cache-reuse 256`, `--cache-ram -1`). Bind address is controlled by the `HOST` env var (default `127.0.0.1`; set `HOST=0.0.0.0` to expose on the LAN, or `HOST=0.0.0.0,::` for dual-stack IPv4/IPv6). Listen ports default to `8080` (text/multi LLMs) and `8765` (transcription), overrideable via `PORT` or `-p / --port`.
+All LLM tiers (`high`, `medium` GGUF, `low`, `text`) support standard quantizations (`-q 2|3|4|5|6|8`, defaulting to `4`), a universal default context window (`65536` tokens, overrideable via `-c / --ctx-size` or `CTX_SIZE`), and `--load-mode mmap` / `--parallel 1` memory settings. Bind address is controlled by the `HOST` env var (default `127.0.0.1`; set `HOST=0.0.0.0` to expose on the LAN, or `HOST=0.0.0.0,::` for dual-stack IPv4/IPv6). Listen ports default to `8080` (LLMs) and `8765` (transcription), overrideable via `PORT` or `-p / --port`.
 
 Models are loaded from HuggingFace and quantized for efficient local inference.
 
@@ -29,18 +31,26 @@ Models are loaded from HuggingFace and quantized for efficient local inference.
 │   ├── configure-opencode          # Installs opencode-v2 via the anomalyco/tap Homebrew tap, configures shell init
 │   ├── configure-llama-dot-cpp     # Clones and builds llama.cpp with Metal/CUDA (EXTENDED_BOOTSTRAP=true)
 │   ├── configure-vllm              # Installs vLLM into isolated venv ~/.local/share/vllm/venv and symlinks ~/.local/bin/vllm (Linux/CUDA & macOS Apple Silicon, EXTENDED_BOOTSTRAP=true)
-│   ├── download-model              # Downloads a single GGUF file from Hugging Face via curl
-│   └── run-model                   # Unified model launcher (CLI orchestrator for text, multi, transcription)
-├── lib/                            # Backend runners and supporting server libraries
-│   ├── run-model-llama-dot-cpp.sh  # llama-server / llama-cli backend for text and multi GGUF
-│   ├── run-model-vllm.sh           # vLLM backend for multi --vllm on Linux/CUDA and macOS/Apple Silicon
+│   ├── download-model              # Downloads a single GGUF/mmproj file from Hugging Face via curl
+│   ├── run-model                   # Unified model launcher (CLI orchestrator for high, medium, low, text, transcription)
+│   └── test-model                  # Stdlib-only live endpoint smoke and capability validator
+├── lib/                            # Model profiles, backend runners, and supporting server libraries
+│   ├── models/                     # Per-tier/purpose declarative Bash profiles
+│   │   ├── high.sh                 # jzaleski/high (GLM-5.3-Flash 320B-A18B)
+│   │   ├── medium.sh               # jzaleski/medium (Qwen4-35B-A3B: llama.cpp + vLLM Linux/Darwin)
+│   │   ├── low.sh                  # jzaleski/low (Gemma 4 26B-A4B)
+│   │   ├── text.sh                 # jzaleski/text (Mistral-Small 3.2 24B Instruct)
+│   │   └── transcription.sh        # jzaleski/transcription (Whisper Turbo)
+│   ├── run-model-llama-dot-cpp.sh  # llama-server / llama-cli & --download-only backend for high, medium, low, text
+│   ├── run-model-vllm.sh           # vLLM backend for medium --vllm on Linux/CUDA and macOS/Apple Silicon
 │   ├── run-model-whisper.sh        # Whisper transcription backend
 │   └── whisper_server.py           # Persistent OpenAI-compatible Whisper HTTP server
 ├── tests/                          # Test suites
+│   ├── test_model_smoke.py         # Offline mock-server unit tests for bin/test-model
 │   ├── test_opencode_agents_skills.py # OpenCode V2 structural contract tests (opencode.json, 9 agents, 21 skills)
 │   ├── test_opencode_wrapper.sh    # Stub-based test harness for the opencode wrapper
-│   ├── test_run_model.sh           # CLI test harness for bin/run-model
-│   ├── test_vllm.sh                # Offline stub-based test harness for bin/configure-vllm and bin/run-model multi --vllm
+│   ├── test_run_model.sh           # CLI test harness for bin/run-model and lib/models/*.sh
+│   ├── test_vllm.sh                # Offline stub-based test harness for bin/configure-vllm and bin/run-model medium --vllm
 │   └── test_whisper_server.py      # Unit tests for persistent Whisper server
 ├── home/                           # Dotfiles and config files to symlink
 │   ├── .config/opencode/           # Opencode V2 configuration, 9 agents, and 21 skills
@@ -237,106 +247,112 @@ You can override default settings via environment variables.
 | Variable | Description | Default |
 |----------|-------------|---------|
 | `HOST` | Network interface address to bind the server to | `127.0.0.1` (set `0.0.0.0` for LAN, or `0.0.0.0,::` for dual-stack IPv4/IPv6) |
-| `PORT` | Network port for the server to listen on | `8080` (text/multi), `8765` (transcription) |
-| `MODEL` | Override model path (text/multi) or Whisper model name | derived from quantization (text/multi), `turbo` (transcription) |
+| `PORT` | Network port for the server to listen on | `8080` (`high`/`medium`/`low`/`text`), `8765` (`transcription`) |
+| `MODEL` | Override model path/repo (`high`/`medium`/`low`/`text`) or Whisper model name | derived from quantization (`high`/`medium`/`low`/`text`), `turbo` (`transcription`) |
 | `DEVICE` | Compute device for Whisper transcription (`auto`, `mps`, `cuda`, `cpu`) | `auto` |
 | `MODELS_DIR` | Directory for downloaded GGUF and Hugging Face (`--vllm`) models (`${MODELS_DIR}/<namespace>/<model-name>`) | `~/.cache/models` |
 | `CTX_SIZE` | Context window size in tokens | `65536` |
-| `GPU_MEMORY_UTILIZATION` | vLLM GPU memory fraction for `multi --vllm` | `0.60` |
-| `VLLM_TOOL_CALL_PARSER` | Override vLLM tool-call parser for `multi --vllm` | `qwen4` (Linux/CUDA), `qwen3_coder` (macOS/Metal) |
-| `VLLM_REASONING_PARSER` | Override vLLM reasoning parser for `multi --vllm` | `qwen4` (Linux/CUDA), `qwen3` (macOS/Metal) |
-| `VLLM_CHAT_TEMPLATE` | Override `--chat-template` path for `multi --vllm` | built-in (Linux/CUDA), `<model-dir>/tokenizer-compat/chat_template.jinja` (macOS/Metal) |
+| `GPU_MEMORY_UTILIZATION` | vLLM GPU memory fraction for `medium --vllm` | `0.75` (Linux/CUDA), `0.60` (macOS/Metal) |
+| `VLLM_TOOL_CALL_PARSER` | Override vLLM tool-call parser for `medium --vllm` | `qwen4` (Linux/CUDA), `qwen3_coder` (macOS/Metal) |
+| `VLLM_REASONING_PARSER` | Override vLLM reasoning parser for `medium --vllm` | `qwen4` (Linux/CUDA), `qwen3` (macOS/Metal) |
+| `VLLM_CHAT_TEMPLATE` | Override `--chat-template` path for `medium --vllm` | built-in (Linux/CUDA), `<model-dir>/tokenizer-compat/chat_template.jinja` (macOS/Metal) |
 | `N_GPU_LAYERS` | Number of layers offloaded to GPU | `-1` (all) |
 | `THREADS` | Number of CPU threads to use for inference | `8` |
+| `TEST_MODEL_URL` | Default base URL override for `bin/test-model` | `http://127.0.0.1:8080/v1` (LLMs), `http://127.0.0.1:8765` (`transcription`) |
+| `TEST_MODEL_<TIER>_URL` | Per-tier URL override for `bin/test-model --all` (`HIGH`, `MEDIUM`, `LOW`, `TEXT`, `TRANSCRIPTION`) | unset (falls back to `TEST_MODEL_URL` / default) |
 
 CLI flags (`-H/--host`, `-p/--port`, `-m/--model`, `-d/--device`) take highest precedence, followed by standard environment variables (`HOST`, `PORT`, `MODEL`, `DEVICE`) and built-in defaults.
 
 ## Components
 
 ### run-model
-Unified model launcher driving `llama-server` (`lib/run-model-llama-dot-cpp.sh`) for text and multi models, `vllm serve` (`lib/run-model-vllm.sh`) for `multi --vllm` on Linux/CUDA and macOS/Apple Silicon, and `lib/whisper_server.py` (`lib/run-model-whisper.sh`) for audio transcription. Accepts an optional positional purpose argument (`text`, `multi`, `transcription`, defaulting to `text`):
+Unified model launcher sourcing per-tier/purpose profiles from `lib/models/{high,medium,low,text,transcription}.sh` and dispatching to `llama-server` / `llama-cli` (`lib/run-model-llama-dot-cpp.sh`), `vllm serve` (`lib/run-model-vllm.sh` for `medium --vllm`), and `lib/whisper_server.py` (`lib/run-model-whisper.sh`). Accepts an optional positional purpose argument (`high`, `medium`, `low`, `text`, `transcription`, defaulting to `text`):
 
 ```bash
-bin/run-model [options] [text|multi|transcription] [-- <additional args>]
+bin/run-model [options] [high|medium|low|text|transcription] [-- <additional args>]
 # Or with explicit flags:
 bin/run-model --purpose <purpose> [options]
-bin/run-model --text | --multi | --transcription [options]
+bin/run-model --high | --medium | --low | --text | --transcription [options]
 ```
 
 **Purposes:**
-- **`text`** (default): Mistral Small 3.2 24B Instruct running on port 8080 (alias `jzaleski/text`). High-speed, high-accuracy model with Jinja templating, flash attention, mmproj support, and speculative decoding via `ngram-mod` (or draft model when provided).
-- **`multi`**: Qwen4-35B-A3B running on port 8080 (alias `jzaleski/multi`) with an F16 multimodal projector (`--mmproj`, auto-downloaded). Vision-capable model with reasoning preservation (`--reasoning on --reasoning-effort high`), F16 KV cache, and auto-downloaded MTP speculative decoding (`draft-mtp`). Pass `--vllm` to serve `jzaleski/multi` via vLLM with automatic OS-specific defaults and `0.0.0.0,::` → `::` dual-stack normalization:
-  - **Linux/CUDA (DGX Spark GB10):** serves `primitive-ai/Qwen4-35B-A3B-NVFP4A16` (`--gpu-memory-utilization 0.60`, shared INT4 `lm_head`, NVFP4 KV cache, FP8 indexer, MTP-3 speculative decoding, `qwen4` parsers, Rust frontend).
-  - **macOS/Apple Silicon (`vllm-metal`):** serves `mlx-community/Qwen4-35B-A3B-oQ4e-mtp` (~35.2 GB MLX-VLM checkpoint) with auto-downloaded `Qwen/Qwen4-35B-A3B` chat template (`tokenizer-compat/chat_template.jinja` co-located in the model dir), `--served-model-name jzaleski/multi`, `--max-model-len 65536`, `--gpu-memory-utilization 0.60`, and `qwen3_coder`/`qwen3` parsers (overridable via `VLLM_TOOL_CALL_PARSER` / `VLLM_REASONING_PARSER`; chat template overridable via `VLLM_CHAT_TEMPLATE`).
-- **`transcription`**: Persistent OpenAI-compatible Whisper HTTP server running on port 8765 (`lib/whisper_server.py`). Supports `/v1/audio/transcriptions`, `/health`, and `/v1/models` with hardware-accelerated inference (`cuda` -> `mps` -> `cpu`).
+- **`high`**: GLM-5.3-Flash 320B-A18B (`unsloth/GLM-5.3-Flash-GGUF`, alias `jzaleski/high`, port 8080). Target: Mac Studio (M3 Ultra). Multi-part GGUF (`UD-Q4_K_XL` default with 6 shards; `Q8_0` with 8 shards) + required BF16 multimodal projector (`mmproj-BF16.gguf`, auto-downloaded), F16 KV cache, `reasoning_effort` preservation (`high` default), and opt-in native MTP speculative decoding (`--speculative` → `draft-mtp`, max `2`).
+- **`medium`**: Qwen4-35B-A3B (`unsloth/Qwen4-35B-A3B-GGUF`, alias `jzaleski/medium`, port 8080) with a 2-part GGUF split, required BF16 multimodal projector (`mmproj-BF16.gguf`, auto-downloaded), F16 KV cache, `reasoning_effort` preservation (`high` default), and `draft-mtp` speculative decoding (`--spec-draft-n-max 2`, optional external `MTP/mtp-Qwen4-35B-A3B-Q8_0.gguf`). Pass `--vllm` to serve `jzaleski/medium` via vLLM with automatic OS-specific defaults and `0.0.0.0,::` → `::` dual-stack normalization:
+  - **Linux/CUDA (DGX Spark GB10):** defaults to `Qwen/Qwen4-35B-A3B-FP8` (`--gpu-memory-utilization 0.75`, NVFP4 KV cache, FP8 indexer, MTP-3 speculative decoding, `qwen4` parsers, Rust frontend). Explicit `-m primitive-ai/Qwen4-35B-A3B-NVFP4A16` automatically adds `--quantization-config '{"targets":{"*lm_head":{"weight":"int4_per_group_32_asym"}}}'`; custom `-m` repos omit NVFP4/FP8/MTP overrides.
+  - **macOS/Apple Silicon (`vllm-metal`):** serves `mlx-community/Qwen4-35B-A3B-oQ4e-mtp` (~35.2 GB MLX-VLM checkpoint) with auto-downloaded `Qwen/Qwen4-35B-A3B` chat template (`tokenizer-compat/chat_template.jinja` co-located in the model dir), `--served-model-name jzaleski/medium`, `--max-model-len 65536`, `--gpu-memory-utilization 0.60`, and `qwen3_coder`/`qwen3` parsers (overridable via `VLLM_TOOL_CALL_PARSER` / `VLLM_REASONING_PARSER`; chat template overridable via `VLLM_CHAT_TEMPLATE`).
+- **`low`**: Gemma 4 26B-A4B (`unsloth/gemma-4-26B-A4B-it-GGUF`, alias `jzaleski/low`, port 8080). Target: 32 GB RTX 5090 / Mac Studio. Single-file GGUF (`gemma-4-26B-A4B-it-UD-Q4_K_XL.gguf` default) + required BF16 multimodal projector (`mmproj-BF16.gguf`, auto-downloaded), `q8_0` KV cache, thinking disabled by default (`--reasoning off`, `--chat-template-kwargs '{"enable_thinking":false}'`), and opt-in `--reasoning on` (`'{"enable_thinking":true}'`) and `--speculative` (`draft-mtp`, optional `MTP/mtp-gemma-4-26B-A4B-it-Q8_0.gguf`).
+- **`text`** (default): Mistral Small 3.2 24B Instruct (`unsloth/Mistral-Small-3.2-24B-Instruct-2506-GGUF`, alias `jzaleski/text`, port 8080). High-speed, high-accuracy text model with Jinja templating, flash attention, `q8_0` KV cache, `--cache-ram 8192`, optional local `.mmproj` support, and speculative decoding via `ngram-mod` (or `draft-simple` when draft model provided).
+- **`transcription`**: Persistent OpenAI-compatible Whisper HTTP server running on port 8765 (`lib/whisper_server.py`, alias `jzaleski/transcription`). Supports `/v1/audio/transcriptions`, `/health`, and `/v1/models` with hardware-accelerated inference (`cuda` -> `mps` -> `cpu`).
 
 **CLI Options:**
-- `-q, --quantization <2|3|4|5|6|8>`: Model quantization (default: `4`). Applies to `text` and `multi` (accepted and ignored under `--vllm`, which uses `NVFP4A16` on Linux/CUDA and `oQ4e-mtp` on macOS/Apple Silicon).
+- `-q, --quantization <2|3|4|5|6|8>`: Model quantization (default: `4`). Applies to `high`, `medium`, `low`, and `text` under `llama.cpp` (note: `-q 8` maps to `Q8_0` on `high`; accepted and ignored under `medium --vllm`, which uses `FP8`/`NVFP4A16` on Linux/CUDA and `oQ4e-mtp` on macOS/Apple Silicon).
 - `-H, --host <host>`: Host interface to bind (default: `127.0.0.1` or `HOST` env var; under `--vllm`, `0.0.0.0,::` or `::,0.0.0.0` normalizes to `::` for dual-stack bind).
-- `-p, --port <port>`: Port to listen on (default: `8080` for text/multi, `8765` for transcription, or `PORT` env var).
-- `-m, --model <path|name>`: Override model GGUF path (for `text`/`multi`), Hugging Face repo ID or local model directory (for `multi --vllm`, default `primitive-ai/Qwen4-35B-A3B-NVFP4A16` on Linux/CUDA or `mlx-community/Qwen4-35B-A3B-oQ4e-mtp` on macOS/Apple Silicon), or Whisper model name (for `transcription`, default `turbo`).
+- `-p, --port <port>`: Port to listen on (default: `8080` for `high`/`medium`/`low`/`text`, `8765` for `transcription`, or `PORT` env var).
+- `-m, --model <path|name>`: Override model GGUF path (for `high`/`medium`/`low`/`text`), Hugging Face repo ID or local model directory (for `medium --vllm`, default `Qwen/Qwen4-35B-A3B-FP8` on Linux/CUDA or `mlx-community/Qwen4-35B-A3B-oQ4e-mtp` on macOS/Apple Silicon), or Whisper model name (for `transcription`, default `turbo`).
 - `-c, --ctx-size <size>`: Context window tokens (default: `65536` or `CTX_SIZE` env var; easily overridden to `131072`, `262144`, etc.).
 - `-ngl, --n-gpu-layers <n>`: Number of layers offloaded to GPU (default: `-1` or `N_GPU_LAYERS`).
 - `-t, --threads <n>`: CPU threads to use for inference (default: `8` or `THREADS`).
-- `--temp <temp>`: Sampling temperature (default: `0.15` for text, `1.0` for multi).
-- `--top-k <k>`: Top-k sampling threshold (default: `-1` for text, `20` for multi).
-- `--top-p <p>`: Top-p sampling threshold (default: `1.00` for text, `0.95` for multi).
-- `--min-p <p>`: Min-p sampling threshold (default: `0.0` for multi).
+- `--temp <temp>`: Sampling temperature (defaults: `0.15` for `text`, `1.0` for `high`/`medium`/`low`).
+- `--top-k <k>`: Top-k sampling threshold (defaults: `-1` for `text`/`high`, `20` for `medium`, `64` for `low`).
+- `--top-p <p>`: Top-p sampling threshold (defaults: `1.00` for `text`, `0.95` for `high`/`medium`/`low`).
+- `--min-p <p>`: Min-p sampling threshold (default: `0.0`).
 - `--jinja / --no-jinja`: Enable or disable Jinja templating (default: enabled).
 - `-fa, --flash-attn [on|off|auto]`: Flash attention mode (default: `on`).
 - `--load-mode <mmap|mlock|auto>`: Memory loading mode (default: `mmap`).
-- `--speculative / --no-speculative`: Speculative decoding (default: `ngram-mod` for text, `draft-mtp` for multi).
-- `--spec-type <type>`: Speculative decoding algorithm (`ngram-mod` or `draft-simple` for text, `draft-mtp` for multi).
+- `--speculative / --no-speculative`: Speculative decoding (default: enabled as `ngram-mod` for `text` and `draft-mtp` for `medium`; opt-in via `--speculative` for `high` and `low`).
+- `--spec-type <type>`: Speculative decoding algorithm (`ngram-mod` or `draft-simple` for `text`, `draft-mtp` for `high`/`medium`/`low`).
 - `-md, --draft-model <path>`: Explicit path to draft model GGUF or MTP file.
-- `--draft-max <n>`: Number of draft tokens to predict (default: `2` for multi, `3` for `multi --vllm` on Linux/CUDA, `5` for draft-simple).
-- `--reasoning [on|off|auto]`: Enable reasoning in chat (default: `on` for multi).
-- `--reasoning-effort <low|medium|high>`: Reasoning effort (default: `high` for multi).
-- `--chat-template-kwargs <json>`: Chat template kwargs JSON (default: `'{"reasoning_effort":"high"}'` for multi).
+- `--draft-max <n>`: Number of draft tokens to predict (defaults: `2` for `high`/`medium`/`low` GGUF, `3` for `medium --vllm` on Linux/CUDA, `5` for `text`).
+- `--reasoning [on|off|auto]`: Enable/configure reasoning in chat (defaults: `on` for `high`/`medium`, `off` for `low`).
+- `--reasoning-effort <low|medium|high>`: Reasoning effort (default: `high` for `high`/`medium`).
+- `--chat-template-kwargs <json>`: Chat template kwargs JSON (auto-derived per tier unless explicitly supplied: `'{"reasoning_effort":"high"}'` for `high`/`medium`, `'{"enable_thinking":false}'` or `'{"enable_thinking":true}'` for `low`).
 - `--metrics / --no-metrics`: Enable Prometheus metrics endpoint (default: disabled).
 - `--slots / --no-slots`: Enable slots monitoring endpoint (default: disabled).
 - `-v, --verbosity <n>`: Set log verbosity level (default: 3).
 - `-d, --device <device>`: Inference device for Whisper transcription (`auto`, `mps`, `cuda`, `cpu`; default: `auto`).
-- `--vllm`: Use the vLLM backend for `multi`, serving `jzaleski/multi` with `--max-model-len 65536`, `--gpu-memory-utilization 0.60`, `--enable-auto-tool-choice`, and `0.0.0.0,::` → `::` dual-stack normalization:
-  - **Linux/CUDA (DGX Spark GB10):** serves `primitive-ai/Qwen4-35B-A3B-NVFP4A16` with shared INT4 `lm_head` (`int4_per_group_32_asym`), NVFP4 KV cache, FP8 indexer, MTP-3 speculative decoding, `qwen4` tool/reasoning parsers, and the Rust frontend (`VLLM_USE_RUST_FRONTEND=1`).
-  - **macOS/Apple Silicon (`vllm-metal`):** serves `mlx-community/Qwen4-35B-A3B-oQ4e-mtp` (~35.2 GB MLX-VLM checkpoint) with auto-downloaded `Qwen/Qwen4-35B-A3B` chat template (`tokenizer-compat/chat_template.jinja` co-located in the model dir; override via `VLLM_CHAT_TEMPLATE`) and `qwen3_coder`/`qwen3` parsers (override via `VLLM_TOOL_CALL_PARSER` / `VLLM_REASONING_PARSER`). Rejects Intel (`x86_64`) macOS.
-- `--gpu-memory-utilization <fraction>`: vLLM GPU memory fraction for `multi --vllm` (default: `0.60` or `GPU_MEMORY_UTILIZATION` env var).
-- `--download-only`: Download and verify the Hugging Face checkpoint for `multi --vllm` into `${MODELS_DIR}/${model}` via `hf download` (and on macOS/Apple Silicon, fetch `Qwen/Qwen4-35B-A3B`'s `tokenizer-compat/chat_template.jinja` into the default model dir before writing `.download-complete`) and exit without starting the server.
-- `--cli`: Run interactive `llama-cli` instead of `llama-server` (text and multi; not supported with `--vllm`).
+- `--vllm`: Use the vLLM backend for `medium` (`jzaleski/medium`), serving `--max-model-len 65536`, `--enable-auto-tool-choice`, and `0.0.0.0,::` → `::` dual-stack normalization:
+  - **Linux/CUDA (DGX Spark GB10):** defaults to `Qwen/Qwen4-35B-A3B-FP8` with `--gpu-memory-utilization 0.75`, `--enable-prefix-caching`, `--disable-flashinfer-autotune`, NVFP4 KV cache, FP8 indexer, MTP-3 speculative decoding, `qwen4` tool/reasoning parsers, and the Rust frontend (`VLLM_USE_RUST_FRONTEND=1`). Explicit `-m primitive-ai/Qwen4-35B-A3B-NVFP4A16` adds `--quantization-config '{"targets":{"*lm_head":{"weight":"int4_per_group_32_asym"}}}'`.
+  - **macOS/Apple Silicon (`vllm-metal`):** serves `mlx-community/Qwen4-35B-A3B-oQ4e-mtp` (~35.2 GB MLX-VLM checkpoint) with `--gpu-memory-utilization 0.60`, auto-downloaded `Qwen/Qwen4-35B-A3B` chat template (`tokenizer-compat/chat_template.jinja` co-located in the model dir; override via `VLLM_CHAT_TEMPLATE`), and `qwen3_coder`/`qwen3` parsers (override via `VLLM_TOOL_CALL_PARSER` / `VLLM_REASONING_PARSER`). Rejects Intel (`x86_64`) macOS.
+- `--gpu-memory-utilization <fraction>`: vLLM GPU memory fraction for `medium --vllm` (default: `0.75` Linux/CUDA, `0.60` macOS/Metal, or `GPU_MEMORY_UTILIZATION` env var).
+- `--download-only`: Download and verify model artifacts without starting the server (supports `--dry-run`; rejects custom local `-m` paths with exit 1):
+  - **For `llama.cpp` profiles (`high`, `medium`, `low`, `text`):** downloads all GGUF shards (`1..num_parts`), required `mmproj-BF16.gguf`, and requested draft/MTP file via `bin/download-model`.
+  - **For `medium --vllm`:** downloads the Hugging Face checkpoint into `${MODELS_DIR}/${model}` via `hf download` (and on macOS/Apple Silicon, fetches `Qwen/Qwen4-35B-A3B`'s `tokenizer-compat/chat_template.jinja` into the default model dir before writing `.download-complete`).
+- `--cli`: Run interactive `llama-cli` instead of `llama-server` (`high`, `medium`, `low`, `text`; not supported with `--vllm` or `transcription`).
 - `--dry-run`: Print the underlying command without executing.
-- `--multi`: Run multi model (alias `jzaleski/multi`).
+- `--high`, `--medium`, `--low`, `--text`, `--transcription`: Shorthand purpose flags.
 - `-- <args>`: Pass additional arguments directly to the backend (`llama-server`, `vllm serve`, or `whisper_server.py`).
 
-> **DGX Spark GB10 driver note:** Qwen4 vision support under `multi --vllm` requires NVIDIA driver **R595+** (CUDA 13.2 PTX). On hosts running **R580**, pass `-- --language-model-only` via passthrough for text-only serving.
+> **DGX Spark GB10 driver note:** Qwen4 vision support under `medium --vllm` requires NVIDIA driver **R595+** (CUDA 13.2 PTX). On hosts running **R580**, pass `-- --language-model-only` via passthrough for text-only serving.
 >
-> **macOS Apple Silicon (`vllm-metal`) note:** Per upstream [`vllm-project/vllm-metal#1485`](https://github.com/vllm-project/vllm-metal/issues/1485), Qwen4 on `vllm-metal` is currently text-only without MTP speculative decoding or prefix caching until upstream lands them. `mlx-community/Qwen4-35B-A3B-oQ4e-mtp` already includes the vision encoder and MTP weights on disk, so re-running `EXTENDED_BOOTSTRAP=true bin/configure-vllm` will pick up upstream support as it lands; in the meantime, `bin/run-model multi` (without `--vllm`) provides Qwen4 vision and MTP via `llama-server`.
+> **macOS Apple Silicon (`vllm-metal`) note:** Per upstream [`vllm-project/vllm-metal#1485`](https://github.com/vllm-project/vllm-metal/issues/1485), Qwen4 on `vllm-metal` is currently text-only without MTP speculative decoding or prefix caching until upstream lands them. `mlx-community/Qwen4-35B-A3B-oQ4e-mtp` already includes the vision encoder and MTP weights on disk, so re-running `EXTENDED_BOOTSTRAP=true bin/configure-vllm` will pick up upstream support as it lands; in the meantime, `bin/run-model medium` (without `--vllm`) provides Qwen4 vision and MTP via `llama-server`.
 
 **Model Mapping & Quantization Matrix:**
 
 | Purpose | Quant | Model File / Split Pattern | Hugging Face Repository | Key Tuning Defaults |
 |---|---|---|---|---|
-| `text` (default) | `4` (default) | `Mistral-Small-3.2-24B-Instruct-2506-UD-Q4_K_XL.gguf` + `...UD-Q4_K_XL.mmproj` | `unsloth/Mistral-Small-3.2-24B-Instruct-2506-GGUF` | ctx `65536`, batch `2048`, ubatch `1024`, cache K/V `q8_0`/`q8_0`, load-mode `mmap`, temp `0.15`, jinja on, flash-attn on, fit off, cache-ram `8192`, speculative auto-detect (`ngram-mod`) |
-| `text` | `5` | `Mistral-Small-3.2-24B-Instruct-2506-UD-Q5_K_XL.gguf` + `...UD-Q5_K_XL.mmproj` | `unsloth/Mistral-Small-3.2-24B-Instruct-2506-GGUF` | ctx `65536`, batch `2048`, ubatch `1024`, cache K/V `q8_0`/`q8_0`, load-mode `mmap`, temp `0.15`, jinja on, flash-attn on, fit off, cache-ram `8192`, speculative auto-detect (`ngram-mod`) |
-| `text` | `6` | `Mistral-Small-3.2-24B-Instruct-2506-UD-Q6_K_XL.gguf` + `...UD-Q6_K_XL.mmproj` | `unsloth/Mistral-Small-3.2-24B-Instruct-2506-GGUF` | ctx `65536`, batch `2048`, ubatch `1024`, cache K/V `q8_0`/`q8_0`, load-mode `mmap`, temp `0.15`, jinja on, flash-attn on, fit off, cache-ram `8192`, speculative auto-detect (`ngram-mod`) |
-| `text` | `8` | `Mistral-Small-3.2-24B-Instruct-2506-UD-Q8_K_XL.gguf` + `...UD-Q8_K_XL.mmproj` | `unsloth/Mistral-Small-3.2-24B-Instruct-2506-GGUF` | ctx `65536`, batch `2048`, ubatch `1024`, cache K/V `q8_0`/`q8_0`, load-mode `mmap`, temp `0.15`, jinja on, flash-attn on, fit off, cache-ram `8192`, speculative auto-detect (`ngram-mod`) |
-| `multi` | `4` (default) | `UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf` (2 parts) + `<tag>.mmproj` (BF16) | `unsloth/Qwen4-35B-A3B-GGUF` | ctx `65536`, batch `2048`, ubatch `512`, cache K/V `f16`/`f16`, temp `1.0`, top-k `20`, top-p `0.95`, min-p `0.0`, flash-attn on, load-mode `mmap`, lazy-mode off, fit off, reasoning on, reasoning-effort high, speculative auto-detect (native `draft-mtp` max 2) |
-| `multi` | `5` | `UD-Q5_K_XL/Qwen4-35B-A3B-UD-Q5_K_XL-00001-of-00002.gguf` (2 parts) + `<tag>.mmproj` (BF16) | `unsloth/Qwen4-35B-A3B-GGUF` | ctx `65536`, batch `2048`, ubatch `512`, cache K/V `f16`/`f16`, temp `1.0`, top-k `20`, top-p `0.95`, min-p `0.0`, flash-attn on, load-mode `mmap`, lazy-mode off, fit off, reasoning on, reasoning-effort high, speculative auto-detect (native `draft-mtp` max 2) |
-| `multi` | `6` | `UD-Q6_K_XL/Qwen4-35B-A3B-UD-Q6_K_XL-00001-of-00002.gguf` (2 parts) + `<tag>.mmproj` (BF16) | `unsloth/Qwen4-35B-A3B-GGUF` | ctx `65536`, batch `2048`, ubatch `512`, cache K/V `f16`/`f16`, temp `1.0`, top-k `20`, top-p `0.95`, min-p `0.0`, flash-attn on, load-mode `mmap`, lazy-mode off, fit off, reasoning on, reasoning-effort high, speculative auto-detect (native `draft-mtp` max 2) |
-| `multi` | `8` | `UD-Q8_K_XL/Qwen4-35B-A3B-UD-Q8_K_XL-00001-of-00002.gguf` (2 parts) + `<tag>.mmproj` (BF16) | `unsloth/Qwen4-35B-A3B-GGUF` | ctx `65536`, batch `2048`, ubatch `512`, cache K/V `f16`/`f16`, temp `1.0`, top-k `20`, top-p `0.95`, min-p `0.0`, flash-attn on, load-mode `mmap`, lazy-mode off, fit off, reasoning on, reasoning-effort high, speculative auto-detect (native `draft-mtp` max 2) |
-| `multi --vllm` (Linux/CUDA) | NVFP4A16 | Downloaded via `hf download` to `${MODELS_DIR}/<repo>` (`.download-complete` sentinel) | `primitive-ai/Qwen4-35B-A3B-NVFP4A16` | Linux/CUDA (DGX Spark GB10): `--served-model-name jzaleski/multi`, `--max-model-len 65536`, `--gpu-memory-utilization 0.60`, shared INT4 `lm_head` (`int4_per_group_32_asym`), NVFP4 KV cache (`nvfp4`), FP8 indexer (`fp8`), MTP-3 speculative decoding, `qwen4` tool/reasoning parsers, Rust frontend (`VLLM_USE_RUST_FRONTEND=1`) |
-| `multi --vllm` (macOS/Metal) | oQ4e-mtp (~35.2 GB MLX-VLM) | Downloaded via `hf download` to `${MODELS_DIR}/<repo>` + co-located `tokenizer-compat/chat_template.jinja` from `Qwen/Qwen4-35B-A3B` (`.download-complete` sentinel) | `mlx-community/Qwen4-35B-A3B-oQ4e-mtp` | macOS/Apple Silicon (`vllm-metal`): `--served-model-name jzaleski/multi`, `--max-model-len 65536`, `--gpu-memory-utilization 0.60`, `--chat-template <dir>/tokenizer-compat/chat_template.jinja`, `qwen3_coder` / `qwen3` parsers (overridable via `VLLM_TOOL_CALL_PARSER` / `VLLM_REASONING_PARSER`, chat template via `VLLM_CHAT_TEMPLATE`), text-only without MTP/prefix caching pending `vllm-metal#1485` |
+| `high` | `4` (default; `2`/`3`: 4 parts, `4`/`5`: 6 parts, `6`: 7 parts, `8`: `Q8_0` 8 parts) | `UD-Q4_K_XL/GLM-5.3-Flash-UD-Q4_K_XL-00001-of-00006.gguf` (6 parts) + `<tag>.mmproj` (`mmproj-BF16.gguf`) | `unsloth/GLM-5.3-Flash-GGUF` | ctx `65536`, batch `2048`, ubatch `512`, cache K/V `f16`/`f16`, temp `1.0`, top-k `-1`, top-p `0.95`, min-p `0.0`, flash-attn on, load-mode `mmap`, lazy-mode off, fit off, reasoning on (`reasoning_effort: high`), speculative opt-in (`--speculative` → `draft-mtp` max 2) |
+| `medium` | `4` (default; `2`/`3`/`4`/`5`/`6`/`8`) | `UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf` (2 parts) + `<tag>.mmproj` (`mmproj-BF16.gguf`) | `unsloth/Qwen4-35B-A3B-GGUF` | ctx `65536`, batch `2048`, ubatch `512`, cache K/V `f16`/`f16`, temp `1.0`, top-k `20`, top-p `0.95`, min-p `0.0`, presence-penalty `0.0`, flash-attn on, load-mode `mmap`, lazy-mode off, reasoning on (`reasoning_effort: high`), speculative on (`draft-mtp` max 2) |
+| `medium --vllm` (Linux/CUDA) | `FP8` (default; optional `-m primitive-ai/Qwen4-35B-A3B-NVFP4A16`) | Downloaded via `hf download` to `${MODELS_DIR}/<repo>` (`.download-complete` sentinel) | `Qwen/Qwen4-35B-A3B-FP8` | Linux/CUDA (DGX Spark GB10): `--served-model-name jzaleski/medium`, `--max-model-len 65536`, `--gpu-memory-utilization 0.75`, `--enable-prefix-caching`, NVFP4 KV cache (`nvfp4`), FP8 indexer (`fp8`), MTP-3 speculative decoding, `qwen4` tool/reasoning parsers, Rust frontend (`VLLM_USE_RUST_FRONTEND=1`); `-m primitive-ai/Qwen4-35B-A3B-NVFP4A16` adds shared INT4 `lm_head` `--quantization-config` |
+| `medium --vllm` (macOS/Metal) | oQ4e-mtp (~35.2 GB MLX-VLM) | Downloaded via `hf download` to `${MODELS_DIR}/<repo>` + co-located `tokenizer-compat/chat_template.jinja` from `Qwen/Qwen4-35B-A3B` (`.download-complete` sentinel) | `mlx-community/Qwen4-35B-A3B-oQ4e-mtp` | macOS/Apple Silicon (`vllm-metal`): `--served-model-name jzaleski/medium`, `--max-model-len 65536`, `--gpu-memory-utilization 0.60`, `--chat-template <dir>/tokenizer-compat/chat_template.jinja`, `qwen3_coder` / `qwen3` parsers (overridable via `VLLM_TOOL_CALL_PARSER` / `VLLM_REASONING_PARSER`, chat template via `VLLM_CHAT_TEMPLATE`), text-only without MTP/prefix caching pending `vllm-metal#1485` |
+| `low` | `4` (default; `2`/`3`/`4`/`5`/`6`/`8`) | `gemma-4-26B-A4B-it-UD-Q4_K_XL.gguf` (1 part) + `<tag>.mmproj` (`mmproj-BF16.gguf`) | `unsloth/gemma-4-26B-A4B-it-GGUF` | ctx `65536`, batch `2048`, ubatch `512`, cache K/V `q8_0`/`q8_0`, temp `1.0`, top-k `64`, top-p `0.95`, min-p `0.0`, flash-attn on, load-mode `mmap`, fit off, reasoning off (`{"enable_thinking":false}`; `--reasoning on` sets `true`), speculative opt-in (`--speculative` → `draft-mtp` max 2) |
+| `text` (default) | `4` (default; `2`/`3`/`4`/`5`/`6`/`8`) | `UD-Q4_K_XL/Mistral-Small-3.2-24B-Instruct-2506-UD-Q4_K_XL.gguf` (1 part) | `unsloth/Mistral-Small-3.2-24B-Instruct-2506-GGUF` | ctx `65536`, batch `2048`, ubatch `1024`, cache K/V `q8_0`/`q8_0`, load-mode `mmap`, temp `0.15`, top-k `-1`, top-p `1.00`, jinja on, flash-attn on, fit off, cache-ram `8192`, speculative auto-detect (`ngram-mod` or `draft-simple`) |
 | `transcription` | N/A | Downloaded via OpenAI Whisper cache (`~/.cache/whisper`) | `openai/whisper` (default `turbo`) | auto-detect `cuda` -> `mps` -> `cpu`, disable FP16 on CPU, thread-safe inference lock |
 
 **Model Cache Layout (`$MODELS_DIR`):**
 
-All GGUF and Hugging Face (`--vllm`) checkpoints are stored under `${MODELS_DIR}/<namespace>/<model-name>` (default `~/.cache/models`), keeping namespaces collision-free across `unsloth/...` (`llama-server`), `primitive-ai/...` (Linux/CUDA vLLM), and `mlx-community/...` (macOS `vllm-metal`):
+All GGUF and Hugging Face (`--vllm`) checkpoints are stored under `${MODELS_DIR}/<namespace>/<model-name>` (default `~/.cache/models`), keeping namespaces collision-free across `unsloth/...` (`llama-server`), `Qwen/...` and `primitive-ai/...` (Linux/CUDA vLLM), and `mlx-community/...` (macOS `vllm-metal`):
 
 ```
 ~/.cache/models/
+├── unsloth/GLM-5.3-Flash-GGUF/...                        # high (llama.cpp)
+├── unsloth/Qwen4-35B-A3B-GGUF/...                        # medium (llama.cpp)
+├── unsloth/gemma-4-26B-A4B-it-GGUF/...                   # low (llama.cpp)
 ├── unsloth/Mistral-Small-3.2-24B-Instruct-2506-GGUF/...  # text (llama.cpp)
-├── unsloth/Qwen4-35B-A3B-GGUF/...                        # multi (llama.cpp)
-├── primitive-ai/Qwen4-35B-A3B-NVFP4A16/                  # multi --vllm (Linux/CUDA)
+├── Qwen/Qwen4-35B-A3B-FP8/                               # medium --vllm default (Linux/CUDA)
 │   └── .download-complete
-└── mlx-community/Qwen4-35B-A3B-oQ4e-mtp/                 # multi --vllm (macOS/Metal)
+├── primitive-ai/Qwen4-35B-A3B-NVFP4A16/                  # medium --vllm explicit -m (Linux/CUDA)
+│   └── .download-complete
+└── mlx-community/Qwen4-35B-A3B-oQ4e-mtp/                 # medium --vllm (macOS/Metal)
     ├── tokenizer-compat/chat_template.jinja              # fetched from Qwen/Qwen4-35B-A3B
     └── .download-complete
 ```
@@ -351,6 +367,14 @@ A persistent Python HTTP server (`lib/whisper_server.py`) exposing an OpenAI-com
 - **Acceleration**: Automatically selects `cuda` (if NVIDIA GPU present), `mps` (Apple Silicon Metal Performance Shaders), or `cpu`. Automatically disables FP16 precision on CPU to prevent PyTorch warnings.
 - **Concurrency**: Thread-safe single-instance inference protected by a mutex lock.
 
+### test-model
+A Python 3 standard-library-only live endpoint smoke and capability validator (`bin/test-model`) with zero external dependencies:
+- **Targets**: `high`, `medium`, `low`, `text`, `transcription`, or `--all` (all 5 targets).
+- **URL Overrides**: `--url` (or `TEST_MODEL_URL`), plus per-tier flags for multi-host/multi-port setups (`--high-url`, `--medium-url`, `--low-url`, `--text-url`, `--transcription-url` / `TEST_MODEL_<TIER>_URL`).
+- **Options**: `--model` (override expected model ID), `--text-only` (skips single-image and multi-image checks on text-only deployments such as `medium --vllm` on macOS or NVIDIA R580), `--concurrency <n>` (default `4`), `--context-tokens <n>` (default `4096`), `--timeout <s>` (default `120`), `--json` (machine-readable summary).
+- **LLM Validation Matrix (10 checks)**: `GET /v1/models` discovery, non-streaming chat completion, streaming SSE (`[DONE]` + delta chunks), single-image vision (in-memory PNG), multi-image vision (two distinct PNGs), structured JSON output (`response_format: {"type": "json_object"}`), tool calling + `role: "tool"` continuation, multi-turn state retention, context-window prompt check, and concurrent completions (`ThreadPoolExecutor`).
+- **Transcription Validation Matrix (3 checks)**: `GET /health`, `GET /v1/models`, and `POST /v1/audio/transcriptions` using an in-memory silent WAV upload.
+
 ## Usage
 
 ```bash
@@ -358,26 +382,32 @@ A persistent Python HTTP server (`lib/whisper_server.py`) exposing an OpenAI-com
 ./bin/run-model
 ./bin/run-model text
 
-# Start text generation with Q6 quantization
-./bin/run-model text -q 6
+# Start high-tier flagship model (GLM-5.3-Flash 320B-A18B, Q4, port 8080)
+./bin/run-model high
 
-# Start vision-capable model (Qwen4-35B-A3B, Q4, port 8080)
-./bin/run-model multi
+# Start low-tier fast multimodal model (Gemma 4 26B-A4B, Q4, port 8080)
+./bin/run-model low
+./bin/run-model low --reasoning on --speculative
 
-# Start vision-capable model with Q6 quantization
-./bin/run-model multi -q 6
+# Start medium-tier multimodal model (Qwen4-35B-A3B, Q4, port 8080)
+./bin/run-model medium
+./bin/run-model medium -q 6
 
-# Start multi model via vLLM on Linux/CUDA (Qwen4-35B-A3B NVFP4A16) or macOS/Apple Silicon (Qwen4-35B-A3B oQ4e-mtp via vllm-metal), port 8080
-./bin/run-model multi --vllm
+# Start medium tier via vLLM on Linux/CUDA (Qwen4-35B-A3B-FP8, 0.75 GPU util) or macOS/Apple Silicon (oQ4e-mtp, 0.60)
+./bin/run-model medium --vllm
 
-# Dual-stack LAN vLLM server on port 8081 with 256K context (matches opencode.json local-multi)
-HOST="0.0.0.0,::" ./bin/run-model multi --vllm -p 8081 -c 262144
+# Dual-stack LAN vLLM server on port 8081 with 256K context
+HOST="0.0.0.0,::" ./bin/run-model medium --vllm -p 8081 -c 262144
 
-# Pre-download and verify the platform's vLLM Hugging Face checkpoint (and chat template on macOS) without starting the server
-./bin/run-model multi --vllm --download-only
+# Explicit NVFP4A16 checkpoint on Linux/CUDA vLLM (adds shared INT4 lm_head quantization config)
+./bin/run-model medium --vllm -m primitive-ai/Qwen4-35B-A3B-NVFP4A16
+
+# Pre-download GGUF shards + mmproj via llama.cpp (or HF checkpoint + chat template via --vllm) without starting the server
+./bin/run-model high --download-only
+./bin/run-model medium --vllm --download-only
 
 # Text-only passthrough on DGX Spark hosts running NVIDIA driver R580 (vision requires R595+)
-./bin/run-model multi --vllm -- --language-model-only
+./bin/run-model medium --vllm -- --language-model-only
 
 # Start persistent Whisper transcription server (port 8765)
 ./bin/run-model transcription
@@ -390,10 +420,16 @@ HOST=0.0.0.0 ./bin/run-model text
 
 # Launch interactive CLI instead of HTTP server
 ./bin/run-model --cli text
-./bin/run-model --cli multi -q 6
+./bin/run-model --cli medium -q 6
 
 # Dry run to inspect the exact underlying command
+./bin/run-model high --download-only --dry-run
 ./bin/run-model text -q 6 --dry-run
+
+# Validate a live running endpoint (or all tiers across hosts/ports)
+./bin/test-model medium --url http://127.0.0.1:8080/v1
+./bin/test-model medium --url http://127.0.0.1:8080/v1 --text-only
+./bin/test-model --all --high-url http://studio:8080/v1 --medium-url http://spark:8080/v1 --low-url http://gpu:8080/v1
 ```
 
 ### Client API Examples
@@ -408,12 +444,12 @@ curl http://localhost:8080/v1/chat/completions \
   }'
 ```
 
-**Multimodal completions (`jzaleski/multi` on port 8080):**
+**Multimodal completions (`jzaleski/high`, `jzaleski/medium`, or `jzaleski/low` on port 8080):**
 ```bash
 curl http://localhost:8080/v1/chat/completions \
   -H "Content-Type: application/json" \
   -d '{
-    "model": "jzaleski/multi",
+    "model": "jzaleski/medium",
     "messages": [
       {
         "role": "user",
@@ -445,31 +481,48 @@ curl http://localhost:8765/v1/audio/transcriptions \
 curl http://localhost:8765/health
 ```
 
+## Testing
+
+Run the offline test suites (all unit/stub-based, no model downloads or running servers required):
+
+```bash
+bash tests/test_run_model.sh              # CLI & profile tests (high, medium, low, text, transcription, --download-only)
+bash tests/test_vllm.sh                   # Offline stub-based tests for bin/configure-vllm and bin/run-model medium --vllm
+bash tests/test_opencode_wrapper.sh       # Stubbed opencode wrapper test harness
+python3 -m unittest discover -s tests     # Whisper server, OpenCode V2 contracts, and bin/test-model mock-server smoke tests
+```
+
 ## Architecture
 
-All model execution is consolidated under `bin/run-model`, which delegates to modular backend runners under `lib/`: `lib/run-model-llama-dot-cpp.sh` (`llama-server` / `llama-cli`), `lib/run-model-vllm.sh` (`vllm serve` on Linux/CUDA and macOS/Apple Silicon), and `lib/run-model-whisper.sh` (`lib/whisper_server.py`):
+All model execution is consolidated under `bin/run-model`, which sources a declarative per-tier profile under `lib/models/{high,medium,low,text,transcription}.sh` and delegates execution to modular backend runners under `lib/`: `lib/run-model-llama-dot-cpp.sh` (`llama-server` / `llama-cli` and `llama.cpp` `--download-only`), `lib/run-model-vllm.sh` (`vllm serve` on Linux/CUDA and macOS/Apple Silicon), and `lib/run-model-whisper.sh` (`lib/whisper_server.py`):
 
 ```
-┌────────────────────────────────────────────────────────────────────────┐
-│                             bin/run-model                              │
-│               (Unified CLI: text, multi, transcription)                │
-└───────────────┬────────────────────────┬───────────────────────────────┘
-                │                        │                               │
-    ┌───────────┴──────────┐ ┌───────────┴──────────┐       ┌────────────┴─────────────┐
-    │ llama-server (text)  │ │llama-server (vision) │       │ lib/whisper_server.py    │
-    │ HOST:8080            │ │HOST:8080             │       │ HOST:8765                │
-    │ Mistral Small 24B    │ │Qwen4-35B-A3B         │       │ OpenAI Whisper Turbo     │
-    │ alias: jzaleski/text │ │+ mmproj (F16)        │       │ /v1/audio/transcriptions │
-    │ (Q4/Q6/Q8, 64K ctx)  │ │alias: jzaleski/multi │       │ (MPS / CUDA / CPU)       │
-    │                      │ │(Q4/Q6/Q8, 64K ctx)   │       │                          │
-    └──────────────────────┘ └──────────────────────┘       └──────────────────────────┘
+┌─────────────────────────────────────────────────────────────────────────────────┐
+│                                  bin/run-model                                  │
+│                (Unified CLI: high, medium, low, text, transcription)            │
+└──────────────────────────┬──────────────────────────────┬───────────────────────┘
+                           │ sources lib/models/<tier>.sh │
+         ┌─────────────────┴──────────┐                   │
+         ▼                            ▼                   ▼
+┌────────────────────────┐  ┌───────────────────┐  ┌──────────────────────────────┐
+│ llama-server (LLMs)    │  │ vllm serve        │  │ lib/whisper_server.py        │
+│ HOST:8080              │  │ HOST:8080         │  │ HOST:8765                    │
+│ • high: GLM-5.3-Flash  │  │ • medium --vllm   │  │ • transcription:             │
+│   (jzaleski/high)      │  │   (jzaleski/medium│  │   OpenAI Whisper Turbo       │
+│ • medium: Qwen4-35B-A3B│  │   Linux FP8 /     │  │   (jzaleski/transcription)   │
+│   (jzaleski/medium)    │  │   macOS oQ4e-mtp) │  │   /v1/audio/transcriptions   │
+│ • low: Gemma 4 26B-A4B │  └───────────────────┘  │   (MPS / CUDA / CPU)         │
+│   (jzaleski/low)       │                         └──────────────────────────────┘
+│ • text: Mistral 24B    │
+│   (jzaleski/text)      │
+└────────────────────────┘
 ```
 
-With `--vllm`, `bin/run-model multi --vllm` dispatches to `lib/run-model-vllm.sh` and launches `vllm serve` under the same `jzaleski/multi` alias (`--max-model-len 65536`, `--gpu-memory-utilization 0.60`, `HOST="0.0.0.0,::"` normalized to `--host ::`):
-- **Linux/CUDA (DGX Spark GB10):** serves `primitive-ai/Qwen4-35B-A3B-NVFP4A16` (shared INT4 `lm_head`, NVFP4 KV cache, FP8 indexer, MTP-3 speculative decoding, `qwen4` parsers, Rust frontend).
-- **macOS/Apple Silicon (`vllm-metal`):** serves `mlx-community/Qwen4-35B-A3B-oQ4e-mtp` (~35.2 GB MLX-VLM checkpoint) with auto-downloaded `Qwen/Qwen4-35B-A3B` chat template (`tokenizer-compat/chat_template.jinja`) and `qwen3_coder`/`qwen3` parsers (text-only without MTP or prefix caching pending upstream `vllm-metal#1485`, while vision and MTP weights are already present on disk).
+With `--vllm`, `bin/run-model medium --vllm` dispatches to `lib/run-model-vllm.sh` and launches `vllm serve` under the `jzaleski/medium` alias (`--max-model-len 65536`, `HOST="0.0.0.0,::"` normalized to `--host ::`):
+- **Linux/CUDA (DGX Spark GB10):** defaults to `Qwen/Qwen4-35B-A3B-FP8` (`GPU_MEMORY_UTILIZATION=0.75`, `--enable-prefix-caching`, NVFP4 KV cache, FP8 indexer, MTP-3 speculative decoding, `qwen4` parsers, Rust frontend). Explicit `-m primitive-ai/Qwen4-35B-A3B-NVFP4A16` adds its shared INT4 `lm_head` `--quantization-config`, while custom `-m` repos omit checkpoint-specific overrides.
+- **macOS/Apple Silicon (`vllm-metal`):** serves `mlx-community/Qwen4-35B-A3B-oQ4e-mtp` (~35.2 GB MLX-VLM checkpoint) with `GPU_MEMORY_UTILIZATION=0.60`, auto-downloaded `Qwen/Qwen4-35B-A3B` chat template (`tokenizer-compat/chat_template.jinja`), and `qwen3_coder`/`qwen3` parsers (text-only without MTP or prefix caching pending upstream `vllm-metal#1485`, while vision and MTP weights are already present on disk).
 
-All GGUF and Hugging Face checkpoints share `${MODELS_DIR}/<namespace>/<model-name>` (default `~/.cache/models`) without namespace collisions across `unsloth/...`, `primitive-ai/...`, and `mlx-community/...`. `HOST` defaults to `127.0.0.1` across all launchers; set `HOST=0.0.0.0` to expose on the LAN (or `HOST=0.0.0.0,::` for dual-stack IPv4/IPv6 — automatically normalized to `::` under `--vllm`). Listen ports default to `8080` (text and multi LLMs) and `8765` (transcription); override with `PORT` or `-p / --port` when running servers concurrently.
+All GGUF and Hugging Face checkpoints share `${MODELS_DIR}/<namespace>/<model-name>` (default `~/.cache/models`) without namespace collisions across `unsloth/...`, `Qwen/...`, `primitive-ai/...`, and `mlx-community/...`. `HOST` defaults to `127.0.0.1` across all launchers; set `HOST=0.0.0.0` to expose on the LAN (or `HOST=0.0.0.0,::` for dual-stack IPv4/IPv6 — automatically normalized to `::` under `--vllm`). Listen ports default to `8080` (LLM tiers) and `8765` (transcription); override with `PORT` or `-p / --port` when running servers concurrently.
 
 ## Opencode Agent Architecture
 
@@ -496,29 +549,36 @@ The OpenCode V2 setup provides a 9-persona agentic organization: one top-level `
              Direct user entrypoints AND peer tag-in via subagent (DAG, depth ≤ 3)
                                              │
                                              ▼
-   ┌───────────────────────────────────────────────────────────────────────────────────┐
-   │                           Local LLM Providers (V2)                                │
-   │                                                                                   │
-   │ ┌──────────────────────────────────────┐ ┌──────────────────────────────────────┐ │
-   │ │ local-multi                          │ │ local-text                           │ │
-   │ │ http://server-hostname-or-ip:8081/v1 │ │ http://server-hostname-or-ip:8082/v1 │ │
-   │ │ • jzaleski/multi (text+image, 64K)   │ │ • jzaleski/text (text-only, 64K)     │ │
-   │ └──────────────────────────────────────┘ └──────────────────────────────────────┘ │
-   └───────────────────────────────────────────────────────────────────────────────────┘
+   ┌─────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+   │                                          Local LLM Providers (V2)                                           │
+   │                                                                                                             │
+   │ ┌────────────────────────┐ ┌────────────────────────┐ ┌────────────────────────┐ ┌────────────────────────┐ │
+   │ │ local-high             │ │ local-medium           │ │ local-low              │ │ local-text             │ │
+   │ │ server-hostname-or-ip: │ │ server-hostname-or-ip: │ │ server-hostname-or-ip: │ │ server-hostname-or-ip: │ │
+   │ │   server-port/v1       │ │   server-port/v1       │ │   server-port/v1       │ │   server-port/v1       │ │
+   │ │ • jzaleski/high        │ │ • jzaleski/medium      │ │ • jzaleski/low         │ │ • jzaleski/text        │ │
+   │ │   GLM-5.3-Flash        │ │   Qwen4-35B-A3B        │ │   Gemma 4 26B-A4B      │ │   Mistral-Small 24B    │ │
+   │ │   (text+image, 64K)    │ │   (text+image, 64K)    │ │   (text+image, 64K)    │ │   (text-only, 64K)     │ │
+   │ └────────────────────────┘ └────────────────────────┘ └────────────────────────┘ └────────────────────────┘ │
+   └─────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
 ```
 
 ### Provider Configuration
 
-The OpenCode V2 configuration (`home/.config/opencode/opencode.json`) defines two local OpenAI-compatible `providers`:
-- **`local-multi`** (`http://server-hostname-or-ip:8081/v1`) → **`jzaleski/multi`**: Qwen4-35B-A3B with F16 multimodal projector. Universal 65,536 token context (57,344 input, 8,192 output). Text and image input capabilities (`tools: true`).
-- **`local-text`** (`http://server-hostname-or-ip:8082/v1`) → **`jzaleski/text`**: Mistral-Small 3.2 24B Instruct. Universal 65,536 token context (57,344 input, 8,192 output). Text-only input capability (`tools: true`).
+The OpenCode V2 configuration (`home/.config/opencode/opencode.json`) defines four local OpenAI-compatible `providers`:
+- **`local-high`** (`http://server-hostname-or-ip:server-port/v1`) → **`jzaleski/high`**: GLM-5.3-Flash 320B-A18B with BF16 multimodal projector. Universal 65,536 token context (57,344 input, 8,192 output). Text and image input capabilities (`tools: true`).
+- **`local-medium`** (`http://server-hostname-or-ip:server-port/v1`) → **`jzaleski/medium`**: Qwen4-35B-A3B with BF16 multimodal projector. Universal 65,536 token context (57,344 input, 8,192 output). Text and image input capabilities (`tools: true`).
+- **`local-low`** (`http://server-hostname-or-ip:server-port/v1`) → **`jzaleski/low`**: Gemma 4 26B-A4B with BF16 multimodal projector. Universal 65,536 token context (57,344 input, 8,192 output). Text and image input capabilities (`tools: true`).
+- **`local-text`** (`http://server-hostname-or-ip:server-port/v1`) → **`jzaleski/text`**: Mistral-Small 3.2 24B Instruct. Universal 65,536 token context (57,344 input, 8,192 output). Text-only input capability (`tools: true`).
 
-Each provider's `settings.baseURL` ships templated with the `server-hostname-or-ip` placeholder rather than a hardcoded `localhost` — replace it with `localhost` if opencode runs on the same machine as the model server, or with that machine's actual hostname/IP if opencode runs elsewhere. The `HOST` env var independently governs whether the underlying server binds to `127.0.0.1` (local-only) or `0.0.0.0` (LAN-reachable).
+Each provider's `settings.baseURL` ships templated with `http://server-hostname-or-ip:server-port/v1` placeholders rather than hardcoded hostnames or ports — replace `server-hostname-or-ip` with `localhost` (if opencode runs on the same machine) or that host's hostname/IP, and replace `server-port` with the listening port (default `8080`, or whatever `-p`/`PORT` each tier is served on). The `HOST` env var independently governs whether the underlying server binds to `127.0.0.1` (local-only) or `0.0.0.0` (LAN-reachable).
 
 | Provider | Endpoint | Model | Context | Input | Output | Capabilities |
 |----------|----------|-------|---------|-------|--------|--------------|
-| `local-multi` | `server-hostname-or-ip:8081` | `jzaleski/multi` | 65,536 | 57,344 | 8,192 | text+image in, text out, tools |
-| `local-text` | `server-hostname-or-ip:8082` | `jzaleski/text` | 65,536 | 57,344 | 8,192 | text in, text out, tools |
+| `local-high` | `http://server-hostname-or-ip:server-port/v1` | `jzaleski/high` | 65,536 | 57,344 | 8,192 | text+image in, text out, tools |
+| `local-medium` | `http://server-hostname-or-ip:server-port/v1` | `jzaleski/medium` | 65,536 | 57,344 | 8,192 | text+image in, text out, tools |
+| `local-low` | `http://server-hostname-or-ip:server-port/v1` | `jzaleski/low` | 65,536 | 57,344 | 8,192 | text+image in, text out, tools |
+| `local-text` | `http://server-hostname-or-ip:server-port/v1` | `jzaleski/text` | 65,536 | 57,344 | 8,192 | text in, text out, tools |
 
 ### Agent Roles
 
@@ -641,7 +701,7 @@ Commit a `.opencode-config` JSON file to a repo root (or a subdirectory) to set 
 - `policies`: denies `provider.use` for `huggingface`, `opencode`, `openai`, and `vllm`
 - `agents`: built-in `build` and `plan` agents are disabled (`disabled: true`)
 - `experimental.subagent_depth`: `3` (supports flat `executive` orchestration and bounded peer tag-in DAGs while per-agent V2 `permissions` mechanically block upward and self recursion)
-- `providers`: `local-multi` (`http://server-hostname-or-ip:8081/v1`) and `local-text` (`http://server-hostname-or-ip:8082/v1`) ship with a `server-hostname-or-ip` placeholder in `settings.baseURL` — replace with `localhost` or the actual hostname/IP
+- `providers`: `local-high`, `local-medium`, `local-low`, and `local-text` all ship with `"baseURL": "http://server-hostname-or-ip:server-port/v1"` placeholders — replace `server-hostname-or-ip` and `server-port` with your target host/IP and port (default `8080`)
 - Universal context window set to 65,536 tokens (57,344 input, 8,192 output)
 
 ### Model Curator Plugin
@@ -652,37 +712,46 @@ Commit a `.opencode-config` JSON file to a repo root (or a subdirectory) to set 
 {
   "package": "./plugins/model-curator",
   "options": {
-    "allowlists": { "google-vertex": ["gemini-3.8-flash", "gemini-4-carbon"] },
-    "labels": { "google-vertex": "Vertex AI", "jzaleski": "Local" },
+    "allowlists": { "amazon-bedrock": [], "google-vertex": [] },
+    "labels": {
+      "amazon-bedrock": "Bedrock",
+      "google-vertex": "Vertex AI",
+      "local-high": "Local",
+      "local-medium": "Local",
+      "local-low": "Local",
+      "local-text": "Local"
+    },
     "alphabetize": true,
     "stripRegion": true
   }
 }
 ```
 
-- `allowlists` — per-provider model IDs to keep; providers without an entry keep all models
-- `labels` — per-provider suffix added to display names, e.g. `Gemini 4 Carbon [Vertex AI]`, `jzaleski/multi [Local]`
+- `allowlists` — per-provider model IDs to keep; providers without an entry keep all models (`local-high`, `local-medium`, `local-low`, and `local-text` have no allowlist entry and keep their configured `jzaleski/*` models)
+- `labels` — per-provider suffix added to display names, e.g. `Gemini 4 Carbon [Vertex AI]`, `jzaleski/high [Local]`, `jzaleski/medium [Local]`, `jzaleski/low [Local]`, `jzaleski/text [Local]`
 - `alphabetize` — order the picker by display name instead of newest-first (default: `true`)
 - `stripRegion` — remove a trailing region marker such as `(Global)` or `(US)` from display names, e.g. for Bedrock cross-region inference profiles (default: `false`). Allowlisting two regions of the same model then yields identical names
-- Models defined in `opencode.json` must **not** set `name` if they should be labeled: OpenCode re-applies a configured `name` after plugin transforms, so it always wins. Omit `name` (the model ID is shown) or write the label into the name yourself, as `jzaleski/text` does
+- Models defined in `opencode.json` (`jzaleski/high`, `jzaleski/medium`, `jzaleski/low`, `jzaleski/text`) must **not** set `name` if they should be labeled: OpenCode re-applies a configured `name` after plugin transforms, so it always wins. Omit `name` (the model ID is shown and labeled `[Local]`) or write the label into the name yourself
 
 ## Performance Tips
 
-- GPU acceleration enabled with flash attention by default (`--flash-attn on`)
-- Standard quantization: `4` (default), `5`, `6`, `8` via `-q / --quantization`
-- KV cache quantization: `q8_0` for text, `f16` for multi
-- Universal context size: `65536` (64K tokens) by default; override with `-c <size>` or `CTX_SIZE` (up to 131072 for `text`, 262144+ for `multi`)
-- Batch/ubatch: `2048` / `1024` for text, `2048` / `512` for multi
+- GPU acceleration enabled with flash attention by default (`--flash-attn on`) and `--n-gpu-layers -1` (`N_GPU_LAYERS=-1`)
+- Standard quantization: `4` (default; `UD-Q4_K_XL`), `2`, `3`, `5`, `6`, `8` via `-q / --quantization` (`-q 8` maps to `Q8_0` on `high`)
+- KV cache quantization: `q8_0` for `text` and `low`, `f16` for `high` and `medium` (`nvfp4` KV cache + `fp8` indexer for `medium --vllm` on Linux/CUDA)
+- Universal context size: `65536` (64K tokens) by default; override with `-c <size>` or `CTX_SIZE`
+- Batch/ubatch: `2048` / `1024` for `text`, `2048` / `512` for `high`, `medium`, and `low`
 - Memory optimizations:
-  - `--load-mode mlock`: pins model weights in RAM to prevent macOS memory compression latency and swapping
-  - `--cache-reuse 256`: reuses KV cache for shared prompt prefixes across turns
-  - `--cache-ram -1`: removes the default 8GiB slot RAM cache cap for memory-rich systems
+  - `--load-mode mmap`: memory-maps model weights efficiently (override with `LOAD_MODE=mlock` or `-lm mlock` if needed)
   - `--parallel 1`
-  - `--metrics`
-- Purpose-specific tuning:
-  - `text` (Mistral Small 3.2 24B): `temp=0.15`, `top-k=-1`, `top-p=1.00`, `--jinja`, self-contained BF16 mmproj; speculative decoding defaults to native autoregressive; uses `ngram-mod` when explicitly requested (`--spec-ngram-mod-n-match 16 --spec-ngram-mod-n-min 4 --spec-ngram-mod-n-max 16`), or `draft-simple` when draft model is provided
-  - `multi` (Qwen4-35B-A3B): `temp=1.0`, `top-k=20`, `top-p=0.95`, `min-p=0.0`, `--image-min-tokens 1024`, `--reasoning on`, `--reasoning-effort high`, `--reasoning-preserve`, `--chat-template-kwargs '{"reasoning_effort":"high"}'`; auto-downloads and uses `draft-mtp` speculative decoding (`--spec-draft-n-max 2`, `<tag>.mtp`) and self-contained BF16 mmproj (`<tag>.mmproj`)
-  - `transcription` (Whisper): auto-detects `cuda` -> `mps` -> `cpu`, disables FP16 on CPU, thread-safe transcription mutex
+  - `--fit off` (used on `high`, `low`, and `text`)
+  - `--metrics` / `--slots` (opt-in observability endpoints)
+- Tier-specific tuning:
+  - `high` (`GLM-5.3-Flash`): `temp=1.0`, `top-k=-1`, `top-p=0.95`, `min-p=0.0`, `repeat_penalty=1.0`, `--lazy-mode off`, `--reasoning on`, `--reasoning-effort high`, `--chat-template-kwargs '{"reasoning_effort":"high"}'`, self-contained BF16 `mmproj-BF16.gguf`; speculative decoding is opt-in (`--speculative` → `draft-mtp`, `--spec-draft-n-max 2`)
+  - `medium` (`Qwen4-35B-A3B` GGUF): `temp=1.0`, `top-k=20`, `top-p=0.95`, `min-p=0.0`, `--presence-penalty 0.0`, `--lazy-mode off`, `--reasoning on`, `--reasoning-effort high`, `--chat-template-kwargs '{"reasoning_effort":"high"}'`, `draft-mtp` speculative decoding (`--spec-draft-n-max 2`), and self-contained BF16 `mmproj-BF16.gguf`
+  - `medium --vllm` (Linux/CUDA): `Qwen/Qwen4-35B-A3B-FP8` default with `GPU_MEMORY_UTILIZATION=0.75`, `--enable-prefix-caching`, NVFP4 KV cache, FP8 indexer, MTP-3 (`num_speculative_tokens: 3`), `qwen4` parsers, and Rust frontend (`VLLM_USE_RUST_FRONTEND=1`)
+  - `low` (`Gemma 4 26B-A4B`): `temp=1.0`, `top-p=0.95`, `top-k=64`, `min-p=0.0`, `cache K/V q8_0/q8_0`, `--reasoning off`, `--chat-template-kwargs '{"enable_thinking":false}'` (opt-in `--reasoning on` → `'{"enable_thinking":true}'`), self-contained BF16 `mmproj-BF16.gguf`, and opt-in `--speculative` (`draft-mtp`, `--spec-draft-n-max 2`)
+  - `text` (`Mistral Small 3.2 24B`): `temp=0.15`, `top-k=-1`, `top-p=1.00`, `--jinja`, `--cache-ram 8192`, speculative decoding via `ngram-mod` (`--spec-ngram-mod-n-match 16 --spec-ngram-mod-n-min 4 --spec-ngram-mod-n-max 16`) or `draft-simple` when a draft model is provided
+  - `transcription` (`Whisper`): auto-detects `cuda` -> `mps` -> `cpu`, disables FP16 on CPU, thread-safe transcription mutex
 
 ## Troubleshooting
 
@@ -691,7 +760,7 @@ Commit a `.opencode-config` JSON file to a repo root (or a subdirectory) to set 
 - If using an existing Python version manager (such as `asdf`), set `USE_EXISTING_PYTHON_MANAGER=true`
 
 **Model not loading:**
-- Ensure you have enough RAM (16GB+ recommended)
+- Ensure you have enough RAM/VRAM (16GB+ for `text`, 32GB+ for `low`/`medium`, Mac Studio M3 Ultra for `high`)
 - Verify model name and quantization level
 
 **Slow inference:**
@@ -700,7 +769,7 @@ Commit a `.opencode-config` JSON file to a repo root (or a subdirectory) to set 
 - Use Q4 quantization (`-q 4`)
 
 **Quality issues:**
-- Sampling defaults are tuned specifically for coding and agentic reasoning: `temp=0.15` for text, `temp=1.0` for multi
+- Sampling defaults are tuned per tier: `temp=0.15` for `text`, `temp=1.0` for `high`/`medium`/`low`
 - For more creative responses, increase `temp` (e.g. `0.7`) and `top-p`
 - For deterministic output, use lower temperatures
 

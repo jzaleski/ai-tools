@@ -45,11 +45,22 @@ run_vllm_backend() {
     exit 1;
   fi
 
+  local default_vllm_model="";
+  local chat_template_repo="";
+  local chat_template_file="";
+  local default_gpu_memory_utilization="";
+  local default_tool_call_parser="";
+  local default_reasoning_parser="";
+  local default_use_rust_frontend="";
+
+  profile_resolve_vllm "${vllm_os}";
+
   VLLM_BIN="${VLLM_BIN:-"$(find_vllm)"}";
   HF_BIN="${HF_BIN:-"$(find_hf)"}";
-  port="${port:-${PORT:-8080}}";
-  local alias_name="jzaleski/multi";
-  local vllm_ctx_size="${ctx_size}";
+  port="${port:-${PROFILE_DEFAULT_PORT:-8080}}";
+  local alias_name="${PROFILE_ALIAS}";
+  local vllm_ctx_size="${ctx_size:-${PROFILE_DEFAULT_CTX_SIZE:-65536}}";
+  gpu_memory_utilization="${gpu_memory_utilization:-${default_gpu_memory_utilization}}";
 
   if [[ "${host}" == "0.0.0.0,::" || "${host}" == "::,0.0.0.0" ]]; then
     echo "Notice: normalizing HOST='${host}' to '::' for vLLM dual-stack bind." >&2;
@@ -64,11 +75,6 @@ run_vllm_backend() {
   fi
 
   local using_default_model="false";
-  local default_vllm_model="primitive-ai/Qwen4-35B-A3B-NVFP4A16";
-  if [[ "${vllm_os}" == "Darwin" ]]; then
-    default_vllm_model="mlx-community/Qwen4-35B-A3B-oQ4e-mtp";
-  fi
-
   local vllm_model="${model}";
   if [[ -z "${vllm_model}" ]]; then
     vllm_model="${default_vllm_model}";
@@ -95,14 +101,12 @@ run_vllm_backend() {
     local_model_dir="${MODELS_DIR}/${vllm_model}";
   fi
 
-  local chat_template_repo="Qwen/Qwen4-35B-A3B";
-  local chat_template_file="tokenizer-compat/chat_template.jinja";
   local chat_template_path="";
   local need_template_download="false";
 
   if [[ -n "${VLLM_CHAT_TEMPLATE:-}" ]]; then
     chat_template_path="${VLLM_CHAT_TEMPLATE/#\~/$HOME}";
-  elif [[ "${vllm_os}" == "Darwin" && "${using_default_model}" == "true" ]]; then
+  elif [[ -n "${chat_template_repo}" && -n "${chat_template_file}" && "${using_default_model}" == "true" ]]; then
     chat_template_path="${local_model_dir}/${chat_template_file}";
     need_template_download="true";
   fi
@@ -115,7 +119,7 @@ run_vllm_backend() {
     if [[ "${download_only}" == "true" || ! -f "${sentinel}" ]]; then
       need_model_download="true";
     fi
-    if [[ "${vllm_os}" == "Darwin" && "${need_template_download}" == "true" ]] && [[ "${download_only}" == "true" || ! -f "${chat_template_path}" ]]; then
+    if [[ "${need_template_download}" == "true" ]] && [[ "${download_only}" == "true" || ! -f "${chat_template_path}" ]]; then
       need_template_fetch="true";
     fi
 
@@ -147,7 +151,7 @@ run_vllm_backend() {
     if [[ "${download_only}" == "true" ]]; then
       if [[ "${dry_run}" == "true" ]]; then
         echo "${HF_BIN}" download "${vllm_model}" --local-dir "${local_model_dir}";
-        if [[ "${vllm_os}" == "Darwin" && "${need_template_download}" == "true" ]]; then
+        if [[ "${need_template_download}" == "true" ]]; then
           echo "${HF_BIN}" download "${chat_template_repo}" "${chat_template_file}" --local-dir "${local_model_dir}";
         fi
       fi
@@ -158,15 +162,15 @@ run_vllm_backend() {
   if [[ "${vllm_os}" == "Darwin" && -z "${chat_template_path}" && "${using_default_model}" == "false" && -z "${VLLM_CHAT_TEMPLATE:-}" ]]; then
     if [[ -f "${local_model_dir}/chat_template.jinja" ]]; then
       chat_template_path="${local_model_dir}/chat_template.jinja";
-    elif [[ -f "${local_model_dir}/${chat_template_file}" ]]; then
+    elif [[ -n "${chat_template_file}" && -f "${local_model_dir}/${chat_template_file}" ]]; then
       chat_template_path="${local_model_dir}/${chat_template_file}";
     fi
   fi
 
   local vllm_engine_ready_timeout_s="${VLLM_ENGINE_READY_TIMEOUT_S:-"1800"}";
-  local vllm_use_rust_frontend;
-  local vllm_tool_call_parser;
-  local vllm_reasoning_parser;
+  local vllm_use_rust_frontend="${VLLM_USE_RUST_FRONTEND:-"${default_use_rust_frontend}"}";
+  local vllm_tool_call_parser="${VLLM_TOOL_CALL_PARSER:-"${default_tool_call_parser}"}";
+  local vllm_reasoning_parser="${VLLM_REASONING_PARSER:-"${default_reasoning_parser}"}";
 
   local cmd_args=(
     serve "${local_model_dir}"
@@ -176,54 +180,7 @@ run_vllm_backend() {
     --trust-remote-code
   );
 
-  if [[ "${vllm_os}" == "Darwin" ]]; then
-    vllm_tool_call_parser="${VLLM_TOOL_CALL_PARSER:-"qwen3_coder"}";
-    vllm_reasoning_parser="${VLLM_REASONING_PARSER:-"qwen3"}";
-    vllm_use_rust_frontend="${VLLM_USE_RUST_FRONTEND:-""}";
-
-    cmd_args+=(
-      --tensor-parallel-size 1
-      --max-model-len "${vllm_ctx_size}"
-      --gpu-memory-utilization "${gpu_memory_utilization}"
-      --enable-auto-tool-choice
-      --tool-call-parser "${vllm_tool_call_parser}"
-      --reasoning-parser "${vllm_reasoning_parser}"
-    );
-    if [[ -n "${chat_template_path}" ]]; then
-      cmd_args+=(--chat-template "${chat_template_path}");
-    fi
-  else
-    vllm_tool_call_parser="${VLLM_TOOL_CALL_PARSER:-"qwen4"}";
-    vllm_reasoning_parser="${VLLM_REASONING_PARSER:-"qwen4"}";
-    vllm_use_rust_frontend="${VLLM_USE_RUST_FRONTEND:-"1"}";
-    vllm_mtp_tokens="${draft_max:-"3"}";
-
-    local mtp_int_re='^[1-9][0-9]*$';
-    if [[ "${speculative}" != "false" && ! "${vllm_mtp_tokens}" =~ ${mtp_int_re} ]]; then
-      echo "Error: --draft-max must be a positive integer for --vllm (got '${vllm_mtp_tokens}')." >&2;
-      exit 1;
-    fi
-
-    cmd_args+=(
-      --enable-prefix-caching
-      --tensor-parallel-size 1
-      --max-model-len "${vllm_ctx_size}"
-      --disable-flashinfer-autotune
-      --kv-cache-dtype nvfp4
-      --attention-config.indexer_kv_dtype fp8
-      --gpu-memory-utilization "${gpu_memory_utilization}"
-      --quantization-config '{"targets":{"*lm_head":{"weight":"int4_per_group_32_asym"}}}'
-      --enable-auto-tool-choice
-      --tool-call-parser "${vllm_tool_call_parser}"
-      --reasoning-parser "${vllm_reasoning_parser}"
-    );
-    if [[ "${speculative}" != "false" ]]; then
-      cmd_args+=(--speculative-config "{\"method\":\"mtp\",\"num_speculative_tokens\":${vllm_mtp_tokens},\"index_share_for_mtp_iteration\":true}");
-    fi
-    if [[ -n "${chat_template_path}" ]]; then
-      cmd_args+=(--chat-template "${chat_template_path}");
-    fi
-  fi
+  profile_append_vllm_flags "${vllm_os}" "${vllm_model}";
 
   if [[ "${dry_run}" == "true" ]]; then
     if [[ -n "${vllm_use_rust_frontend}" ]]; then

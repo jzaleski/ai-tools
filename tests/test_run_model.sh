@@ -68,12 +68,16 @@ assert_contains "${output}" "Mistral-Small-3.2-24B-Instruct-2506-UD-Q4_K_XL.gguf
 assert_contains "${output}" "jzaleski/text" "Uses alias jzaleski/text";
 assert_contains "${output}" "8080" "Uses port 8080";
 assert_contains "${output}" "65536" "Uses default ctx-size 65536";
+assert_contains "${output}" "--n-gpu-layers -1" "Defaults n-gpu-layers to -1";
 assert_contains "${output}" "2048" "Uses batch-size 2048";
 assert_contains "${output}" "1024" "Uses ubatch-size 1024";
 assert_contains "${output}" "mmap" "Uses mmap load-mode";
 assert_contains "${output}" "--cache-ram 8192" "Uses 8192 cache-ram";
 assert_contains "${output}" "--fit off" "Disables auto-fit heuristic";
 assert_contains "${output}" "--spec-type ngram-mod" "Uses ngram-mod spec-type for text";
+assert_not_contains "${output}" "--lazy-mode" "Text omits --lazy-mode by default";
+assert_not_contains "${output}" "--presence-penalty" "Text omits --presence-penalty by default";
+assert_not_contains "${output}" "--reasoning" "Text omits --reasoning by default";
 
 # Test 2: text -q 6 --dry-run
 echo "Test 2: bin/run-model text -q 6 --dry-run";
@@ -158,17 +162,17 @@ assert_exit_code 0 "${status}" "Exits with code 0";
 assert_contains "${output}" "--mmproj" "Loads matching per-tag mmproj";
 assert_contains "${output}" "Mistral-Small-3.2-24B-Instruct-2506-UD-Q4_K_XL.mmproj" "Specifies exact matching mmproj path";
 
-# Test 5: multi --dry-run
-echo "Test 5: bin/run-model multi --dry-run";
+# Test 5: medium --dry-run
+echo "Test 5: bin/run-model medium --dry-run";
 set +e;
-output=$("${RUN_MODEL}" multi --dry-run 2>&1);
+output=$("${RUN_MODEL}" medium --dry-run 2>&1);
 status=$?;
 set -e;
 assert_exit_code 0 "${status}" "Exits with code 0";
 assert_contains "${output}" "llama-server" "Contains llama-server";
 assert_contains "${output}" "Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf" "Selects Qwen4-35B-A3B Q4 part 1";
 assert_contains "${output}" "Qwen4-35B-A3B-UD-Q4_K_XL.mmproj" "Uses per-tag self-contained mmproj";
-assert_contains "${output}" "jzaleski/multi" "Uses alias jzaleski/multi";
+assert_contains "${output}" "jzaleski/medium" "Uses alias jzaleski/medium";
 assert_contains "${output}" "8080" "Uses default port 8080";
 assert_contains "${output}" "65536" "Uses default ctx-size 65536";
 assert_contains "${output}" "--jinja" "Includes --jinja flag";
@@ -181,47 +185,47 @@ assert_contains "${output}" "chat-template-kwargs" "Includes default reasoning c
 assert_contains "${output}" "--spec-type draft-mtp" "Includes draft-mtp spec-type";
 assert_contains "${output}" "--reasoning on" "Enables reasoning";
 
-# Test 6: multi -q 6 --dry-run
-echo "Test 6: bin/run-model multi -q 6 --dry-run";
+# Test 6: medium -q 6 --dry-run
+echo "Test 6: bin/run-model medium -q 6 --dry-run";
 set +e;
-output=$("${RUN_MODEL}" multi -q 6 --dry-run 2>&1);
+output=$("${RUN_MODEL}" medium -q 6 --dry-run 2>&1);
 status=$?;
 set -e;
 assert_exit_code 0 "${status}" "Exits with code 0";
 assert_contains "${output}" "Qwen4-35B-A3B-UD-Q6_K_XL-00001-of-00002.gguf" "Selects Qwen4-35B-A3B Q6 part 1";
 assert_contains "${output}" "Qwen4-35B-A3B-UD-Q6_K_XL.mmproj" "Uses per-tag self-contained mmproj for Q6";
 
-# Test 6b: multi -q 5 --dry-run
-echo "Test 6b: bin/run-model multi -q 5 --dry-run";
+# Test 6b: medium -q 5 --dry-run
+echo "Test 6b: bin/run-model medium -q 5 --dry-run";
 set +e;
-output=$("${RUN_MODEL}" multi -q 5 --dry-run 2>&1);
+output=$("${RUN_MODEL}" medium -q 5 --dry-run 2>&1);
 status=$?;
 set -e;
 assert_exit_code 0 "${status}" "Exits with code 0";
 assert_contains "${output}" "Qwen4-35B-A3B-UD-Q5_K_XL-00001-of-00002.gguf" "Selects Qwen4-35B-A3B Q5 part 1";
 
-# Test 6c: multi -q 3 --dry-run
-echo "Test 6c: bin/run-model multi -q 3 --dry-run";
+# Test 6c: medium -q 3 --dry-run
+echo "Test 6c: bin/run-model medium -q 3 --dry-run";
 set +e;
-output=$("${RUN_MODEL}" multi -q 3 --dry-run 2>&1);
+output=$("${RUN_MODEL}" medium -q 3 --dry-run 2>&1);
 status=$?;
 set -e;
 assert_exit_code 0 "${status}" "Exits with code 0";
 assert_contains "${output}" "Qwen4-35B-A3B-UD-Q3_K_XL-00001-of-00002.gguf" "Selects Qwen4-35B-A3B Q3 part 1";
 
-# Test 6d: multi -q 2 --dry-run
-echo "Test 6d: bin/run-model multi -q 2 --dry-run";
+# Test 6d: medium -q 2 --dry-run
+echo "Test 6d: bin/run-model medium -q 2 --dry-run";
 set +e;
-output=$("${RUN_MODEL}" multi -q 2 --dry-run 2>&1);
+output=$("${RUN_MODEL}" medium -q 2 --dry-run 2>&1);
 status=$?;
 set -e;
 assert_exit_code 0 "${status}" "Exits with code 0";
 assert_contains "${output}" "Qwen4-35B-A3B-UD-Q2_K_XL-00001-of-00002.gguf" "Selects Qwen4-35B-A3B Q2 part 1";
 
-# Test 7: multi -q 8 --dry-run
-echo "Test 7: bin/run-model multi -q 8 --dry-run";
+# Test 7: medium -q 8 --dry-run
+echo "Test 7: bin/run-model medium -q 8 --dry-run";
 set +e;
-output=$("${RUN_MODEL}" multi -q 8 --dry-run 2>&1);
+output=$("${RUN_MODEL}" medium -q 8 --dry-run 2>&1);
 status=$?;
 set -e;
 assert_exit_code 0 "${status}" "Exits with code 0";
@@ -342,22 +346,22 @@ assert_contains "${output}" "--slots" "Includes --slots flag when requested";
 assert_contains "${output}" "--verbosity 4" "Includes --verbosity 4 flag when requested";
 
 # Test 17: explicit --purpose flag
-echo "Test 17: bin/run-model --purpose multi --dry-run";
+echo "Test 17: bin/run-model --purpose medium --dry-run";
 set +e;
-output=$("${RUN_MODEL}" --purpose multi --dry-run 2>&1);
+output=$("${RUN_MODEL}" --purpose medium --dry-run 2>&1);
 status=$?;
 set -e;
 assert_exit_code 0 "${status}" "Exits with code 0";
-assert_contains "${output}" "jzaleski/multi" "Accepts --purpose multi";
+assert_contains "${output}" "jzaleski/medium" "Accepts --purpose medium";
 
-# Test 18: shorthand --multi flag
-echo "Test 18: bin/run-model --multi --dry-run";
+# Test 18: shorthand --medium flag
+echo "Test 18: bin/run-model --medium --dry-run";
 set +e;
-output=$("${RUN_MODEL}" --multi --dry-run 2>&1);
+output=$("${RUN_MODEL}" --medium --dry-run 2>&1);
 status=$?;
 set -e;
 assert_exit_code 0 "${status}" "Exits with code 0";
-assert_contains "${output}" "jzaleski/multi" "Accepts shorthand --multi";
+assert_contains "${output}" "jzaleski/medium" "Accepts shorthand --medium";
 
 # Test 19: multimodal purpose is rejected
 echo "Test 19: bin/run-model multimodal --dry-run";
@@ -366,6 +370,20 @@ output=$("${RUN_MODEL}" multimodal --dry-run 2>&1);
 status=$?;
 set -e;
 assert_exit_code 1 "${status}" "Rejects multimodal with exit code 1";
+
+# Test 19b: removed multi / --multi purpose is rejected
+echo "Test 19b: bin/run-model multi and --multi rejected";
+set +e;
+output=$("${RUN_MODEL}" multi --dry-run 2>&1);
+status=$?;
+set -e;
+assert_exit_code 1 "${status}" "Rejects removed purpose multi with exit code 1";
+
+set +e;
+output=$("${RUN_MODEL}" --multi --dry-run 2>&1);
+status=$?;
+set -e;
+assert_exit_code 1 "${status}" "Rejects removed flag --multi with exit code 1";
 
 # Test 20: transcription -d cpu --dry-run
 echo "Test 20: bin/run-model transcription -d cpu --dry-run";
@@ -442,10 +460,10 @@ assert_contains "${output}" "Mistral-Small-3.2-24B-Instruct-2506-UD-Q4_K_XL.gguf
 assert_contains "${output}" "--ctx-size 65536" "Includes context size";
 assert_contains "${output}" "--spec-type ngram-mod" "Includes speculative decoding";
 
-# Test 25: multi --cli --dry-run
-echo "Test 25: bin/run-model multi --cli --dry-run";
+# Test 25: medium --cli --dry-run
+echo "Test 25: bin/run-model medium --cli --dry-run";
 set +e;
-output=$("${RUN_MODEL}" multi --cli --dry-run 2>&1);
+output=$("${RUN_MODEL}" medium --cli --dry-run 2>&1);
 status=$?;
 set -e;
 assert_exit_code 0 "${status}" "Exits with code 0";
@@ -476,6 +494,269 @@ status=$?;
 set -e;
 assert_exit_code 0 "${status}" "Exits with code 0";
 assert_contains "${output}" "/custom/path/llama-cli" "Uses custom LLAMA_CLI binary";
+
+# Test 28a: medium --download-only --dry-run
+echo "Test 28a: bin/run-model medium --download-only --dry-run";
+set +e;
+output=$("${RUN_MODEL}" medium --download-only --dry-run 2>&1);
+status=$?;
+set -e;
+assert_exit_code 0 "${status}" "Exits with code 0";
+assert_contains "${output}" "bin/download-model" "Prints bin/download-model commands";
+assert_contains "${output}" "Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf" "Includes part 1 download";
+assert_contains "${output}" "Qwen4-35B-A3B-UD-Q4_K_XL-00002-of-00002.gguf" "Includes part 2 download";
+assert_contains "${output}" "mmproj-BF16.gguf" "Includes mmproj download";
+assert_contains "${output}" "Qwen4-35B-A3B-UD-Q4_K_XL.mmproj" "Saves mmproj under per-tag name";
+assert_not_contains "${output}" "llama-server" "Does not print llama-server in --download-only mode";
+
+# Test 28b: custom local -m with --download-only fails fast
+echo "Test 28b: bin/run-model text -m /tmp/custom.gguf --download-only";
+set +e;
+output=$("${RUN_MODEL}" text -m /tmp/custom.gguf --download-only 2>&1);
+status=$?;
+set -e;
+assert_exit_code 1 "${status}" "Rejects local -m with --download-only with exit code 1";
+assert_contains "${output}" "--download-only" "Error mentions --download-only";
+
+# Test 28c: text --download-only --dry-run and medium --download-only without llama-server
+echo "Test 28c: llama.cpp --download-only execution without llama-server";
+set +e;
+output=$("${RUN_MODEL}" text --download-only --dry-run 2>&1);
+status=$?;
+set -e;
+assert_exit_code 0 "${status}" "text --download-only --dry-run exits with code 0";
+assert_contains "${output}" "bin/download-model" "text --download-only --dry-run prints bin/download-model";
+assert_contains "${output}" "Mistral-Small-3.2-24B-Instruct-2506-UD-Q4_K_XL.gguf" "text --download-only --dry-run targets Mistral Q4";
+
+tmp_dl_models="$(mktemp -d)";
+mkdir -p "${tmp_dl_models}/unsloth/Qwen4-35B-A3B-GGUF/UD-Q4_K_XL";
+touch "${tmp_dl_models}/unsloth/Qwen4-35B-A3B-GGUF/UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf";
+touch "${tmp_dl_models}/unsloth/Qwen4-35B-A3B-GGUF/UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00002-of-00002.gguf";
+touch "${tmp_dl_models}/unsloth/Qwen4-35B-A3B-GGUF/UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL.mmproj";
+set +e;
+output=$(MODELS_DIR="${tmp_dl_models}" LLAMA_SERVER="/nonexistent/llama-server" "${RUN_MODEL}" medium --download-only 2>&1);
+status=$?;
+set -e;
+rm -rf "${tmp_dl_models}";
+assert_exit_code 0 "${status}" "medium --download-only succeeds when files exist even without llama-server";
+
+# Test 28d: medium --no-reasoning --dry-run omits reasoning_effort kwargs
+echo "Test 28d: bin/run-model medium --no-reasoning --dry-run";
+set +e;
+output=$("${RUN_MODEL}" medium --no-reasoning --dry-run 2>&1);
+status=$?;
+set -e;
+assert_exit_code 0 "${status}" "Exits with code 0";
+assert_contains "${output}" "--reasoning off" "Sets --reasoning off";
+assert_not_contains "${output}" "chat-template-kwargs" "Omits reasoning_effort kwargs when --no-reasoning";
+assert_not_contains "${output}" "--reasoning-effort" "Omits --reasoning-effort when --no-reasoning";
+
+# Test 28e: medium custom local -m sidecar mmproj behavior and ~ expansion on -md
+echo "Test 28e: bin/run-model medium custom -m sidecar mmproj and -md tilde expansion";
+tmp_custom_dir="$(mktemp -d)";
+touch "${tmp_custom_dir}/custom.gguf";
+set +e;
+output=$("${RUN_MODEL}" medium -m "${tmp_custom_dir}/custom.gguf" --dry-run 2>&1);
+status=$?;
+set -e;
+assert_exit_code 0 "${status}" "Custom -m without sidecar mmproj exits with code 0";
+assert_not_contains "${output}" "--mmproj" "Omits --mmproj when custom -m has no sidecar mmproj";
+
+touch "${tmp_custom_dir}/custom.mmproj";
+set +e;
+output=$("${RUN_MODEL}" medium -m "${tmp_custom_dir}/custom.gguf" --dry-run 2>&1);
+status=$?;
+set -e;
+rm -rf "${tmp_custom_dir}";
+assert_exit_code 0 "${status}" "Custom -m with sidecar mmproj exits with code 0";
+assert_contains "${output}" "--mmproj ${tmp_custom_dir}/custom.mmproj" "Includes --mmproj when sidecar mmproj exists";
+
+set +e;
+output=$(HOME="/tmp/opencode/fake-home" "${RUN_MODEL}" medium -md "~/my-mtp.gguf" --dry-run 2>&1);
+status=$?;
+set -e;
+assert_exit_code 0 "${status}" "medium -md ~/my-mtp.gguf exits with code 0";
+assert_contains "${output}" "--spec-draft-model /tmp/opencode/fake-home/my-mtp.gguf" "Expands tilde in draft_model path";
+
+# Test 29a: low --dry-run
+echo "Test 29a: bin/run-model low --dry-run";
+set +e;
+output=$("${RUN_MODEL}" low --dry-run 2>&1);
+status=$?;
+set -e;
+assert_exit_code 0 "${status}" "Exits with code 0";
+assert_contains "${output}" "llama-server" "Contains llama-server";
+assert_contains "${output}" "unsloth/gemma-4-26B-A4B-it-GGUF/gemma-4-26B-A4B-it-UD-Q4_K_XL.gguf" "Selects Gemma 4 26B-A4B Q4_K_XL model";
+assert_contains "${output}" "gemma-4-26B-A4B-it-UD-Q4_K_XL.mmproj" "Uses per-tag self-contained mmproj";
+assert_contains "${output}" "--alias jzaleski/low" "Uses alias jzaleski/low";
+assert_contains "${output}" "--port 8080" "Uses default port 8080";
+assert_contains "${output}" "--ctx-size 65536" "Uses default ctx-size 65536";
+assert_contains "${output}" "--cache-type-k q8_0" "Uses q8_0 K cache";
+assert_contains "${output}" "--cache-type-v q8_0" "Uses q8_0 V cache";
+assert_contains "${output}" "--temp 1.0" "Uses temp 1.0";
+assert_contains "${output}" "--top-p 0.95" "Uses top-p 0.95";
+assert_contains "${output}" "--top-k 64" "Uses top-k 64";
+assert_contains "${output}" "--reasoning off" "Defaults reasoning off";
+assert_contains "${output}" '--chat-template-kwargs {"enable_thinking":false}' "Defaults enable_thinking to false";
+assert_not_contains "${output}" "--spec-type" "Omits --spec-type by default";
+
+# Test 29b: low -q 6 -c 32768 --reasoning on --dry-run
+echo "Test 29b: bin/run-model low -q 6 -c 32768 --reasoning on --dry-run";
+set +e;
+output=$("${RUN_MODEL}" low -q 6 -c 32768 --reasoning on --dry-run 2>&1);
+status=$?;
+set -e;
+assert_exit_code 0 "${status}" "Exits with code 0";
+assert_contains "${output}" "gemma-4-26B-A4B-it-UD-Q6_K_XL.gguf" "Selects Gemma 4 Q6_K_XL model";
+assert_contains "${output}" "--ctx-size 32768" "Overrides ctx-size to 32768";
+assert_contains "${output}" "--reasoning on" "Enables reasoning";
+assert_contains "${output}" '--chat-template-kwargs {"enable_thinking":true}' "Sets enable_thinking to true";
+
+# Test 29c: low explicit --chat-template-kwargs is not overwritten
+echo "Test 29c: bin/run-model low --reasoning on --chat-template-kwargs '{\"custom\":true}' --dry-run";
+set +e;
+output=$("${RUN_MODEL}" low --reasoning on --chat-template-kwargs '{"custom":true}' --dry-run 2>&1);
+status=$?;
+set -e;
+assert_exit_code 0 "${status}" "Exits with code 0";
+assert_contains "${output}" '--chat-template-kwargs {"custom":true}' "Preserves explicit --chat-template-kwargs";
+assert_not_contains "${output}" "enable_thinking" "Does not overwrite explicit --chat-template-kwargs";
+
+# Test 29d: --low -q 5 --dry-run and low --download-only --dry-run
+echo "Test 29d: bin/run-model --low -q 5 --dry-run and low --download-only --dry-run";
+set +e;
+output=$("${RUN_MODEL}" --low -q 5 --dry-run 2>&1);
+status=$?;
+set -e;
+assert_exit_code 0 "${status}" "--low -q 5 --dry-run exits with code 0";
+assert_contains "${output}" "gemma-4-26B-A4B-it-UD-Q5_K_XL.gguf" "Selects Q5_K_XL Gemma 4 model via --low";
+assert_contains "${output}" "gemma-4-26B-A4B-it-UD-Q5_K_XL.mmproj" "Selects Q5_K_XL mmproj via --low";
+assert_contains "${output}" "--alias jzaleski/low" "Uses alias jzaleski/low";
+
+set +e;
+output=$("${RUN_MODEL}" low --download-only --dry-run 2>&1);
+status=$?;
+set -e;
+assert_exit_code 0 "${status}" "low --download-only --dry-run exits with code 0";
+assert_contains "${output}" "bin/download-model" "Prints bin/download-model commands";
+assert_contains "${output}" "gemma-4-26B-A4B-it-UD-Q4_K_XL.gguf" "Includes single-file Q4_K_XL download";
+assert_contains "${output}" "mmproj-BF16.gguf" "Includes mmproj-BF16.gguf download";
+assert_not_contains "${output}" "00001-of-" "Does not use split shard suffix for single-file model";
+assert_not_contains "${output}" "llama-server" "Does not print llama-server in --download-only mode";
+
+set +e;
+output=$("${RUN_MODEL}" --low -q 5 --download-only --dry-run 2>&1);
+status=$?;
+set -e;
+assert_exit_code 0 "${status}" "--low -q 5 --download-only --dry-run exits with code 0";
+assert_contains "${output}" "gemma-4-26B-A4B-it-UD-Q5_K_XL.gguf" "Includes single-file Q5_K_XL download";
+assert_contains "${output}" "mmproj-BF16.gguf" "Includes mmproj-BF16.gguf download for Q5";
+
+# Test 29e: low --vllm --dry-run rejected
+echo "Test 29e: bin/run-model low --vllm --dry-run";
+set +e;
+output=$("${RUN_MODEL}" low --vllm --dry-run 2>&1);
+status=$?;
+set -e;
+assert_exit_code 1 "${status}" "Rejects --vllm for low with exit code 1";
+
+# Test 30a: high --dry-run
+echo "Test 30a: bin/run-model high --dry-run";
+set +e;
+output=$("${RUN_MODEL}" high --dry-run 2>&1);
+status=$?;
+set -e;
+assert_exit_code 0 "${status}" "Exits with code 0";
+assert_contains "${output}" "llama-server" "Contains llama-server";
+assert_contains "${output}" "unsloth/GLM-5.3-Flash-GGUF/UD-Q4_K_XL/GLM-5.3-Flash-UD-Q4_K_XL-00001-of-00006.gguf" "Selects GLM-5.3-Flash Q4_K_XL part 1";
+assert_contains "${output}" "GLM-5.3-Flash-UD-Q4_K_XL.mmproj" "Uses per-tag self-contained mmproj";
+assert_contains "${output}" "--alias jzaleski/high" "Uses alias jzaleski/high";
+assert_contains "${output}" "--port 8080" "Uses default port 8080";
+assert_contains "${output}" "--ctx-size 65536" "Uses default ctx-size 65536";
+assert_contains "${output}" "--cache-type-k f16" "Uses f16 K cache";
+assert_contains "${output}" "--cache-type-v f16" "Uses f16 V cache";
+assert_contains "${output}" "--temp 1.0" "Uses temp 1.0";
+assert_contains "${output}" "--top-p 0.95" "Uses top-p 0.95";
+assert_contains "${output}" "--reasoning on" "Enables reasoning";
+assert_contains "${output}" "--reasoning-effort high" "Sets reasoning-effort high";
+assert_contains "${output}" '--chat-template-kwargs {"reasoning_effort":"high"}' "Sets reasoning_effort kwargs";
+assert_not_contains "${output}" "--spec-type" "Omits --spec-type by default";
+
+# Test 30b: high quantization shard mapping (-q 2, 3, 5, 6, 8)
+echo "Test 30b: bin/run-model high quantization shard mapping";
+set +e;
+output=$("${RUN_MODEL}" high -q 2 --dry-run 2>&1);
+status=$?;
+set -e;
+assert_exit_code 0 "${status}" "high -q 2 --dry-run exits with code 0";
+assert_contains "${output}" "UD-Q2_K_XL/GLM-5.3-Flash-UD-Q2_K_XL-00001-of-00004.gguf" "Maps -q 2 to 4-part UD-Q2_K_XL";
+
+set +e;
+output=$("${RUN_MODEL}" high -q 3 --dry-run 2>&1);
+status=$?;
+set -e;
+assert_exit_code 0 "${status}" "high -q 3 --dry-run exits with code 0";
+assert_contains "${output}" "UD-Q3_K_XL/GLM-5.3-Flash-UD-Q3_K_XL-00001-of-00004.gguf" "Maps -q 3 to 4-part UD-Q3_K_XL";
+
+set +e;
+output=$("${RUN_MODEL}" high -q 5 --dry-run 2>&1);
+status=$?;
+set -e;
+assert_exit_code 0 "${status}" "high -q 5 --dry-run exits with code 0";
+assert_contains "${output}" "UD-Q5_K_XL/GLM-5.3-Flash-UD-Q5_K_XL-00001-of-00006.gguf" "Maps -q 5 to 6-part UD-Q5_K_XL";
+
+set +e;
+output=$("${RUN_MODEL}" high -q 6 --dry-run 2>&1);
+status=$?;
+set -e;
+assert_exit_code 0 "${status}" "high -q 6 --dry-run exits with code 0";
+assert_contains "${output}" "UD-Q6_K_XL/GLM-5.3-Flash-UD-Q6_K_XL-00001-of-00007.gguf" "Maps -q 6 to 7-part UD-Q6_K_XL";
+
+set +e;
+output=$("${RUN_MODEL}" high -q 8 --dry-run 2>&1);
+status=$?;
+set -e;
+assert_exit_code 0 "${status}" "high -q 8 --dry-run exits with code 0";
+assert_contains "${output}" "Q8_0/GLM-5.3-Flash-Q8_0-00001-of-00008.gguf" "Maps -q 8 to 8-part Q8_0";
+assert_contains "${output}" "GLM-5.3-Flash-Q8_0.mmproj" "Uses GLM-5.3-Flash-Q8_0.mmproj for -q 8";
+
+# Test 30c: high --download-only --dry-run
+echo "Test 30c: bin/run-model high --download-only --dry-run";
+set +e;
+output=$("${RUN_MODEL}" high --download-only --dry-run 2>&1);
+status=$?;
+set -e;
+assert_exit_code 0 "${status}" "high --download-only --dry-run exits with code 0";
+assert_contains "${output}" "bin/download-model" "Prints bin/download-model commands";
+assert_contains "${output}" "GLM-5.3-Flash-UD-Q4_K_XL-00001-of-00006.gguf" "Includes part 1 download";
+assert_contains "${output}" "GLM-5.3-Flash-UD-Q4_K_XL-00002-of-00006.gguf" "Includes part 2 download";
+assert_contains "${output}" "GLM-5.3-Flash-UD-Q4_K_XL-00003-of-00006.gguf" "Includes part 3 download";
+assert_contains "${output}" "GLM-5.3-Flash-UD-Q4_K_XL-00004-of-00006.gguf" "Includes part 4 download";
+assert_contains "${output}" "GLM-5.3-Flash-UD-Q4_K_XL-00005-of-00006.gguf" "Includes part 5 download";
+assert_contains "${output}" "GLM-5.3-Flash-UD-Q4_K_XL-00006-of-00006.gguf" "Includes part 6 download";
+assert_contains "${output}" "mmproj-BF16.gguf" "Includes mmproj-BF16.gguf download";
+assert_contains "${output}" "GLM-5.3-Flash-UD-Q4_K_XL.mmproj" "Saves mmproj under per-tag name";
+assert_not_contains "${output}" "llama-server" "Does not print llama-server in --download-only mode";
+
+# Test 30d: --high --speculative --no-reasoning --dry-run
+echo "Test 30d: bin/run-model --high --speculative --no-reasoning --dry-run";
+set +e;
+output=$("${RUN_MODEL}" --high --speculative --no-reasoning --dry-run 2>&1);
+status=$?;
+set -e;
+assert_exit_code 0 "${status}" "Exits with code 0";
+assert_contains "${output}" "--spec-type draft-mtp" "Enables draft-mtp speculative decoding";
+assert_contains "${output}" "--spec-draft-n-max 2" "Sets spec-draft-n-max to 2";
+assert_contains "${output}" "--reasoning off" "Disables reasoning";
+assert_not_contains "${output}" "reasoning_effort" "Omits reasoning_effort when --no-reasoning";
+
+# Test 30e: high --vllm --dry-run rejected
+echo "Test 30e: bin/run-model high --vllm --dry-run";
+set +e;
+output=$("${RUN_MODEL}" high --vllm --dry-run 2>&1);
+status=$?;
+set -e;
+assert_exit_code 1 "${status}" "Rejects --vllm for high with exit code 1";
 
 echo "";
 echo "=== Test Summary ===";

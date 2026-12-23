@@ -84,41 +84,57 @@ require_split_model() {
   done
 }
 
+profile_supports_backend() {
+  local target="${1}";
+  local backend;
+  for backend in ${PROFILE_BACKENDS:-}; do
+    if [[ "${backend}" == "${target}" ]]; then
+      return 0;
+    fi
+  done
+  return 1;
+}
+
 print_help() {
   cat << EOF
-Usage: bin/run-model [options] [text|multi|transcription] [-- <additional args>]
+Usage: bin/run-model [options] [high|medium|low|text|transcription] [-- <additional args>]
        bin/run-model --purpose <purpose> [options] [-- <additional args>]
 
-Runs local models using llama-server / vllm serve (text, multi) or persistent Whisper server (transcription).
+Runs local models using llama-server / vllm serve (high, medium, low, text) or persistent Whisper server (transcription).
 
 Purposes:
+  high                              GLM-5.3-Flash 320B-A18B with mmproj (port 8080, alias jzaleski/high)
+  medium                            Qwen4-35B-A3B with mmproj (port 8080, alias jzaleski/medium)
+  low                               Gemma 4 26B-A4B with mmproj (port 8080, alias jzaleski/low)
   text (default)                    Mistral Small 3.2 24B Instruct (port 8080, alias jzaleski/text)
-  multi                             Qwen4-35B-A3B with mmproj (port 8080, alias jzaleski/multi)
   transcription                     Persistent Whisper transcription server (port 8765)
 
 Options:
   -h, --help                        Display this help message
-  -q, --quantization <2|3|4|5|6|8>  Model quantization (default: 4; text and multi)
+  -q, --quantization <2|3|4|5|6|8>  Model quantization (default: 4; high, medium, low, text)
   -H, --host <host>                 Host interface to bind to (default: 127.0.0.1 or HOST)
-  -p, --port <port>                 Port to listen on (default: 8080 text/multi, 8765 transcription or PORT)
-  -m, --model <path|name>           Override model path (text/multi) or Whisper model (default: turbo or MODEL)
+  -p, --port <port>                 Port to listen on (default: 8080 LLMs, 8765 transcription or PORT)
+  -m, --model <path|name>           Override model path/repo or Whisper model (default: turbo or MODEL)
   -c, --ctx-size <size>             Context window size in tokens (default: 65536 or CTX_SIZE)
   -ngl, --n-gpu-layers <n>          Number of layers to offload to GPU (default: -1 or N_GPU_LAYERS)
   -t, --threads <n>                 Number of CPU threads to use (default: 8 or THREADS)
-  --temp <temp>                     Sampling temperature (default: 0.15 text, 1.0 multi)
-  --top-k <k>                       Top-k sampling threshold (default: -1 text, 20 multi)
-  --top-p <p>                       Top-p sampling threshold (default: 1.00 text, 0.95 multi)
-  --min-p <p>                       Min-p sampling threshold (default: 0.0 multi)
+  --temp <temp>                     Sampling temperature (profile default)
+  --top-k <k>                       Top-k sampling threshold (profile default)
+  --top-p <p>                       Top-p sampling threshold (profile default)
+  --min-p <p>                       Min-p sampling threshold (profile default)
   --jinja                           Enable Jinja templating (default: enabled)
   --no-jinja                        Disable Jinja templating
   -fa, --flash-attn [on|off|auto]   Flash attention mode (default: on)
   --no-flash-attn                   Disable flash attention
+  --reasoning [on|off|auto]         Enable/configure reasoning (profile default)
+  --no-reasoning                    Disable reasoning
+  --reasoning-effort <level>        Reasoning effort level (profile default)
   --speculative                     Enable speculative decoding
   --no-speculative                  Disable speculative decoding
-  --spec-type <type>                Speculative decoding type (default: ngram-mod text, draft-mtp multi)
+  --spec-type <type>                Speculative decoding type (profile default)
   -md, --draft-model <path>         Path to draft model GGUF or MTP file
   --spec-draft-model <path>         Alias for --draft-model
-  --draft-max <n>                   Number of draft tokens to predict (default: 2 multi, 3 multi --vllm, 5 draft-simple)
+  --draft-max <n>                   Number of draft tokens to predict (profile default)
   --spec-draft-n-max <n>            Alias for --draft-max
   --chat-template-kwargs <json>     Chat template kwargs JSON (optional)
   --metrics                         Enable Prometheus metrics endpoint (default: disabled)
@@ -126,12 +142,13 @@ Options:
   -v, --verbosity <n>               Set log verbosity level (default: 3)
   -d, --device <device>             Inference device for transcription: auto, mps, cuda, cpu (default: auto or DEVICE)
   --dry-run                         Print the command without executing
-  --cli                             Run interactive llama-cli instead of llama-server (text, multi)
-  --vllm                            Serve 'multi' via vLLM (Linux/CUDA NVFP4A16 or macOS Apple Silicon vllm-metal)
-  --gpu-memory-utilization <frac>   vLLM GPU memory fraction (default: 0.60 or GPU_MEMORY_UTILIZATION)
-  --download-only                   Download/verify Hugging Face model for --vllm and exit
-  --purpose <purpose>               Explicit purpose (text, multi, transcription)
-  --text, --multi, --transcription  Shorthand purpose flags
+  --cli                             Run interactive llama-cli instead of llama-server
+  --vllm                            Serve 'medium' via vLLM (Linux/CUDA FP8 or macOS Apple Silicon vllm-metal)
+  --gpu-memory-utilization <frac>   vLLM GPU memory fraction (default: 0.75 Linux / 0.60 macOS or GPU_MEMORY_UTILIZATION)
+  --download-only                   Download/verify Hugging Face model files and exit
+  --purpose <purpose>               Explicit purpose (high, medium, low, text, transcription)
+  --high, --medium, --low, --text, --transcription
+                                    Shorthand purpose flags
 EOF
 }
 
@@ -144,16 +161,22 @@ port_cli="";
 model="${MODEL:-""}";
 model_cli="";
 ctx_size="${CTX_SIZE:-"65536"}";
-ctx_size_set="false";
-if [[ -n "${CTX_SIZE:-}" ]]; then
-  ctx_size_set="true";
-fi
-n_gpu_layers="${N_GPU_LAYERS:-"999"}";
+n_gpu_layers="${N_GPU_LAYERS:-"-1"}";
 threads="${THREADS:-"8"}";
 temp="";
 top_k="";
 top_p="";
 min_p="";
+presence_penalty="";
+repeat_penalty="";
+batch_size="";
+ubatch_size="";
+cache_type_k="";
+cache_type_v="";
+cache_ram="";
+lazy_mode="";
+fit_mode="";
+mmproj_required="";
 jinja="true";
 flash_attn="on";
 speculative="";
@@ -162,18 +185,19 @@ draft_model="";
 draft_model_cli="";
 draft_max="";
 chat_template_kwargs="";
+chat_template_kwargs_cli="";
 device="${DEVICE:-"auto"}";
 device_cli="";
 cli_mode="false";
 dry_run="false";
 use_vllm="false";
-gpu_memory_utilization="${GPU_MEMORY_UTILIZATION:-"0.60"}";
+gpu_memory_utilization="${GPU_MEMORY_UTILIZATION:-""}";
 download_only="false";
 extra_args=();
 load_mode="${LOAD_MODE:-"mmap"}";
-reasoning="on";
-reasoning_effort="high";
-ubatch_size="";
+reasoning="";
+reasoning_cli="";
+reasoning_effort="";
 metrics="false";
 slots="false";
 verbosity="";
@@ -229,12 +253,10 @@ while [[ $# -gt 0 ]]; do
     -c|--ctx-size)
       if [[ $# -lt 2 ]]; then echo "Error: ${1} requires an argument." >&2; exit 1; fi
       ctx_size="${2}";
-      ctx_size_set="true";
       shift 2;
       ;;
     --ctx-size=*|-c=*)
       ctx_size="${1#*=}";
-      ctx_size_set="true";
       shift;
       ;;
     -ngl|--n-gpu-layers|--gpu-layers)
@@ -335,6 +357,7 @@ while [[ $# -gt 0 ]]; do
       shift;
       ;;
     --reasoning)
+      reasoning_cli="true";
       if [[ -n "${2:-}" && "${2}" =~ ^(on|off|auto)$ ]]; then
         reasoning="${2}";
         shift 2;
@@ -344,10 +367,12 @@ while [[ $# -gt 0 ]]; do
       fi
       ;;
     --reasoning=*)
+      reasoning_cli="true";
       reasoning="${1#*=}";
       shift;
       ;;
     --no-reasoning)
+      reasoning_cli="true";
       reasoning="off";
       shift;
       ;;
@@ -400,10 +425,12 @@ while [[ $# -gt 0 ]]; do
     --chat-template-kwargs)
       if [[ $# -lt 2 ]]; then echo "Error: ${1} requires an argument." >&2; exit 1; fi
       chat_template_kwargs="${2}";
+      chat_template_kwargs_cli="true";
       shift 2;
       ;;
     --chat-template-kwargs=*)
       chat_template_kwargs="${1#*=}";
+      chat_template_kwargs_cli="true";
       shift;
       ;;
     --metrics)
@@ -476,12 +503,20 @@ while [[ $# -gt 0 ]]; do
       purpose="${1#*=}";
       shift;
       ;;
-    --text)
-      purpose="text";
+    --high)
+      purpose="high";
       shift;
       ;;
-    --multi)
-      purpose="multi";
+    --medium)
+      purpose="medium";
+      shift;
+      ;;
+    --low)
+      purpose="low";
+      shift;
+      ;;
+    --text)
+      purpose="text";
       shift;
       ;;
     --transcription)
@@ -514,15 +549,23 @@ done;
 purpose="${purpose:-"text"}";
 
 case "${purpose}" in
-  text|multi|transcription) ;;
+  high|medium|low|text|transcription) ;;
   *)
-    echo "Error: unknown purpose '${purpose}'. Use: text, multi, or transcription." >&2;
+    echo "Error: unknown purpose '${purpose}'. Use: high, medium, low, text, or transcription." >&2;
     exit 1;
     ;;
 esac
 
-if [[ "${use_vllm}" == "true" && "${purpose}" != "multi" ]]; then
-  echo "Error: --vllm is currently only supported for 'multi'. Use: bin/run-model multi --vllm" >&2;
+profile_path="${repo_root}/lib/models/${purpose}.sh";
+if [[ ! -f "${profile_path}" ]]; then
+  echo "Error: model profile not found for purpose '${purpose}': ${profile_path}" >&2;
+  exit 1;
+fi
+
+source "${profile_path}";
+
+if [[ "${use_vllm}" == "true" ]] && ! profile_supports_backend "vllm"; then
+  echo "Error: --vllm is only supported for 'medium' (got '${purpose}'). Use: bin/run-model medium --vllm" >&2;
   exit 1;
 fi
 
@@ -531,8 +574,13 @@ if [[ "${use_vllm}" == "true" && "${cli_mode}" == "true" ]]; then
   exit 1;
 fi
 
-if [[ "${download_only}" == "true" && "${use_vllm}" != "true" ]]; then
-  echo "Error: --download-only is only supported with --vllm." >&2;
+if [[ "${cli_mode}" == "true" ]] && ! profile_supports_backend "llama.cpp"; then
+  echo "Error: --cli is not supported for '${purpose}'." >&2;
+  exit 1;
+fi
+
+if [[ "${download_only}" == "true" ]] && ! profile_supports_backend "llama.cpp" && ! profile_supports_backend "vllm"; then
+  echo "Error: --download-only is not supported for '${purpose}'." >&2;
   exit 1;
 fi
 
@@ -544,17 +592,16 @@ case "${quantization}" in
     ;;
 esac
 
-if [[ "${purpose}" == "transcription" ]]; then
-  source "${repo_root}/lib/run-model-whisper.sh";
-  run_whisper_backend;
-fi
-
-if [[ "${purpose}" == "multi" && "${use_vllm}" == "true" ]]; then
+if [[ "${use_vllm}" == "true" ]]; then
   source "${repo_root}/lib/run-model-vllm.sh";
   run_vllm_backend;
-fi
-
-if [[ "${purpose}" == "text" || "${purpose}" == "multi" ]]; then
+elif profile_supports_backend "whisper"; then
+  source "${repo_root}/lib/run-model-whisper.sh";
+  run_whisper_backend;
+elif profile_supports_backend "llama.cpp"; then
   source "${repo_root}/lib/run-model-llama-dot-cpp.sh";
   run_llama_dot_cpp_backend;
+else
+  echo "Error: no supported backend configured for '${purpose}' (${PROFILE_BACKENDS:-none})." >&2;
+  exit 1;
 fi
