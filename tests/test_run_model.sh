@@ -633,6 +633,104 @@ status=$?;
 set -e;
 assert_exit_code 1 "${status}" "Rejects --vllm for low with exit code 1";
 
+# Test 30a: high --dry-run
+echo "Test 30a: bin/run-model high --dry-run";
+set +e;
+output=$("${RUN_MODEL}" high --dry-run 2>&1);
+status=$?;
+set -e;
+assert_exit_code 0 "${status}" "Exits with code 0";
+assert_contains "${output}" "llama-server" "Contains llama-server";
+assert_contains "${output}" "unsloth/GLM-5.3-Flash-GGUF/UD-Q4_K_XL/GLM-5.3-Flash-UD-Q4_K_XL-00001-of-00006.gguf" "Selects GLM-5.3-Flash Q4_K_XL part 1";
+assert_contains "${output}" "GLM-5.3-Flash-UD-Q4_K_XL.mmproj" "Uses per-tag self-contained mmproj";
+assert_contains "${output}" "--alias jzaleski/high" "Uses alias jzaleski/high";
+assert_contains "${output}" "--port 8080" "Uses default port 8080";
+assert_contains "${output}" "--ctx-size 65536" "Uses default ctx-size 65536";
+assert_contains "${output}" "--cache-type-k f16" "Uses f16 K cache";
+assert_contains "${output}" "--cache-type-v f16" "Uses f16 V cache";
+assert_contains "${output}" "--temp 1.0" "Uses temp 1.0";
+assert_contains "${output}" "--top-p 0.95" "Uses top-p 0.95";
+assert_contains "${output}" "--reasoning on" "Enables reasoning";
+assert_contains "${output}" "--reasoning-effort high" "Sets reasoning-effort high";
+assert_contains "${output}" '--chat-template-kwargs {"reasoning_effort":"high"}' "Sets reasoning_effort kwargs";
+assert_not_contains "${output}" "--spec-type" "Omits --spec-type by default";
+
+# Test 30b: high quantization shard mapping (-q 2, 3, 5, 6, 8)
+echo "Test 30b: bin/run-model high quantization shard mapping";
+set +e;
+output=$("${RUN_MODEL}" high -q 2 --dry-run 2>&1);
+status=$?;
+set -e;
+assert_exit_code 0 "${status}" "high -q 2 --dry-run exits with code 0";
+assert_contains "${output}" "UD-Q2_K_XL/GLM-5.3-Flash-UD-Q2_K_XL-00001-of-00004.gguf" "Maps -q 2 to 4-part UD-Q2_K_XL";
+
+set +e;
+output=$("${RUN_MODEL}" high -q 3 --dry-run 2>&1);
+status=$?;
+set -e;
+assert_exit_code 0 "${status}" "high -q 3 --dry-run exits with code 0";
+assert_contains "${output}" "UD-Q3_K_XL/GLM-5.3-Flash-UD-Q3_K_XL-00001-of-00004.gguf" "Maps -q 3 to 4-part UD-Q3_K_XL";
+
+set +e;
+output=$("${RUN_MODEL}" high -q 5 --dry-run 2>&1);
+status=$?;
+set -e;
+assert_exit_code 0 "${status}" "high -q 5 --dry-run exits with code 0";
+assert_contains "${output}" "UD-Q5_K_XL/GLM-5.3-Flash-UD-Q5_K_XL-00001-of-00006.gguf" "Maps -q 5 to 6-part UD-Q5_K_XL";
+
+set +e;
+output=$("${RUN_MODEL}" high -q 6 --dry-run 2>&1);
+status=$?;
+set -e;
+assert_exit_code 0 "${status}" "high -q 6 --dry-run exits with code 0";
+assert_contains "${output}" "UD-Q6_K_XL/GLM-5.3-Flash-UD-Q6_K_XL-00001-of-00007.gguf" "Maps -q 6 to 7-part UD-Q6_K_XL";
+
+set +e;
+output=$("${RUN_MODEL}" high -q 8 --dry-run 2>&1);
+status=$?;
+set -e;
+assert_exit_code 0 "${status}" "high -q 8 --dry-run exits with code 0";
+assert_contains "${output}" "Q8_0/GLM-5.3-Flash-Q8_0-00001-of-00008.gguf" "Maps -q 8 to 8-part Q8_0";
+assert_contains "${output}" "GLM-5.3-Flash-Q8_0.mmproj" "Uses GLM-5.3-Flash-Q8_0.mmproj for -q 8";
+
+# Test 30c: high --download-only --dry-run
+echo "Test 30c: bin/run-model high --download-only --dry-run";
+set +e;
+output=$("${RUN_MODEL}" high --download-only --dry-run 2>&1);
+status=$?;
+set -e;
+assert_exit_code 0 "${status}" "high --download-only --dry-run exits with code 0";
+assert_contains "${output}" "bin/download-model" "Prints bin/download-model commands";
+assert_contains "${output}" "GLM-5.3-Flash-UD-Q4_K_XL-00001-of-00006.gguf" "Includes part 1 download";
+assert_contains "${output}" "GLM-5.3-Flash-UD-Q4_K_XL-00002-of-00006.gguf" "Includes part 2 download";
+assert_contains "${output}" "GLM-5.3-Flash-UD-Q4_K_XL-00003-of-00006.gguf" "Includes part 3 download";
+assert_contains "${output}" "GLM-5.3-Flash-UD-Q4_K_XL-00004-of-00006.gguf" "Includes part 4 download";
+assert_contains "${output}" "GLM-5.3-Flash-UD-Q4_K_XL-00005-of-00006.gguf" "Includes part 5 download";
+assert_contains "${output}" "GLM-5.3-Flash-UD-Q4_K_XL-00006-of-00006.gguf" "Includes part 6 download";
+assert_contains "${output}" "mmproj-BF16.gguf" "Includes mmproj-BF16.gguf download";
+assert_contains "${output}" "GLM-5.3-Flash-UD-Q4_K_XL.mmproj" "Saves mmproj under per-tag name";
+assert_not_contains "${output}" "llama-server" "Does not print llama-server in --download-only mode";
+
+# Test 30d: --high --speculative --no-reasoning --dry-run
+echo "Test 30d: bin/run-model --high --speculative --no-reasoning --dry-run";
+set +e;
+output=$("${RUN_MODEL}" --high --speculative --no-reasoning --dry-run 2>&1);
+status=$?;
+set -e;
+assert_exit_code 0 "${status}" "Exits with code 0";
+assert_contains "${output}" "--spec-type draft-mtp" "Enables draft-mtp speculative decoding";
+assert_contains "${output}" "--spec-draft-n-max 2" "Sets spec-draft-n-max to 2";
+assert_contains "${output}" "--reasoning off" "Disables reasoning";
+assert_not_contains "${output}" "reasoning_effort" "Omits reasoning_effort when --no-reasoning";
+
+# Test 30e: high --vllm --dry-run rejected
+echo "Test 30e: bin/run-model high --vllm --dry-run";
+set +e;
+output=$("${RUN_MODEL}" high --vllm --dry-run 2>&1);
+status=$?;
+set -e;
+assert_exit_code 1 "${status}" "Rejects --vllm for high with exit code 1";
+
 echo "";
 echo "=== Test Summary ===";
 echo "Passed: ${PASSED}";
