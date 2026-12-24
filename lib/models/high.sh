@@ -148,13 +148,16 @@ profile_apply_llama_defaults() {
         elif [[ -n "${reasoning_effort}" ]]; then
           if [[ "${reasoning_effort}" =~ ^[0-9]+$ ]]; then
             chat_template_kwargs="{\"reasoning_effort\":${reasoning_effort}}";
-            reasoning_effort="";
           else
             chat_template_kwargs="{\"reasoning_effort\":\"${reasoning_effort}\"}";
           fi
         else
           chat_template_kwargs='{"reasoning_effort":75}';
         fi
+      fi
+
+      if [[ "${reasoning_effort}" =~ ^[0-9]+$ ]]; then
+        reasoning_effort="";
       fi
       ;;
     *)

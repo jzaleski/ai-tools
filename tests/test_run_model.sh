@@ -941,6 +941,14 @@ assert_exit_code 0 "${status}" "deepseek --reasoning-effort max exits with code 
 assert_contains "${output}" "--reasoning-effort max" "Passes symbolic --reasoning-effort max to llama-server";
 assert_contains "${output}" '--chat-template-kwargs {"reasoning_effort":"max"}' "Passes symbolic reasoning_effort in template kwargs";
 
+set +e;
+output=$("${RUN_MODEL}" high --family deepseek --reasoning-effort 90 --chat-template-kwargs '{"custom":true}' --dry-run 2>&1);
+status=$?;
+set -e;
+assert_exit_code 0 "${status}" "deepseek --reasoning-effort 90 with explicit --chat-template-kwargs exits with code 0";
+assert_contains "${output}" '--chat-template-kwargs {"custom":true}' "Preserves explicit --chat-template-kwargs";
+assert_not_contains "${output}" "--reasoning-effort" "Does not pass numeric --reasoning-effort to llama-server when --chat-template-kwargs is explicit";
+
 # Test 32g: high --family deepseek --no-override-tensor and --override-tensor override
 echo "Test 32g: high --family deepseek override-tensor controls";
 set +e;
