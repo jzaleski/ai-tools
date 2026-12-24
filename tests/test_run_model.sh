@@ -758,6 +758,67 @@ status=$?;
 set -e;
 assert_exit_code 1 "${status}" "Rejects --vllm for high with exit code 1";
 
+# Test 31a: --family rejected on profiles without PROFILE_SUPPORTED_FAMILIES
+echo "Test 31a: --family rejected on non-family tiers";
+set +e;
+output=$("${RUN_MODEL}" text --family deepseek --dry-run 2>&1);
+status=$?;
+set -e;
+assert_exit_code 1 "${status}" "Rejects --family on text with exit code 1";
+assert_contains "${output}" "--family is not supported for 'text'" "Error explains --family is unsupported for text";
+
+set +e;
+output=$(FAMILY=deepseek "${RUN_MODEL}" medium --dry-run 2>&1);
+status=$?;
+set -e;
+assert_exit_code 1 "${status}" "Rejects FAMILY env var on medium with exit code 1";
+
+# Test 31b: missing argument for --family and --override-tensor
+echo "Test 31b: missing argument errors for --family and --override-tensor";
+set +e;
+output=$("${RUN_MODEL}" high --family 2>&1);
+status=$?;
+set -e;
+assert_exit_code 1 "${status}" "Rejects --family with missing argument";
+assert_contains "${output}" "requires an argument" "Reports missing argument for --family";
+
+set +e;
+output=$("${RUN_MODEL}" text --override-tensor 2>&1);
+status=$?;
+set -e;
+assert_exit_code 1 "${status}" "Rejects --override-tensor with missing argument";
+assert_contains "${output}" "requires an argument" "Reports missing argument for --override-tensor";
+
+# Test 31c: --override-tensor and OVERRIDE_TENSOR plumbing on llama.cpp tiers
+echo "Test 31c: --override-tensor and OVERRIDE_TENSOR plumbing";
+set +e;
+output=$("${RUN_MODEL}" text --override-tensor "per_layer_token_embd.weight=CPU" --dry-run 2>&1);
+status=$?;
+set -e;
+assert_exit_code 0 "${status}" "text --override-tensor --dry-run exits with code 0";
+assert_contains "${output}" "--override-tensor per_layer_token_embd.weight=CPU" "Emits --override-tensor flag";
+
+set +e;
+output=$(OVERRIDE_TENSOR="blk.0.ffn=CPU" "${RUN_MODEL}" text --dry-run 2>&1);
+status=$?;
+set -e;
+assert_exit_code 0 "${status}" "text with OVERRIDE_TENSOR env var exits with code 0";
+assert_contains "${output}" "--override-tensor blk.0.ffn=CPU" "Emits OVERRIDE_TENSOR env var";
+
+set +e;
+output=$("${RUN_MODEL}" text --override-tensor=blk.1.ffn=CPU --dry-run 2>&1);
+status=$?;
+set -e;
+assert_exit_code 0 "${status}" "text --override-tensor= exits with code 0";
+assert_contains "${output}" "--override-tensor blk.1.ffn=CPU" "Emits --override-tensor= value";
+
+set +e;
+output=$(OVERRIDE_TENSOR="blk.0.ffn=CPU" "${RUN_MODEL}" text --no-override-tensor --dry-run 2>&1);
+status=$?;
+set -e;
+assert_exit_code 0 "${status}" "text --no-override-tensor --dry-run exits with code 0";
+assert_not_contains "${output}" "--override-tensor" "--no-override-tensor suppresses OVERRIDE_TENSOR";
+
 echo "";
 echo "=== Test Summary ===";
 echo "Passed: ${PASSED}";

@@ -95,6 +95,17 @@ profile_supports_backend() {
   return 1;
 }
 
+profile_supports_family() {
+  local target="${1}";
+  local supported_family;
+  for supported_family in ${PROFILE_SUPPORTED_FAMILIES:-}; do
+    if [[ "${supported_family}" == "${target}" ]]; then
+      return 0;
+    fi
+  done
+  return 1;
+}
+
 print_help() {
   cat << EOF
 Usage: bin/run-model [options] [high|medium|low|text|transcription] [-- <additional args>]
@@ -103,7 +114,7 @@ Usage: bin/run-model [options] [high|medium|low|text|transcription] [-- <additio
 Runs local models using llama-server / vllm serve (high, medium, low, text) or persistent Whisper server (transcription).
 
 Purposes:
-  high                              GLM-5.3-Flash 320B-A18B with mmproj (port 8080, alias jzaleski/high)
+  high                              GLM-5.3-Flash 320B-A18B (--family glm, default) or DeepSeek-V4.1-Flash-1214 (--family deepseek) with mmproj (port 8080, alias jzaleski/high)
   medium                            Qwen4-35B-A3B with mmproj (port 8080, alias jzaleski/medium)
   low                               Gemma 4 26B-A4B with mmproj (port 8080, alias jzaleski/low)
   text (default)                    Mistral Small 3.2 24B Instruct (port 8080, alias jzaleski/text)
@@ -111,6 +122,7 @@ Purposes:
 
 Options:
   -h, --help                        Display this help message
+  --family <name>                   Model family for supported tiers (high: glm [default], deepseek; or FAMILY)
   -q, --quantization <2|3|4|5|6|8>  Model quantization (default: 4; high, medium, low, text)
   -H, --host <host>                 Host interface to bind to (default: 127.0.0.1 or HOST)
   -p, --port <port>                 Port to listen on (default: 8080 LLMs, 8765 transcription or PORT)
@@ -137,6 +149,8 @@ Options:
   --draft-max <n>                   Number of draft tokens to predict (profile default)
   --spec-draft-n-max <n>            Alias for --draft-max
   --chat-template-kwargs <json>     Chat template kwargs JSON (optional)
+  --override-tensor <spec>          Override tensor buffer placement (or OVERRIDE_TENSOR)
+  --no-override-tensor              Disable profile default tensor buffer overrides
   --metrics                         Enable Prometheus metrics endpoint (default: disabled)
   --slots                           Enable slots monitoring endpoint (default: disabled)
   -v, --verbosity <n>               Set log verbosity level (default: 3)
@@ -153,6 +167,7 @@ EOF
 }
 
 purpose="";
+family="${FAMILY:-""}";
 quantization="4";
 host="${HOST:-"127.0.0.1"}";
 host_cli="";
@@ -176,6 +191,8 @@ cache_type_v="";
 cache_ram="";
 lazy_mode="";
 fit_mode="";
+override_tensor="${OVERRIDE_TENSOR:-""}";
+override_tensor_cli="";
 mmproj_required="";
 jinja="true";
 flash_attn="on";
@@ -207,6 +224,15 @@ while [[ $# -gt 0 ]]; do
     -h|--help)
       print_help;
       exit 0;
+      ;;
+    --family)
+      if [[ $# -lt 2 ]]; then echo "Error: ${1} requires an argument." >&2; exit 1; fi
+      family="${2}";
+      shift 2;
+      ;;
+    --family=*)
+      family="${1#*=}";
+      shift;
       ;;
     -q|--quantization)
       if [[ $# -lt 2 ]]; then echo "Error: ${1} requires an argument." >&2; exit 1; fi
@@ -433,6 +459,22 @@ while [[ $# -gt 0 ]]; do
       chat_template_kwargs_cli="true";
       shift;
       ;;
+    --override-tensor)
+      if [[ $# -lt 2 ]]; then echo "Error: ${1} requires an argument." >&2; exit 1; fi
+      override_tensor="${2}";
+      override_tensor_cli="true";
+      shift 2;
+      ;;
+    --override-tensor=*)
+      override_tensor="${1#*=}";
+      override_tensor_cli="true";
+      shift;
+      ;;
+    --no-override-tensor)
+      override_tensor="";
+      override_tensor_cli="true";
+      shift;
+      ;;
     --metrics)
       metrics="true";
       shift;
@@ -562,7 +604,22 @@ if [[ ! -f "${profile_path}" ]]; then
   exit 1;
 fi
 
+PROFILE_SUPPORTED_FAMILIES="";
+PROFILE_DEFAULT_FAMILY="";
 source "${profile_path}";
+
+if [[ -z "${PROFILE_SUPPORTED_FAMILIES:-}" ]]; then
+  if [[ -n "${family}" ]]; then
+    echo "Error: --family is not supported for '${purpose}' (got '${family}')." >&2;
+    exit 1;
+  fi
+else
+  family="${family:-${PROFILE_DEFAULT_FAMILY:-}}";
+  if ! profile_supports_family "${family}"; then
+    echo "Error: unsupported family '${family}' for '${purpose}'. Supported: ${PROFILE_SUPPORTED_FAMILIES// /, }." >&2;
+    exit 1;
+  fi
+fi
 
 if [[ "${use_vllm}" == "true" ]] && ! profile_supports_backend "vllm"; then
   echo "Error: --vllm is only supported for 'medium' (got '${purpose}'). Use: bin/run-model medium --vllm" >&2;

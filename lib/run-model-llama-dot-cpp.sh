@@ -146,6 +146,10 @@ run_llama_dot_cpp_backend() {
     cmd_args+=(--fit "${fit_mode}");
   fi
 
+  if [[ -n "${override_tensor}" ]]; then
+    cmd_args+=(--override-tensor "${override_tensor}");
+  fi
+
   if [[ "${jinja}" == "true" ]]; then
     cmd_args+=(--jinja);
   fi
