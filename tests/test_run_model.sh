@@ -819,6 +819,168 @@ set -e;
 assert_exit_code 0 "${status}" "text --no-override-tensor --dry-run exits with code 0";
 assert_not_contains "${output}" "--override-tensor" "--no-override-tensor suppresses OVERRIDE_TENSOR";
 
+# Test 32a: high --family glm matches default high behavior
+echo "Test 32a: bin/run-model high --family glm --dry-run";
+set +e;
+output=$("${RUN_MODEL}" high --family glm --dry-run 2>&1);
+status=$?;
+set -e;
+assert_exit_code 0 "${status}" "high --family glm --dry-run exits with code 0";
+assert_contains "${output}" "GLM-5.3-Flash-UD-Q4_K_XL-00001-of-00006.gguf" "Selects GLM Q4 part 1";
+assert_contains "${output}" "--lazy-mode off" "Keeps lazy-mode off for glm";
+assert_not_contains "${output}" "--override-tensor" "Omits --override-tensor for glm";
+
+# Test 32b: high --family deepseek defaults (-q 4, -c 65536)
+echo "Test 32b: bin/run-model high --family deepseek --dry-run";
+set +e;
+output=$("${RUN_MODEL}" high --family deepseek --dry-run 2>&1);
+status=$?;
+set -e;
+assert_exit_code 0 "${status}" "high --family deepseek --dry-run exits with code 0";
+assert_contains "${output}" "unsloth/DeepSeek-V4.1-Flash-1214-GGUF/UD-Q4_K_XL/DeepSeek-V4.1-Flash-1214-UD-Q4_K_XL-00001-of-00009.gguf" "Selects DeepSeek Q4_K_XL part 1 of 9";
+assert_contains "${output}" "DeepSeek-V4.1-Flash-1214-UD-Q4_K_XL.mmproj" "Uses per-tag self-contained mmproj";
+assert_contains "${output}" "--alias jzaleski/high" "Uses alias jzaleski/high";
+assert_contains "${output}" "--ctx-size 65536" "Uses default ctx-size 65536";
+assert_contains "${output}" "--lazy-mode on" "Enables lazy-mode for Engram";
+assert_contains "${output}" "--override-tensor per_layer_token_embd.weight=CPU" "Pins per_layer_token_embd.weight to CPU";
+assert_contains "${output}" "--temp 1.0" "Uses temp 1.0";
+assert_contains "${output}" "--top-p 1.0" "Uses top-p 1.0";
+assert_contains "${output}" "--top-k 0" "Uses top-k 0";
+assert_contains "${output}" "--min-p 0.0" "Uses min-p 0.0";
+assert_contains "${output}" "--cache-type-k f16" "Uses f16 K cache";
+assert_contains "${output}" "--cache-type-v f16" "Uses f16 V cache";
+assert_contains "${output}" "--reasoning on" "Enables reasoning";
+assert_contains "${output}" '--chat-template-kwargs {"reasoning_effort":75}' "Sets numeric reasoning_effort 75";
+assert_not_contains "${output}" "--reasoning-effort" "Omits --reasoning-effort CLI flag by default on deepseek";
+assert_not_contains "${output}" "--spec-type" "Omits --spec-type by default on deepseek";
+
+# Test 32c: high --family deepseek quant mappings (-q 2, 3, 8) and FAMILY env + -c override
+echo "Test 32c: high --family deepseek quant mappings and overrides";
+set +e;
+output=$("${RUN_MODEL}" high --family deepseek -q 2 --dry-run 2>&1);
+status=$?;
+set -e;
+assert_exit_code 0 "${status}" "deepseek -q 2 exits with code 0";
+assert_contains "${output}" "UD-Q2_K_XL/DeepSeek-V4.1-Flash-1214-UD-Q2_K_XL-00001-of-00007.gguf" "Maps -q 2 to 7-part UD-Q2_K_XL";
+
+set +e;
+output=$("${RUN_MODEL}" high --family deepseek -q 3 --dry-run 2>&1);
+status=$?;
+set -e;
+assert_exit_code 0 "${status}" "deepseek -q 3 exits with code 0";
+assert_contains "${output}" "UD-Q3_K_XL/DeepSeek-V4.1-Flash-1214-UD-Q3_K_XL-00001-of-00008.gguf" "Maps -q 3 to 8-part UD-Q3_K_XL";
+
+set +e;
+output=$(FAMILY=deepseek "${RUN_MODEL}" high -q 8 -c 131072 --dry-run 2>&1);
+status=$?;
+set -e;
+assert_exit_code 0 "${status}" "FAMILY=deepseek -q 8 -c 131072 exits with code 0";
+assert_contains "${output}" "Q8_0/DeepSeek-V4.1-Flash-1214-Q8_0-00001-of-00009.gguf" "Maps -q 8 to 9-part Q8_0";
+assert_contains "${output}" "DeepSeek-V4.1-Flash-1214-Q8_0.mmproj" "Uses Q8_0 mmproj for -q 8";
+assert_contains "${output}" "--ctx-size 131072" "Overrides ctx-size to 131072";
+
+# Test 32d: high --family deepseek rejects missing quantizations (5, 6) across --dry-run, --download-only, --cli
+echo "Test 32d: high --family deepseek rejects missing quants 5 and 6";
+for missing_q in 5 6; do
+  set +e;
+  output=$("${RUN_MODEL}" high --family deepseek -q "${missing_q}" --dry-run 2>&1);
+  status=$?;
+  set -e;
+  assert_exit_code 1 "${status}" "Rejects deepseek -q ${missing_q} with exit code 1";
+  assert_contains "${output}" "Supported: 2, 3, 4, 8" "Error lists supported deepseek quantizations for -q ${missing_q}";
+done
+
+set +e;
+output=$("${RUN_MODEL}" high --family deepseek -q 6 --download-only --dry-run 2>&1);
+status=$?;
+set -e;
+assert_exit_code 1 "${status}" "Rejects deepseek -q 6 --download-only --dry-run before printing downloads";
+assert_not_contains "${output}" "bin/download-model" "Does not print download commands on invalid quant";
+
+set +e;
+output=$("${RUN_MODEL}" high --family deepseek -q 5 --cli --dry-run 2>&1);
+status=$?;
+set -e;
+assert_exit_code 1 "${status}" "Rejects deepseek -q 5 --cli --dry-run with exit code 1";
+
+# Test 32e: high --family deepseek --download-only --dry-run
+echo "Test 32e: bin/run-model high --family deepseek --download-only --dry-run";
+set +e;
+output=$("${RUN_MODEL}" high --family deepseek --download-only --dry-run 2>&1);
+status=$?;
+set -e;
+assert_exit_code 0 "${status}" "deepseek --download-only --dry-run exits with code 0";
+assert_contains "${output}" "DeepSeek-V4.1-Flash-1214-UD-Q4_K_XL-00001-of-00009.gguf" "Includes shard 1 download";
+assert_contains "${output}" "DeepSeek-V4.1-Flash-1214-UD-Q4_K_XL-00009-of-00009.gguf" "Includes shard 9 download";
+assert_contains "${output}" "mmproj-BF16.gguf" "Includes mmproj-BF16.gguf download";
+assert_contains "${output}" "DeepSeek-V4.1-Flash-1214-UD-Q4_K_XL.mmproj" "Saves mmproj under per-tag name";
+
+# Test 32f: high --family deepseek reasoning variants (--no-reasoning, numeric/symbolic --reasoning-effort)
+echo "Test 32f: high --family deepseek reasoning variants";
+set +e;
+output=$("${RUN_MODEL}" high --family deepseek --no-reasoning --dry-run 2>&1);
+status=$?;
+set -e;
+assert_exit_code 0 "${status}" "deepseek --no-reasoning exits with code 0";
+assert_contains "${output}" "--reasoning off" "Sets --reasoning off";
+assert_contains "${output}" '--chat-template-kwargs {"enable_thinking":false}' "Disables thinking in template kwargs";
+
+set +e;
+output=$("${RUN_MODEL}" high --family deepseek --reasoning-effort 90 --dry-run 2>&1);
+status=$?;
+set -e;
+assert_exit_code 0 "${status}" "deepseek --reasoning-effort 90 exits with code 0";
+assert_contains "${output}" '--chat-template-kwargs {"reasoning_effort":90}' "Passes numeric reasoning_effort 90 in template kwargs";
+assert_not_contains "${output}" "--reasoning-effort 90" "Does not pass integer to llama-server --reasoning-effort";
+
+set +e;
+output=$("${RUN_MODEL}" high --family deepseek --reasoning-effort max --dry-run 2>&1);
+status=$?;
+set -e;
+assert_exit_code 0 "${status}" "deepseek --reasoning-effort max exits with code 0";
+assert_contains "${output}" "--reasoning-effort max" "Passes symbolic --reasoning-effort max to llama-server";
+assert_contains "${output}" '--chat-template-kwargs {"reasoning_effort":"max"}' "Passes symbolic reasoning_effort in template kwargs";
+
+# Test 32g: high --family deepseek --no-override-tensor and --override-tensor override
+echo "Test 32g: high --family deepseek override-tensor controls";
+set +e;
+output=$("${RUN_MODEL}" high --family deepseek --no-override-tensor --dry-run 2>&1);
+status=$?;
+set -e;
+assert_exit_code 0 "${status}" "deepseek --no-override-tensor exits with code 0";
+assert_not_contains "${output}" "--override-tensor" "--no-override-tensor suppresses default CPU override";
+
+set +e;
+output=$("${RUN_MODEL}" high --family deepseek --override-tensor "custom.weight=CPU" --dry-run 2>&1);
+status=$?;
+set -e;
+assert_exit_code 0 "${status}" "deepseek --override-tensor override exits with code 0";
+assert_contains "${output}" "--override-tensor custom.weight=CPU" "Overrides default tensor placement";
+
+# Test 32h: high --family deepseek with custom local -m
+echo "Test 32h: high --family deepseek with custom local -m";
+tmp_ds_dir="$(mktemp -d)";
+touch "${tmp_ds_dir}/custom-ds.gguf";
+set +e;
+output=$("${RUN_MODEL}" high --family deepseek -m "${tmp_ds_dir}/custom-ds.gguf" --dry-run 2>&1);
+status=$?;
+set -e;
+rm -rf "${tmp_ds_dir}";
+assert_exit_code 0 "${status}" "deepseek custom -m exits with code 0";
+assert_contains "${output}" "--model ${tmp_ds_dir}/custom-ds.gguf" "Uses custom GGUF path";
+assert_contains "${output}" "--lazy-mode on" "Applies DeepSeek lazy-mode default";
+assert_contains "${output}" "--override-tensor per_layer_token_embd.weight=CPU" "Applies DeepSeek override-tensor default";
+assert_not_contains "${output}" "--mmproj" "Omits --mmproj when custom -m has no sidecar mmproj";
+
+# Test 32i: unknown family on high rejected
+echo "Test 32i: unknown family rejected on high";
+set +e;
+output=$("${RUN_MODEL}" high --family unknown --dry-run 2>&1);
+status=$?;
+set -e;
+assert_exit_code 1 "${status}" "Rejects unknown family on high with exit code 1";
+assert_contains "${output}" "glm, deepseek" "Error lists supported high families";
+
 echo "";
 echo "=== Test Summary ===";
 echo "Passed: ${PASSED}";
