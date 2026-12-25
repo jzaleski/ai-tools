@@ -183,12 +183,14 @@ def run_llm_suite(
     concurrency: int,
     context_tokens: int,
     timeout: float,
+    api_key: str = "",
 ) -> dict[str, Any]:
     models_url, chat_url = resolve_llm_endpoints(base_url)
     skip_vision = text_only or target == "text"
+    auth_headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
 
     def check_models():
-        _, data = http_json(models_url, timeout=timeout)
+        _, data = http_json(models_url, headers=auth_headers, timeout=timeout)
         entries = data.get("data")
         if not isinstance(entries, list):
             return "FAIL", f"Expected 'data' list in /v1/models, got: {type(entries).__name__}"
@@ -207,6 +209,7 @@ def run_llm_suite(
                 "max_tokens": 256,
                 "temperature": 0.0,
             },
+            headers=auth_headers,
             timeout=timeout,
         )
         choices = data.get("choices") or []
@@ -230,7 +233,11 @@ def run_llm_suite(
         req = urllib.request.Request(
             chat_url,
             data=payload,
-            headers={"Content-Type": "application/json", "Accept": "text/event-stream"},
+            headers={
+                "Content-Type": "application/json",
+                "Accept": "text/event-stream",
+                **auth_headers,
+            },
             method="POST",
         )
         saw_done = False
@@ -290,6 +297,7 @@ def run_llm_suite(
                 ],
                 "max_tokens": 256,
             },
+            headers=auth_headers,
             timeout=timeout,
         )
         choices = data.get("choices") or []
@@ -321,6 +329,7 @@ def run_llm_suite(
                 ],
                 "max_tokens": 256,
             },
+            headers=auth_headers,
             timeout=timeout,
         )
         choices = data.get("choices") or []
@@ -345,6 +354,7 @@ def run_llm_suite(
                 "max_tokens": 256,
                 "temperature": 0.0,
             },
+            headers=auth_headers,
             timeout=timeout,
         )
         choices = data.get("choices") or []
@@ -385,6 +395,7 @@ def run_llm_suite(
                 "max_tokens": 512,
                 "temperature": 0.0,
             },
+            headers=auth_headers,
             timeout=timeout,
         )
         choices1 = step1.get("choices") or []
@@ -422,6 +433,7 @@ def run_llm_suite(
                 "max_tokens": 512,
                 "temperature": 0.0,
             },
+            headers=auth_headers,
             timeout=timeout,
         )
         choices2 = step2.get("choices") or []
@@ -444,6 +456,7 @@ def run_llm_suite(
                 "max_tokens": 256,
                 "temperature": 0.0,
             },
+            headers=auth_headers,
             timeout=timeout,
         )
         choices = data.get("choices") or []
@@ -465,6 +478,7 @@ def run_llm_suite(
                 "max_tokens": 256,
                 "temperature": 0.0,
             },
+            headers=auth_headers,
             timeout=timeout,
         )
         choices = data.get("choices") or []
@@ -484,6 +498,7 @@ def run_llm_suite(
                     "max_tokens": 128,
                     "temperature": 0.0,
                 },
+                headers=auth_headers,
                 timeout=timeout,
             )
             choices = data.get("choices") or []
@@ -514,18 +529,24 @@ def run_llm_suite(
 
 
 def run_transcription_suite(
-    target: str, base_url: str, model_id: str, *, timeout: float
+    target: str,
+    base_url: str,
+    model_id: str,
+    *,
+    timeout: float,
+    api_key: str = "",
 ) -> dict[str, Any]:
     health_url, models_url, trans_url = resolve_transcription_endpoints(base_url)
+    auth_headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
 
     def check_health():
-        _, data = http_json(health_url, timeout=timeout)
+        _, data = http_json(health_url, headers=auth_headers, timeout=timeout)
         if data.get("status") != "ok":
             return "FAIL", f"Unexpected /health status: {data.get('status')!r}"
         return "PASS", "status=ok"
 
     def check_models():
-        _, data = http_json(models_url, timeout=timeout)
+        _, data = http_json(models_url, headers=auth_headers, timeout=timeout)
         entries = data.get("data")
         if not isinstance(entries, list):
             return "FAIL", f"Expected 'data' list in /v1/models, got: {type(entries).__name__}"
@@ -544,7 +565,7 @@ def run_transcription_suite(
             trans_url,
             method="POST",
             raw_body=body,
-            headers={"Content-Type": ctype},
+            headers={"Content-Type": ctype, **auth_headers},
             timeout=timeout,
         )
         if not isinstance(data, dict) or not isinstance(data.get("text"), str):
@@ -636,6 +657,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="Per-request HTTP timeout in seconds (default: 120)",
     )
     parser.add_argument(
+        "--api-key",
+        default=os.getenv("JZALESKI_AI_TOOLS_API_KEY", ""),
+        help="Bearer API key (default: JZALESKI_AI_TOOLS_API_KEY)",
+    )
+    parser.add_argument(
         "--json",
         action="store_true",
         help="Emit machine-readable JSON summary to stdout",
@@ -679,7 +705,13 @@ def main(argv: list[str] | None = None) -> int:
         url = resolve_target_url(args, target)
         model_id = args.model if args.model else DEFAULT_MODELS[target]
         if target == "transcription":
-            res = run_transcription_suite(target, url, model_id, timeout=args.timeout)
+            res = run_transcription_suite(
+                target,
+                url,
+                model_id,
+                timeout=args.timeout,
+                api_key=args.api_key,
+            )
         else:
             res = run_llm_suite(
                 target,
@@ -689,6 +721,7 @@ def main(argv: list[str] | None = None) -> int:
                 concurrency=args.concurrency,
                 context_tokens=args.context_tokens,
                 timeout=args.timeout,
+                api_key=args.api_key,
             )
         results.append(res)
 

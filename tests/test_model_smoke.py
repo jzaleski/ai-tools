@@ -4,6 +4,7 @@
 from email.parser import BytesParser
 import email.policy
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import hmac
 import json
 import os
 import subprocess
@@ -25,11 +26,13 @@ class MockServerState:
         transcription_model="turbo",
         omit_models=False,
         stream_null_choices_and_delta=False,
+        expected_api_key="",
     ):
         self.models = models if models is not None else ["jzaleski/medium"]
         self.transcription_model = transcription_model
         self.omit_models = omit_models
         self.stream_null_choices_and_delta = stream_null_choices_and_delta
+        self.expected_api_key = expected_api_key
         self.lock = threading.Lock()
         self.requests = []
         self.image_url_requests = 0
@@ -81,9 +84,21 @@ def make_mock_handler(state: MockServerState):
             self.end_headers()
             self.wfile.write(raw)
 
+        def _check_auth(self, clean_path):
+            if not state.expected_api_key or not clean_path.startswith("/v1/"):
+                return True
+            auth_header = self.headers.get("Authorization", "")
+            expected = f"Bearer {state.expected_api_key}"
+            if not hmac.compare_digest(auth_header, expected):
+                self._send_json(401, {"error": "Unauthorized"})
+                return False
+            return True
+
         def do_GET(self):
             clean_path = self.path.split("?")[0]
             state.record("GET", clean_path)
+            if not self._check_auth(clean_path):
+                return
             if clean_path == "/health":
                 self._send_json(
                     200,
@@ -121,6 +136,9 @@ def make_mock_handler(state: MockServerState):
             content_type = self.headers.get("Content-Type", "")
             content_length = int(self.headers.get("Content-Length", "0"))
             raw_body = self.rfile.read(content_length) if content_length > 0 else b""
+            if not self._check_auth(clean_path):
+                state.record("POST", clean_path, None, content_type)
+                return
 
             if clean_path == "/v1/audio/transcriptions":
                 state.record("POST", clean_path, None, content_type)
@@ -327,6 +345,7 @@ class TestModelSmokeCLI(unittest.TestCase):
         for key in list(env.keys()):
             if key.startswith("TEST_MODEL_"):
                 del env[key]
+        env.pop("JZALESKI_AI_TOOLS_API_KEY", None)
         if env_overrides:
             env.update(env_overrides)
         return subprocess.run(
@@ -516,6 +535,7 @@ class TestModelSmokeCLI(unittest.TestCase):
             for key in list(env.keys()):
                 if key.startswith("TEST_MODEL_"):
                     del env[key]
+            env.pop("JZALESKI_AI_TOOLS_API_KEY", None)
             env["TEST_MODEL_MEDIUM_URL"] = f"http://127.0.0.1:{srv.port}/v1"
             proc = subprocess.run(
                 [
@@ -556,6 +576,118 @@ class TestModelSmokeCLI(unittest.TestCase):
         self.assertTrue(payload["ok"])
         checks = {c["name"]: c["status"] for c in payload["results"][0]["checks"]}
         self.assertEqual(checks["streaming"], "PASS")
+
+    def test_llm_auth_with_env_var(self):
+        secret = "test-secret-key-0123456789abcdef"
+        state = MockServerState(models=["jzaleski/medium"], expected_api_key=secret)
+        with RunningMockServer(state) as srv:
+            proc = self._run_cli(
+                "medium",
+                "--url",
+                f"http://127.0.0.1:{srv.port}/v1",
+                "--json",
+                env_overrides={"JZALESKI_AI_TOOLS_API_KEY": secret},
+            )
+        self.assertEqual(proc.returncode, 0, msg=proc.stderr + proc.stdout)
+        payload = json.loads(proc.stdout)
+        self.assertTrue(payload["ok"])
+        checks = {c["name"]: c["status"] for c in payload["results"][0]["checks"]}
+        self.assertEqual(len(checks), 10)
+        for name, status in checks.items():
+            self.assertEqual(status, "PASS", msg=f"Expected {name} PASS, got {status}")
+
+    def test_llm_auth_with_cli_flag_overrides_env(self):
+        cli_secret = "cli-override-key-0123456789abcdef"
+        state = MockServerState(models=["jzaleski/medium"], expected_api_key=cli_secret)
+        with RunningMockServer(state) as srv:
+            proc = self._run_cli(
+                "medium",
+                "--url",
+                f"http://127.0.0.1:{srv.port}/v1",
+                "--api-key",
+                cli_secret,
+                "--json",
+                env_overrides={"JZALESKI_AI_TOOLS_API_KEY": "wrong-env-key-0000000000000000"},
+            )
+        self.assertEqual(proc.returncode, 0, msg=proc.stderr + proc.stdout)
+        payload = json.loads(proc.stdout)
+        self.assertTrue(payload["ok"])
+        checks = {c["name"]: c["status"] for c in payload["results"][0]["checks"]}
+        self.assertEqual(len(checks), 10)
+        for name, status in checks.items():
+            self.assertEqual(status, "PASS", msg=f"Expected {name} PASS, got {status}")
+
+    def test_llm_auth_missing_or_wrong_key_fails(self):
+        secret = "expected-secret-key-1234567890abcd"
+        state = MockServerState(models=["jzaleski/medium"], expected_api_key=secret)
+        with RunningMockServer(state) as srv:
+            proc_missing = self._run_cli(
+                "medium",
+                "--url",
+                f"http://127.0.0.1:{srv.port}/v1",
+                "--json",
+            )
+            proc_wrong = self._run_cli(
+                "medium",
+                "--url",
+                f"http://127.0.0.1:{srv.port}/v1",
+                "--api-key",
+                "wrong-secret-key",
+                "--json",
+            )
+        self.assertNotEqual(proc_missing.returncode, 0)
+        missing_payload = json.loads(proc_missing.stdout)
+        self.assertFalse(missing_payload["ok"])
+        for chk in missing_payload["results"][0]["checks"]:
+            self.assertEqual(chk["status"], "FAIL", msg=f"Expected {chk['name']} FAIL")
+            self.assertIn("HTTP 401", chk["detail"])
+
+        self.assertNotEqual(proc_wrong.returncode, 0)
+        wrong_payload = json.loads(proc_wrong.stdout)
+        self.assertFalse(wrong_payload["ok"])
+        for chk in wrong_payload["results"][0]["checks"]:
+            self.assertEqual(chk["status"], "FAIL", msg=f"Expected {chk['name']} FAIL")
+            self.assertIn("HTTP 401", chk["detail"])
+
+    def test_transcription_auth_with_env_var(self):
+        secret = "trans-secret-key-0123456789abcdef"
+        state = MockServerState(
+            models=[],
+            transcription_model="turbo",
+            expected_api_key=secret,
+        )
+        with RunningMockServer(state) as srv:
+            proc_ok = self._run_cli(
+                "transcription",
+                "--url",
+                f"http://127.0.0.1:{srv.port}",
+                "--json",
+                env_overrides={"JZALESKI_AI_TOOLS_API_KEY": secret},
+            )
+            proc_missing = self._run_cli(
+                "transcription",
+                "--url",
+                f"http://127.0.0.1:{srv.port}",
+                "--json",
+            )
+        self.assertEqual(proc_ok.returncode, 0, msg=proc_ok.stderr + proc_ok.stdout)
+        ok_payload = json.loads(proc_ok.stdout)
+        self.assertTrue(ok_payload["ok"])
+        ok_checks = {c["name"]: c["status"] for c in ok_payload["results"][0]["checks"]}
+        self.assertEqual(
+            ok_checks,
+            {"health": "PASS", "models": "PASS", "transcriptions": "PASS"},
+        )
+
+        self.assertNotEqual(proc_missing.returncode, 0)
+        missing_payload = json.loads(proc_missing.stdout)
+        self.assertFalse(missing_payload["ok"])
+        missing_checks = {c["name"]: c for c in missing_payload["results"][0]["checks"]}
+        self.assertEqual(missing_checks["health"]["status"], "PASS")
+        self.assertEqual(missing_checks["models"]["status"], "FAIL")
+        self.assertIn("HTTP 401", missing_checks["models"]["detail"])
+        self.assertEqual(missing_checks["transcriptions"]["status"], "FAIL")
+        self.assertIn("HTTP 401", missing_checks["transcriptions"]["detail"])
 
 
 if __name__ == "__main__":
