@@ -19,7 +19,7 @@ if [ -e "$HOME/.jzaleskirc" ] || [ -e "${repo_root}/home/.jzaleskirc" ]; then
     fi
 
     if ! grep "source \$HOME/.jzaleskirc" "$shell_init_script" > /dev/null 2>&1; then
-      echo -e "\n# _jzaleski_ specific initialization\n[[ -e \"\$HOME/.jzaleskirc\" ]] && JZALESKI_BASE_PATH=\$PATH source \$HOME/.jzaleskirc;" >> "$shell_init_script";
+      echo -e "\n# _jzaleski_ specific initialization\nif [ -e \"\$HOME/.jzaleskirc\" ]; then\n  JZALESKI_BASE_PATH=\"\$PATH\" source \$HOME/.jzaleskirc;\nfi" >> "$shell_init_script";
     fi
   done
 fi

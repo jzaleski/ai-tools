@@ -12,3 +12,5 @@ norehash_file="$HOME/.norehash";
 if [ ! -e "$norehash_file" ] && which pyenv > /dev/null 2>&1; then
   pyenv rehash;
 fi
+
+return 0 2>/dev/null || :;

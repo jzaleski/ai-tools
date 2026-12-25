@@ -17,3 +17,5 @@ if [ -d "/usr/local/cuda" ]; then
   export CUDA_HOME="${CUDA_HOME:-"/usr/local/cuda"}";
   export CUDA_PATH="${CUDA_PATH:-"/usr/local/cuda"}";
 fi
+
+return 0 2>/dev/null || :;
