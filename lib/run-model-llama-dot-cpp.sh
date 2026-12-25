@@ -16,6 +16,7 @@ run_llama_dot_cpp_backend() {
   local mtp_hf_filename="";
 
   profile_apply_llama_defaults;
+  threads="${threads:-8}";
 
   local using_default_gguf="false";
   if [[ -z "${model}" ]]; then

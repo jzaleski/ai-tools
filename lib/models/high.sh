@@ -96,20 +96,21 @@ profile_apply_llama_defaults() {
   case "${active_family}" in
     glm)
       port="${port:-${PROFILE_DEFAULT_PORT}}";
+      threads="${threads:-24}";
       temp="${temp:-1.0}";
       top_p="${top_p:-0.95}";
       top_k="${top_k:--1}";
       min_p="${min_p:-0.0}";
       repeat_penalty="${repeat_penalty:-1.0}";
       batch_size="${batch_size:-2048}";
-      ubatch_size="${ubatch_size:-512}";
+      ubatch_size="${ubatch_size:-2048}";
       cache_type_k="${cache_type_k:-f16}";
       cache_type_v="${cache_type_v:-f16}";
       lazy_mode="${lazy_mode:-off}";
       fit_mode="${fit_mode:-off}";
       reasoning="${reasoning:-on}";
       reasoning_effort="${reasoning_effort:-high}";
-      speculative="${speculative:-false}";
+      speculative="${speculative:-true}";
       spec_type="${spec_type:-draft-mtp}";
       draft_max="${draft_max:-2}";
       mmproj_required="${mmproj_required:-true}";
@@ -122,13 +123,14 @@ profile_apply_llama_defaults() {
       ;;
     deepseek)
       port="${port:-${PROFILE_DEFAULT_PORT}}";
+      threads="${threads:-24}";
       temp="${temp:-1.0}";
       top_p="${top_p:-1.0}";
       top_k="${top_k:-0}";
       min_p="${min_p:-0.0}";
       repeat_penalty="${repeat_penalty:-1.0}";
       batch_size="${batch_size:-2048}";
-      ubatch_size="${ubatch_size:-512}";
+      ubatch_size="${ubatch_size:-2048}";
       cache_type_k="${cache_type_k:-f16}";
       cache_type_v="${cache_type_v:-f16}";
       lazy_mode="${lazy_mode:-on}";

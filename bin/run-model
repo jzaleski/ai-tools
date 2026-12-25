@@ -129,7 +129,7 @@ Options:
   -m, --model <path|name>           Override model path/repo or Whisper model (default: turbo or MODEL)
   -c, --ctx-size <size>             Context window size in tokens (default: 65536 or CTX_SIZE)
   -ngl, --n-gpu-layers <n>          Number of layers to offload to GPU (default: -1 or N_GPU_LAYERS)
-  -t, --threads <n>                 Number of CPU threads to use (default: 8 or THREADS)
+  -t, --threads <n>                 Number of CPU threads to use (default: 24 for high, 8 otherwise, or THREADS)
   --temp <temp>                     Sampling temperature (profile default)
   --top-k <k>                       Top-k sampling threshold (profile default)
   --top-p <p>                       Top-p sampling threshold (profile default)
@@ -177,7 +177,7 @@ model="${MODEL:-""}";
 model_cli="";
 ctx_size="${CTX_SIZE:-"65536"}";
 n_gpu_layers="${N_GPU_LAYERS:-"-1"}";
-threads="${THREADS:-"8"}";
+threads="${THREADS:-""}";
 temp="";
 top_k="";
 top_p="";

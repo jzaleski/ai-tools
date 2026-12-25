@@ -673,6 +673,8 @@ assert_contains "${output}" "GLM-5.3-Flash-UD-Q4_K_XL.mmproj" "Uses per-tag self
 assert_contains "${output}" "--alias jzaleski/high" "Uses alias jzaleski/high";
 assert_contains "${output}" "--port 8080" "Uses default port 8080";
 assert_contains "${output}" "--ctx-size 65536" "Uses default ctx-size 65536";
+assert_contains "${output}" "--threads 24" "Uses 24 threads by default for high";
+assert_contains "${output}" "--ubatch-size 2048" "Uses 2048 ubatch-size by default for high";
 assert_contains "${output}" "--cache-type-k f16" "Uses f16 K cache";
 assert_contains "${output}" "--cache-type-v f16" "Uses f16 V cache";
 assert_contains "${output}" "--temp 1.0" "Uses temp 1.0";
@@ -680,7 +682,8 @@ assert_contains "${output}" "--top-p 0.95" "Uses top-p 0.95";
 assert_contains "${output}" "--reasoning on" "Enables reasoning";
 assert_contains "${output}" "--reasoning-effort high" "Sets reasoning-effort high";
 assert_contains "${output}" '--chat-template-kwargs {"reasoning_effort":"high"}' "Sets reasoning_effort kwargs";
-assert_not_contains "${output}" "--spec-type" "Omits --spec-type by default";
+assert_contains "${output}" "--spec-type draft-mtp" "Enables draft-mtp speculative decoding by default for glm";
+assert_contains "${output}" "--spec-draft-n-max 2" "Sets spec-draft-n-max to 2 by default for glm";
 
 # Test 30b: high quantization shard mapping (-q 2, 3, 5, 6, 8)
 echo "Test 30b: bin/run-model high quantization shard mapping";
@@ -738,15 +741,15 @@ assert_contains "${output}" "mmproj-BF16.gguf" "Includes mmproj-BF16.gguf downlo
 assert_contains "${output}" "GLM-5.3-Flash-UD-Q4_K_XL.mmproj" "Saves mmproj under per-tag name";
 assert_not_contains "${output}" "llama-server" "Does not print llama-server in --download-only mode";
 
-# Test 30d: --high --speculative --no-reasoning --dry-run
-echo "Test 30d: bin/run-model --high --speculative --no-reasoning --dry-run";
+# Test 30d: --high --no-speculative --no-reasoning -t 8 --dry-run
+echo "Test 30d: bin/run-model --high --no-speculative --no-reasoning -t 8 --dry-run";
 set +e;
-output=$("${RUN_MODEL}" --high --speculative --no-reasoning --dry-run 2>&1);
+output=$("${RUN_MODEL}" --high --no-speculative --no-reasoning -t 8 --dry-run 2>&1);
 status=$?;
 set -e;
 assert_exit_code 0 "${status}" "Exits with code 0";
-assert_contains "${output}" "--spec-type draft-mtp" "Enables draft-mtp speculative decoding";
-assert_contains "${output}" "--spec-draft-n-max 2" "Sets spec-draft-n-max to 2";
+assert_not_contains "${output}" "--spec-type" "Omits --spec-type when --no-speculative";
+assert_contains "${output}" "--threads 8" "Allows -t 8 override on high";
 assert_contains "${output}" "--reasoning off" "Disables reasoning";
 assert_not_contains "${output}" "reasoning_effort" "Omits reasoning_effort when --no-reasoning";
 
@@ -841,6 +844,8 @@ assert_contains "${output}" "unsloth/DeepSeek-V4.1-Flash-1214-GGUF/UD-Q4_K_XL/De
 assert_contains "${output}" "DeepSeek-V4.1-Flash-1214-UD-Q4_K_XL.mmproj" "Uses per-tag self-contained mmproj";
 assert_contains "${output}" "--alias jzaleski/high" "Uses alias jzaleski/high";
 assert_contains "${output}" "--ctx-size 65536" "Uses default ctx-size 65536";
+assert_contains "${output}" "--threads 24" "Uses 24 threads by default for deepseek";
+assert_contains "${output}" "--ubatch-size 2048" "Uses 2048 ubatch-size by default for deepseek";
 assert_contains "${output}" "--lazy-mode on" "Enables lazy-mode for Engram";
 assert_contains "${output}" "--override-tensor per_layer_token_embd.weight=CPU" "Pins per_layer_token_embd.weight to CPU";
 assert_contains "${output}" "--temp 1.0" "Uses temp 1.0";
