@@ -9,6 +9,7 @@ import argparse
 from email.parser import BytesParser
 import email.policy
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import hmac
 import json
 import os
 import selectors
@@ -34,6 +35,7 @@ model = None
 model_lock = threading.Lock()
 current_model_name = ""
 current_device = ""
+current_api_key = ""
 
 
 def get_default_device() -> str:
@@ -94,6 +96,11 @@ def parse_args():
         default=get_default_device(),
         help="Inference device (cuda, mps, cpu, etc.; default: auto or DEVICE)",
     )
+    parser.add_argument(
+        "--api-key",
+        default=os.getenv("JZALESKI_AI_TOOLS_API_KEY") or "",
+        help="Bearer API key for /v1/* endpoints (default: JZALESKI_AI_TOOLS_API_KEY)",
+    )
     args = parser.parse_args()
     args.device = resolve_device(args.device)
     return args
@@ -115,6 +122,15 @@ class WhisperRequestHandler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def _is_authorized(self) -> bool:
+        if not current_api_key:
+            return True
+        auth_header = self.headers.get("Authorization", "") if self.headers else ""
+        if not auth_header.startswith("Bearer "):
+            return False
+        token = auth_header[len("Bearer ") :]
+        return hmac.compare_digest(token, current_api_key)
+
     def do_GET(self):
         clean_path = self.path.split("?")[0]
         if clean_path in ("/health", "/", "/healthz"):
@@ -132,6 +148,9 @@ class WhisperRequestHandler(BaseHTTPRequestHandler):
                 },
             )
         elif clean_path in ("/v1/models", "/models"):
+            if not self._is_authorized():
+                self.send_json_response(401, {"error": "Unauthorized"})
+                return
             self.send_json_response(
                 200,
                 {
@@ -149,6 +168,9 @@ class WhisperRequestHandler(BaseHTTPRequestHandler):
             self.send_json_response(404, {"error": "Endpoint not found"})
 
     def do_POST(self):
+        if not self._is_authorized():
+            self.send_json_response(401, {"error": "Unauthorized"})
+            return
         clean_path = self.path.split("?")[0]
         if clean_path not in ("/v1/audio/transcriptions", "/audio/transcriptions"):
             self.send_json_response(404, {"error": f"Unknown endpoint: {clean_path}"})
@@ -434,11 +456,12 @@ class MultiHostThreadingHTTPServer(ThreadingHTTPServer):
 
 
 def main():
-    global model, current_model_name, current_device
+    global model, current_model_name, current_device, current_api_key
     args = parse_args()
 
     current_model_name = args.model
     current_device = resolve_device(args.device)
+    current_api_key = args.api_key
 
     print(
         f"Loading Whisper model '{current_model_name}' on device '{current_device}'..."
