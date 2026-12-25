@@ -9,8 +9,6 @@ INSTALL_DEPS="${REPO_ROOT}/bin/install-dependencies";
 BOOTSTRAP="${REPO_ROOT}/bin/bootstrap";
 REAL_PYTHON3="$(command -v python3 2>/dev/null || true)";
 
-unset JZALESKI_AI_TOOLS_API_KEY;
-
 TEST_TMP_DIR="$(cd "$(mktemp -d "${TMPDIR:-/tmp}/test-omlx.XXXXXX")" && pwd -P)";
 cleanup() {
   rm -rf "${TEST_TMP_DIR}";
@@ -582,16 +580,14 @@ set -e;
 assert_exit_code 1 "${status}" "Rejects --omlx on Darwin x86_64 with exit code 1";
 assert_contains "${output}" "arm64" "Intel macOS error mentions arm64";
 
-# Test 11: --dry-run output, auth redaction, --no-cache, and HOST="0.0.0.0,::"
-echo "Test 11: bin/run-model medium --omlx --dry-run and auth rules";
+# Test 11: --dry-run output, keyless loopback & non-loopback handling, --no-cache, and HOST="0.0.0.0,::"
+echo "Test 11: bin/run-model medium --omlx --dry-run and keyless bind rules";
 run_home="${TEST_TMP_DIR}/run-home";
 mkdir -p "${run_home}";
-secret_key="0123456789abcdef0123456789abcdef";
 
 set +e;
 output=$(
   HOME="${run_home}" OMLX_UNAME_S=Darwin OMLX_UNAME_M=arm64 \
-  JZALESKI_AI_TOOLS_API_KEY="${secret_key}" \
   "${RUN_MODEL}" medium --omlx --dry-run 2>&1
 );
 status=$?;
@@ -604,15 +600,25 @@ assert_contains "${output}" "--host 127.0.0.1" "Dry-run emits --host 127.0.0.1";
 assert_contains "${output}" "--port 8080" "Dry-run emits --port 8080";
 assert_contains "${output}" "--paged-ssd-cache-dir ${run_home}/.omlx/cache" "Dry-run emits --paged-ssd-cache-dir";
 assert_contains "${output}" "--hot-cache-max-size 25%" "Dry-run emits --hot-cache-max-size 25%";
-assert_contains "${output}" "--api-key [REDACTED]" "Dry-run redacts API key";
-assert_not_contains "${output}" "${secret_key}" "Dry-run never prints literal secret key";
+assert_not_contains "${output}" "--api-key" "Loopback dry-run omits --api-key";
 assert_not_exists "${run_home}/.omlx" "Dry-run does not create ~/.omlx";
+
+# 11a-bis: Loopback variants (localhost, [::1]) also omit --api-key
+set +e;
+output=$(
+  HOME="${run_home}" OMLX_UNAME_S=Darwin OMLX_UNAME_M=arm64 \
+  HOST="localhost, [::1]" \
+  "${RUN_MODEL}" medium --omlx --dry-run 2>&1
+);
+status=$?;
+set -e;
+assert_exit_code 0 "${status}" "Loopback HOST='localhost, [::1]' --dry-run exits with code 0";
+assert_not_contains "${output}" "--api-key" "Loopback list 'localhost, [::1]' omits --api-key";
 
 # 11b: --no-cache
 set +e;
 output=$(
   HOME="${run_home}" OMLX_UNAME_S=Darwin OMLX_UNAME_M=arm64 \
-  JZALESKI_AI_TOOLS_API_KEY="${secret_key}" \
   "${RUN_MODEL}" medium --omlx --no-cache --dry-run 2>&1
 );
 status=$?;
@@ -621,40 +627,80 @@ assert_exit_code 0 "${status}" "medium --omlx --no-cache --dry-run exits with co
 assert_contains "${output}" "--no-cache" "--no-cache emits --no-cache";
 assert_not_contains "${output}" "--paged-ssd-cache-dir" "--no-cache omits --paged-ssd-cache-dir";
 assert_not_contains "${output}" "--hot-cache-max-size" "--no-cache omits --hot-cache-max-size";
+assert_not_contains "${output}" "--api-key" "Loopback --no-cache omits --api-key";
 
-# 11c: HOST="0.0.0.0,::" with key vs without key vs --no-auth
+# 11c: Non-loopback dry-run emits --api-key [EPHEMERAL] without creating settings.json
 set +e;
 output=$(
   HOME="${run_home}" OMLX_UNAME_S=Darwin OMLX_UNAME_M=arm64 \
-  HOST="0.0.0.0,::" JZALESKI_AI_TOOLS_API_KEY="${secret_key}" \
+  HOST="0.0.0.0" \
   "${RUN_MODEL}" medium --omlx --dry-run 2>&1
 );
 status=$?;
 set -e;
-assert_exit_code 0 "${status}" "HOST=0.0.0.0,:: with JZALESKI_AI_TOOLS_API_KEY exits with code 0";
+assert_exit_code 0 "${status}" "HOST=0.0.0.0 --dry-run exits with code 0";
+assert_contains "${output}" "--host 0.0.0.0" "Dry-run emits --host 0.0.0.0";
+assert_contains "${output}" "--api-key [EPHEMERAL]" "HOST=0.0.0.0 dry-run emits --api-key [EPHEMERAL]";
+assert_not_exists "${run_home}/.omlx/settings.json" "HOST=0.0.0.0 dry-run does not create settings.json";
+
+set +e;
+output=$(
+  HOME="${run_home}" OMLX_UNAME_S=Darwin OMLX_UNAME_M=arm64 \
+  HOST="0.0.0.0,::" \
+  "${RUN_MODEL}" medium --omlx --dry-run 2>&1
+);
+status=$?;
+set -e;
+assert_exit_code 0 "${status}" "HOST=0.0.0.0,:: --dry-run exits with code 0";
 assert_contains "${output}" "--host 0.0.0.0,::" "Preserves dual-stack --host 0.0.0.0,:: for omlx";
+assert_contains "${output}" "--api-key [EPHEMERAL]" "HOST=0.0.0.0,:: dry-run emits --api-key [EPHEMERAL]";
+assert_not_exists "${run_home}/.omlx/settings.json" "HOST=0.0.0.0,:: dry-run does not create settings.json";
+
+# 11d: extra_args --host / -H override detection on dry-run
+set +e;
+output=$(
+  HOME="${run_home}" OMLX_UNAME_S=Darwin OMLX_UNAME_M=arm64 \
+  "${RUN_MODEL}" medium --omlx --dry-run -- --host 0.0.0.0 2>&1
+);
+status=$?;
+set -e;
+assert_exit_code 0 "${status}" "extra_args --host 0.0.0.0 --dry-run exits with code 0";
+assert_contains "${output}" "--api-key [EPHEMERAL]" "extra_args --host 0.0.0.0 triggers --api-key [EPHEMERAL]";
+assert_not_exists "${run_home}/.omlx/settings.json" "extra_args --host 0.0.0.0 dry-run does not create settings.json";
 
 set +e;
 output=$(
   HOME="${run_home}" OMLX_UNAME_S=Darwin OMLX_UNAME_M=arm64 \
-  HOST="0.0.0.0,::" JZALESKI_AI_TOOLS_API_KEY="" \
+  HOST="0.0.0.0" \
+  "${RUN_MODEL}" medium --omlx --dry-run -- --host 127.0.0.1 2>&1
+);
+status=$?;
+set -e;
+assert_exit_code 0 "${status}" "extra_args last-flag loopback override exits with code 0";
+assert_not_contains "${output}" "--api-key" "Last host flag --host 127.0.0.1 wins over HOST=0.0.0.0";
+
+# 11e: OMLX_API_KEY and extra_args --api-key suppress [EPHEMERAL]
+set +e;
+output=$(
+  HOME="${run_home}" OMLX_UNAME_S=Darwin OMLX_UNAME_M=arm64 \
+  HOST="0.0.0.0" OMLX_API_KEY="user-supplied-env-key" \
   "${RUN_MODEL}" medium --omlx --dry-run 2>&1
 );
 status=$?;
 set -e;
-assert_exit_code 1 "${status}" "HOST=0.0.0.0,:: without JZALESKI_AI_TOOLS_API_KEY exits with code 1";
-assert_contains "${output}" "JZALESKI_AI_TOOLS_API_KEY" "Error mentions JZALESKI_AI_TOOLS_API_KEY";
+assert_exit_code 0 "${status}" "HOST=0.0.0.0 with OMLX_API_KEY --dry-run exits with code 0";
+assert_not_contains "${output}" "[EPHEMERAL]" "OMLX_API_KEY suppresses --api-key [EPHEMERAL]";
 
 set +e;
 output=$(
   HOME="${run_home}" OMLX_UNAME_S=Darwin OMLX_UNAME_M=arm64 \
-  HOST="0.0.0.0,::" JZALESKI_AI_TOOLS_API_KEY="" \
-  "${RUN_MODEL}" medium --omlx --no-auth --dry-run 2>&1
+  HOST="0.0.0.0" \
+  "${RUN_MODEL}" medium --omlx --dry-run -- --api-key user-cli-key 2>&1
 );
 status=$?;
 set -e;
-assert_exit_code 1 "${status}" "HOST=0.0.0.0,:: with --no-auth exits with code 1 for omlx";
-assert_contains "${output}" "oMLX does not permit unauthenticated non-loopback binds" "Rejects --no-auth on non-loopback omlx bind";
+assert_exit_code 0 "${status}" "HOST=0.0.0.0 with extra_args --api-key --dry-run exits with code 0";
+assert_not_contains "${output}" "[EPHEMERAL]" "extra_args --api-key suppresses [EPHEMERAL]";
 
 # Test 12: Missing omlx binary remediation on live run
 echo "Test 12: bin/run-model medium --omlx missing binary remediation";
@@ -696,6 +742,19 @@ status=$?;
 set -e;
 assert_exit_code 1 "${status}" "Rejects local -m path with --download-only";
 assert_contains "${output}" "--download-only" "Local path --download-only error mentions --download-only";
+
+# 13b: HF repo ID path traversal / invalid segment rejection (CWE-22)
+for bad_repo in "org/../../etc" "org/.." "org/." "single-segment" "org/repo/extra"; do
+  set +e;
+  output=$(
+    HOME="${run_home}" MODELS_DIR="${dl_models_dir}" HF_BIN="hf" \
+    OMLX_UNAME_S=Darwin OMLX_UNAME_M=arm64 \
+    "${RUN_MODEL}" medium --omlx -m "${bad_repo}" --download-only --dry-run 2>&1
+  );
+  status=$?;
+  set -e;
+  assert_exit_code 1 "${status}" "Rejects invalid HF repo ID '${bad_repo}' with exit code 1";
+done
 
 # Test 14: Live stubbed omlx run, symlink staging, model_settings.json, idempotency, backup, invalid JSON
 echo "Test 14: Live stubbed omlx run, staging symlinks, and model_settings.json";
@@ -751,7 +810,6 @@ set +e;
 output=$(
   HOME="${live_home}" MODELS_DIR="${live_models_dir}" \
   OMLX_BIN="${stub_omlx_bin}" OMLX_UNAME_S=Darwin OMLX_UNAME_M=arm64 \
-  JZALESKI_AI_TOOLS_API_KEY="${secret_key}" \
   "${RUN_MODEL}" medium --omlx -- --headless 2>&1
 );
 status=$?;
@@ -759,7 +817,9 @@ set -e;
 assert_exit_code 0 "${status}" "Stubbed live omlx run exits with code 0";
 
 omlx_invoked="$(cat "${omlx_stub_log}")";
-assert_contains "${omlx_invoked}" "serve --base-path ${live_omlx_home} --model-dir ${live_omlx_home}/run-model-dir --host 127.0.0.1 --port 8080 --paged-ssd-cache-dir ${live_omlx_home}/cache --hot-cache-max-size 25% --api-key ${secret_key} --headless" "Invokes omlx serve with expected flags, raw API key, and extra args";
+assert_contains "${omlx_invoked}" "serve --base-path ${live_omlx_home} --model-dir ${live_omlx_home}/run-model-dir --host 127.0.0.1 --port 8080 --paged-ssd-cache-dir ${live_omlx_home}/cache --hot-cache-max-size 25% --headless" "Invokes omlx serve with expected flags and extra args on loopback";
+assert_not_contains "${omlx_invoked}" "--api-key" "Loopback live run omits --api-key";
+assert_not_exists "${live_omlx_home}/settings.json" "Loopback live run does not create settings.json";
 
 assert_not_exists "${live_omlx_home}/run-model-dir/stale-model" "Removes stale symlink in run-model-dir";
 assert_exists "${live_omlx_home}/models/user-kept/KEEP_ME" "Preserves user-managed ~/.omlx/models directory";
@@ -815,7 +875,6 @@ set +e;
 output=$(
   HOME="${live_home}" MODELS_DIR="${live_models_dir}" \
   OMLX_BIN="${stub_omlx_bin}" OMLX_UNAME_S=Darwin OMLX_UNAME_M=arm64 \
-  JZALESKI_AI_TOOLS_API_KEY="${secret_key}" \
   "${RUN_MODEL}" medium --omlx 2>&1
 );
 status=$?;
@@ -835,7 +894,6 @@ set +e;
 output=$(
   HOME="${live_home}" MODELS_DIR="${live_models_dir}" \
   OMLX_BIN="${stub_omlx_bin}" OMLX_UNAME_S=Darwin OMLX_UNAME_M=arm64 \
-  JZALESKI_AI_TOOLS_API_KEY="${secret_key}" \
   "${RUN_MODEL}" medium --omlx --thinking-budget 8192 --no-speculative 2>&1
 );
 status=$?;
@@ -877,7 +935,6 @@ set +e;
 output=$(
   HOME="${live_home}" MODELS_DIR="${live_models_dir}" \
   OMLX_BIN="${stub_omlx_bin}" OMLX_UNAME_S=Darwin OMLX_UNAME_M=arm64 \
-  JZALESKI_AI_TOOLS_API_KEY="${secret_key}" \
   "${RUN_MODEL}" medium --omlx -m "${local_model_dir}" --no-reasoning 2>&1
 );
 status=$?;
@@ -914,7 +971,6 @@ set +e;
 output=$(
   HOME="${live_home}" MODELS_DIR="${live_models_dir}" \
   OMLX_BIN="${stub_omlx_bin}" OMLX_UNAME_S=Darwin OMLX_UNAME_M=arm64 \
-  JZALESKI_AI_TOOLS_API_KEY="${secret_key}" \
   "${RUN_MODEL}" medium --omlx 2>&1
 );
 status=$?;
@@ -928,6 +984,265 @@ if [[ -z "${stub_log_after_fail}" ]]; then
   PASSED=$((PASSED + 1));
 else
   echo "  [FAIL] Expected omlx serve not to run on invalid model_settings.json";
+  FAILED=$((FAILED + 1));
+fi
+
+# 14f: Relative local model paths (-m ./my-local-model, -m .) & relative MODELS_DIR canonicalize to absolute symlinks
+rel_home="${TEST_TMP_DIR}/rel-home";
+rel_local_model="${TEST_TMP_DIR}/my-local-model";
+rel_dot_model="${TEST_TMP_DIR}/dot-local-model";
+mkdir -p "${rel_home}" "${rel_local_model}" "${rel_dot_model}";
+
+set +e;
+output=$(
+  cd "${TEST_TMP_DIR}" && \
+  HOME="${rel_home}" OMLX_BIN="${stub_omlx_bin}" OMLX_UNAME_S=Darwin OMLX_UNAME_M=arm64 \
+  "${RUN_MODEL}" medium --omlx -m ./my-local-model 2>&1
+);
+status=$?;
+set -e;
+assert_exit_code 0 "${status}" "Relative -m ./my-local-model exits with code 0";
+rel_link="${rel_home}/.omlx/run-model-dir/my-local-model";
+assert_exists "${rel_link}" "Stages symlink for relative -m ./my-local-model";
+rel_target="$(readlink "${rel_link}" 2>/dev/null || echo "")";
+if [[ "${rel_target}" == /* && "${rel_target}" == "${rel_local_model}" ]]; then
+  echo "  [PASS] Relative -m ./my-local-model symlink resolves to absolute real path (${rel_target})";
+  PASSED=$((PASSED + 1));
+else
+  echo "  [FAIL] Expected absolute symlink -> '${rel_local_model}', got '${rel_target}'";
+  FAILED=$((FAILED + 1));
+fi
+
+set +e;
+output=$(
+  cd "${rel_dot_model}" && \
+  HOME="${rel_home}" OMLX_BIN="${stub_omlx_bin}" OMLX_UNAME_S=Darwin OMLX_UNAME_M=arm64 \
+  "${RUN_MODEL}" medium --omlx -m . 2>&1
+);
+status=$?;
+set -e;
+assert_exit_code 0 "${status}" "Relative -m . exits with code 0";
+dot_link="${rel_home}/.omlx/run-model-dir/dot-local-model";
+assert_exists "${dot_link}" "Stages symlink named after canonical dir for -m .";
+dot_target="$(readlink "${dot_link}" 2>/dev/null || echo "")";
+if [[ "${dot_target}" == /* && "${dot_target}" == "${rel_dot_model}" ]]; then
+  echo "  [PASS] Relative -m . symlink resolves to absolute real path (${dot_target})";
+  PASSED=$((PASSED + 1));
+else
+  echo "  [FAIL] Expected absolute symlink -> '${rel_dot_model}', got '${dot_target}'";
+  FAILED=$((FAILED + 1));
+fi
+
+# Relative MODELS_DIR for HF model also produces an absolute symlink
+rel_models_sub="rel-models-dir";
+mkdir -p "${TEST_TMP_DIR}/${rel_models_sub}/mlx-community/Qwen4-35B-A3B-oQ4e-mtp";
+touch "${TEST_TMP_DIR}/${rel_models_sub}/mlx-community/Qwen4-35B-A3B-oQ4e-mtp/.download-complete";
+set +e;
+output=$(
+  cd "${TEST_TMP_DIR}" && \
+  HOME="${rel_home}" MODELS_DIR="${rel_models_sub}" \
+  OMLX_BIN="${stub_omlx_bin}" OMLX_UNAME_S=Darwin OMLX_UNAME_M=arm64 \
+  "${RUN_MODEL}" medium --omlx 2>&1
+);
+status=$?;
+set -e;
+assert_exit_code 0 "${status}" "Relative MODELS_DIR HF model run exits with code 0";
+rel_hf_link="${rel_home}/.omlx/run-model-dir/Qwen4-35B-A3B-oQ4e-mtp";
+rel_hf_target="$(readlink "${rel_hf_link}" 2>/dev/null || echo "")";
+expected_rel_hf_target="${TEST_TMP_DIR}/${rel_models_sub}/mlx-community/Qwen4-35B-A3B-oQ4e-mtp";
+if [[ "${rel_hf_target}" == /* && "${rel_hf_target}" == "${expected_rel_hf_target}" ]]; then
+  echo "  [PASS] Relative MODELS_DIR symlink resolves to absolute real path (${rel_hf_target})";
+  PASSED=$((PASSED + 1));
+else
+  echo "  [FAIL] Expected absolute symlink -> '${expected_rel_hf_target}', got '${rel_hf_target}'";
+  FAILED=$((FAILED + 1));
+fi
+
+# 14g: Live non-loopback run updates settings.json (preserving keys, backing up on change) & passes 64-char hex ephemeral --api-key
+lan_home="${TEST_TMP_DIR}/lan-home";
+lan_omlx_home="${lan_home}/.omlx";
+mkdir -p "${lan_omlx_home}";
+cat > "${lan_omlx_home}/settings.json" <<'EOF'
+{
+  "ui": {
+    "theme": "dark"
+  },
+  "auth": {
+    "custom_flag": true
+  }
+}
+EOF
+
+: > "${omlx_stub_log}";
+set +e;
+output=$(
+  HOME="${lan_home}" MODELS_DIR="${live_models_dir}" \
+  OMLX_BIN="${stub_omlx_bin}" OMLX_UNAME_S=Darwin OMLX_UNAME_M=arm64 \
+  HOST="0.0.0.0,::" \
+  "${RUN_MODEL}" medium --omlx 2>&1
+);
+status=$?;
+set -e;
+assert_exit_code 0 "${status}" "Non-loopback live omlx run exits with code 0";
+
+lan_invoked="$(cat "${omlx_stub_log}")";
+if echo "${lan_invoked}" | grep -qE -- '--api-key [0-9a-f]{64}'; then
+  echo "  [PASS] Non-loopback live run passes 64-char hex ephemeral --api-key";
+  PASSED=$((PASSED + 1));
+else
+  echo "  [FAIL] Expected 64-char hex --api-key in stub args, got: '${lan_invoked}'";
+  FAILED=$((FAILED + 1));
+fi
+
+lan_bak_count="$(find "${lan_omlx_home}" -maxdepth 1 -name 'settings.json.bak.*' | wc -l | tr -d ' ')";
+if [[ "${lan_bak_count}" -ge 1 ]]; then
+  echo "  [PASS] Updating existing settings.json creates timestamped backup";
+  PASSED=$((PASSED + 1));
+else
+  echo "  [FAIL] Expected settings.json.bak.* when settings.json changed";
+  FAILED=$((FAILED + 1));
+fi
+
+set +e;
+"${REAL_PYTHON3}" - "${lan_omlx_home}/settings.json" <<'PYEOF'
+import json
+import sys
+
+with open(sys.argv[1], "r", encoding="utf-8") as f:
+    data = json.load(f)
+
+assert data["ui"] == {"theme": "dark"}, data
+assert data["auth"]["custom_flag"] is True, data
+assert data["auth"]["skip_api_key_verification"] is False, data
+assert data["auth"]["allow_unauthenticated_inference"] is True, data
+assert "api_key" not in data["auth"], data
+PYEOF
+py_status=$?;
+set -e;
+assert_exit_code 0 "${py_status}" "settings.json enables allow_unauthenticated_inference, disables skip_api_key_verification, preserves existing keys";
+
+# 14h: Idempotent second non-loopback run creates NO new settings.json.bak.*
+rm -f "${lan_omlx_home}"/settings.json.bak.*;
+: > "${omlx_stub_log}";
+set +e;
+output=$(
+  HOME="${lan_home}" MODELS_DIR="${live_models_dir}" \
+  OMLX_BIN="${stub_omlx_bin}" OMLX_UNAME_S=Darwin OMLX_UNAME_M=arm64 \
+  HOST="0.0.0.0" \
+  "${RUN_MODEL}" medium --omlx 2>&1
+);
+status=$?;
+set -e;
+assert_exit_code 0 "${status}" "Idempotent second non-loopback run exits with code 0";
+lan_bak_count="$(find "${lan_omlx_home}" -maxdepth 1 -name 'settings.json.bak.*' | wc -l | tr -d ' ')";
+if [[ "${lan_bak_count}" == "0" ]]; then
+  echo "  [PASS] Idempotent non-loopback run creates no settings.json backup";
+  PASSED=$((PASSED + 1));
+else
+  echo "  [FAIL] Expected 0 settings.json backups on idempotent run, found ${lan_bak_count}";
+  FAILED=$((FAILED + 1));
+fi
+
+# 14i: Live non-loopback via extra_args -- --host 0.0.0.0 (from fresh home without pre-existing settings.json)
+lan_extra_home="${TEST_TMP_DIR}/lan-extra-home";
+mkdir -p "${lan_extra_home}";
+: > "${omlx_stub_log}";
+set +e;
+output=$(
+  HOME="${lan_extra_home}" MODELS_DIR="${live_models_dir}" \
+  OMLX_BIN="${stub_omlx_bin}" OMLX_UNAME_S=Darwin OMLX_UNAME_M=arm64 \
+  "${RUN_MODEL}" medium --omlx -- --host 0.0.0.0 2>&1
+);
+status=$?;
+set -e;
+assert_exit_code 0 "${status}" "Live run with extra_args --host 0.0.0.0 exits with code 0";
+lan_extra_invoked="$(cat "${omlx_stub_log}")";
+if echo "${lan_extra_invoked}" | grep -qE -- '--api-key [0-9a-f]{64}'; then
+  echo "  [PASS] extra_args --host 0.0.0.0 passes 64-char hex ephemeral --api-key";
+  PASSED=$((PASSED + 1));
+else
+  echo "  [FAIL] Expected 64-char hex --api-key for extra_args --host 0.0.0.0, got: '${lan_extra_invoked}'";
+  FAILED=$((FAILED + 1));
+fi
+assert_exists "${lan_extra_home}/.omlx/settings.json" "Creates settings.json when extra_args specifies non-loopback --host";
+
+# 14j: Existing settings.json auth.api_key and OMLX_API_KEY suppress ephemeral --api-key
+cat > "${lan_omlx_home}/settings.json" <<'EOF'
+{
+  "auth": {
+    "api_key": "existing-settings-key",
+    "skip_api_key_verification": true,
+    "allow_unauthenticated_inference": false
+  }
+}
+EOF
+: > "${omlx_stub_log}";
+set +e;
+output=$(
+  HOME="${lan_home}" MODELS_DIR="${live_models_dir}" \
+  OMLX_BIN="${stub_omlx_bin}" OMLX_UNAME_S=Darwin OMLX_UNAME_M=arm64 \
+  HOST="0.0.0.0" \
+  "${RUN_MODEL}" medium --omlx 2>&1
+);
+status=$?;
+set -e;
+assert_exit_code 0 "${status}" "Non-loopback run with existing auth.api_key in settings.json exits with code 0";
+lan_existing_key_invoked="$(cat "${omlx_stub_log}")";
+assert_not_contains "${lan_existing_key_invoked}" "--api-key" "Existing settings.json auth.api_key omits ephemeral --api-key";
+
+set +e;
+"${REAL_PYTHON3}" - "${lan_omlx_home}/settings.json" <<'PYEOF'
+import json
+import sys
+
+with open(sys.argv[1], "r", encoding="utf-8") as f:
+    data = json.load(f)
+
+assert data["auth"]["api_key"] == "existing-settings-key", data
+assert data["auth"]["skip_api_key_verification"] is False, data
+assert data["auth"]["allow_unauthenticated_inference"] is True, data
+PYEOF
+py_status=$?;
+set -e;
+assert_exit_code 0 "${py_status}" "Preserves existing auth.api_key while enforcing allow_unauthenticated_inference and skip_api_key_verification";
+
+# OMLX_API_KEY env var on fresh non-loopback home also suppresses ephemeral --api-key
+: > "${omlx_stub_log}";
+rm -f "${lan_extra_home}/.omlx/settings.json";
+set +e;
+output=$(
+  HOME="${lan_extra_home}" MODELS_DIR="${live_models_dir}" \
+  OMLX_BIN="${stub_omlx_bin}" OMLX_UNAME_S=Darwin OMLX_UNAME_M=arm64 \
+  HOST="0.0.0.0" OMLX_API_KEY="user-env-key" \
+  "${RUN_MODEL}" medium --omlx 2>&1
+);
+status=$?;
+set -e;
+assert_exit_code 0 "${status}" "Non-loopback run with OMLX_API_KEY exits with code 0";
+lan_env_key_invoked="$(cat "${omlx_stub_log}")";
+assert_not_contains "${lan_env_key_invoked}" "--api-key" "OMLX_API_KEY omits ephemeral --api-key";
+
+# 14k: Invalid JSON in settings.json on non-loopback live run fails fast without overwriting or launching omlx
+echo "{ invalid settings json" > "${lan_omlx_home}/settings.json";
+: > "${omlx_stub_log}";
+set +e;
+output=$(
+  HOME="${lan_home}" MODELS_DIR="${live_models_dir}" \
+  OMLX_BIN="${stub_omlx_bin}" OMLX_UNAME_S=Darwin OMLX_UNAME_M=arm64 \
+  HOST="0.0.0.0" \
+  "${RUN_MODEL}" medium --omlx 2>&1
+);
+status=$?;
+set -e;
+assert_exit_code 1 "${status}" "Invalid JSON settings.json fails fast with exit code 1";
+invalid_settings_preserved="$(cat "${lan_omlx_home}/settings.json")";
+assert_contains "${invalid_settings_preserved}" "{ invalid settings json" "Invalid settings.json is not overwritten";
+stub_log_after_settings_fail="$(cat "${omlx_stub_log}")";
+if [[ -z "${stub_log_after_settings_fail}" ]]; then
+  echo "  [PASS] Does not launch omlx serve when settings.json is invalid";
+  PASSED=$((PASSED + 1));
+else
+  echo "  [FAIL] Expected omlx serve not to run on invalid settings.json";
   FAILED=$((FAILED + 1));
 fi
 
@@ -977,7 +1292,6 @@ set +e;
 output=$(
   env -u OMLX_HOME -u OMLX_MODEL_DIR -u OMLX_CACHE_DIR -u VLLM_CHAT_TEMPLATE \
   HOME="${coexist_home}" MODELS_DIR="${coexist_models_dir}" \
-  JZALESKI_AI_TOOLS_API_KEY="${secret_key}" \
   "${RUN_MODEL}" medium -p 8080 --dry-run 2>&1
 );
 status=$?;
@@ -988,8 +1302,7 @@ assert_contains "${output}" "--port 8080" "Coexistence llama.cpp uses port 8080"
 assert_contains "${output}" "--alias jzaleski/medium" "Coexistence llama.cpp uses alias jzaleski/medium";
 assert_contains "${output}" "--model ${coexist_gguf_dir}/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf" "Coexistence llama.cpp resolves shared GGUF shard 1";
 assert_contains "${output}" "--mmproj ${coexist_gguf_dir}/Qwen4-35B-A3B-UD-Q4_K_XL.mmproj" "Coexistence llama.cpp resolves shared mmproj";
-assert_contains "${output}" "--api-key [REDACTED]" "Coexistence llama.cpp redacts API key";
-assert_not_contains "${output}" "${secret_key}" "Coexistence llama.cpp never prints literal secret key";
+assert_not_contains "${output}" "--api-key" "Coexistence llama.cpp runs keylessly without --api-key";
 
 # 15b: vLLM dry-run on port 8081
 set +e;
@@ -997,7 +1310,6 @@ output=$(
   env -u OMLX_HOME -u OMLX_MODEL_DIR -u OMLX_CACHE_DIR -u VLLM_CHAT_TEMPLATE \
   HOME="${coexist_home}" MODELS_DIR="${coexist_models_dir}" \
   OMLX_UNAME_S=Darwin OMLX_UNAME_M=arm64 VLLM_UNAME_S=Darwin VLLM_UNAME_M=arm64 \
-  JZALESKI_AI_TOOLS_API_KEY="${secret_key}" \
   "${RUN_MODEL}" medium --vllm -p 8081 --dry-run 2>&1
 );
 status=$?;
@@ -1007,8 +1319,7 @@ assert_contains "${output}" "vllm serve" "Coexistence vLLM resolves vllm serve";
 assert_contains "${output}" "--port 8081" "Coexistence vLLM uses port 8081";
 assert_contains "${output}" "--served-model-name jzaleski/medium" "Coexistence vLLM uses --served-model-name jzaleski/medium";
 assert_contains "${output}" "--chat-template ${coexist_mlx_dir}/tokenizer-compat/chat_template.jinja" "Coexistence vLLM uses tokenizer-compat/chat_template.jinja";
-assert_contains "${output}" "--api-key [REDACTED]" "Coexistence vLLM redacts API key";
-assert_not_contains "${output}" "${secret_key}" "Coexistence vLLM never prints literal secret key";
+assert_not_contains "${output}" "--api-key" "Coexistence vLLM runs keylessly without --api-key";
 
 # 15c: oMLX dry-run on port 8082
 set +e;
@@ -1016,7 +1327,6 @@ output=$(
   env -u OMLX_HOME -u OMLX_MODEL_DIR -u OMLX_CACHE_DIR -u VLLM_CHAT_TEMPLATE \
   HOME="${coexist_home}" MODELS_DIR="${coexist_models_dir}" \
   OMLX_UNAME_S=Darwin OMLX_UNAME_M=arm64 \
-  JZALESKI_AI_TOOLS_API_KEY="${secret_key}" \
   "${RUN_MODEL}" medium --omlx -p 8082 --dry-run 2>&1
 );
 status=$?;
@@ -1026,8 +1336,7 @@ assert_contains "${output}" "omlx serve" "Coexistence oMLX resolves omlx serve";
 assert_contains "${output}" "--port 8082" "Coexistence oMLX uses port 8082";
 assert_contains "${output}" "--base-path ${coexist_home}/.omlx" "Coexistence oMLX uses --base-path";
 assert_contains "${output}" "--model-dir ${coexist_home}/.omlx/run-model-dir" "Coexistence oMLX uses --model-dir";
-assert_contains "${output}" "--api-key [REDACTED]" "Coexistence oMLX redacts API key";
-assert_not_contains "${output}" "${secret_key}" "Coexistence oMLX never prints literal secret key";
+assert_not_contains "${output}" "--api-key" "Coexistence oMLX runs keylessly without --api-key";
 
 # 15d: Live stubbed oMLX launch on shared MODELS_DIR with tokenizer-compat present
 : > "${omlx_stub_log}";
@@ -1036,7 +1345,6 @@ output=$(
   env -u OMLX_HOME -u OMLX_MODEL_DIR -u OMLX_CACHE_DIR -u VLLM_CHAT_TEMPLATE \
   HOME="${coexist_home}" MODELS_DIR="${coexist_models_dir}" \
   OMLX_BIN="${stub_omlx_bin}" OMLX_UNAME_S=Darwin OMLX_UNAME_M=arm64 \
-  JZALESKI_AI_TOOLS_API_KEY="${secret_key}" \
   "${RUN_MODEL}" medium --omlx -p 8082 2>&1
 );
 status=$?;
@@ -1045,6 +1353,7 @@ assert_exit_code 0 "${status}" "Coexistence live stubbed oMLX run exits with cod
 
 coexist_omlx_invoked="$(cat "${omlx_stub_log}")";
 assert_contains "${coexist_omlx_invoked}" "serve --base-path ${coexist_home}/.omlx --model-dir ${coexist_home}/.omlx/run-model-dir --host 127.0.0.1 --port 8082" "Coexistence live oMLX invokes omlx serve on port 8082";
+assert_not_contains "${coexist_omlx_invoked}" "--api-key" "Coexistence live oMLX runs keylessly without --api-key";
 
 coexist_staged_link="${coexist_home}/.omlx/run-model-dir/Qwen4-35B-A3B-oQ4e-mtp";
 assert_exists "${coexist_staged_link}" "Coexistence oMLX stages active model symlink";

@@ -36,6 +36,162 @@ find_hf() {
   fi
 }
 
+omlx_is_loopback_host_list() {
+  local raw="${1:-}";
+  local item;
+  local trimmed;
+  local count=0;
+  local -a parts=();
+
+  if [[ -z "${raw}" ]]; then
+    return 1;
+  fi
+
+  IFS=',' read -r -a parts <<< "${raw}";
+  for item in "${parts[@]}"; do
+    trimmed="${item#"${item%%[![:space:]]*}"}";
+    trimmed="${trimmed%"${trimmed##*[![:space:]]}"}";
+    trimmed="${trimmed#\[}";
+    trimmed="${trimmed%\]}";
+    if [[ -z "${trimmed}" ]]; then
+      continue;
+    fi
+    count=$((count + 1));
+    case "${trimmed}" in
+      127.0.0.1|localhost|::1)
+        ;;
+      *)
+        return 1;
+        ;;
+    esac
+  done
+
+  if [[ "${count}" -eq 0 ]]; then
+    return 1;
+  fi
+  return 0;
+}
+
+check_omlx_settings_api_key() {
+  local py_bin="${1}";
+  local settings_path="${2}";
+
+  if ! command -v "${py_bin}" >/dev/null 2>&1 && [[ ! -x "${py_bin}" ]]; then
+    echo "false";
+    return 0;
+  fi
+
+  "${py_bin}" - "${settings_path}" <<'PYEOF'
+import json
+import sys
+
+settings_path = sys.argv[1]
+try:
+    with open(settings_path, "r", encoding="utf-8") as f:
+        data = json.load(f)
+except Exception:
+    print("false")
+    sys.exit(0)
+
+if not isinstance(data, dict):
+    print("false")
+    sys.exit(0)
+
+auth = data.get("auth")
+if isinstance(auth, dict):
+    api_key = auth.get("api_key")
+    if isinstance(api_key, str) and len(api_key) > 0:
+        print("true")
+        sys.exit(0)
+
+print("false")
+PYEOF
+}
+
+update_omlx_auth_settings() {
+  local py_bin="${1}";
+  local settings_path="${2}";
+
+  if ! command -v "${py_bin}" >/dev/null 2>&1 && [[ ! -x "${py_bin}" ]]; then
+    echo "Error: Python 3 not found. Please run bin/configure-python." >&2;
+    exit 1;
+  fi
+
+  "${py_bin}" - "${settings_path}" <<'PYEOF'
+import copy
+import datetime
+import json
+import os
+import shutil
+import sys
+import tempfile
+
+settings_path = sys.argv[1]
+existing_data = None
+file_existed = os.path.exists(settings_path)
+if file_existed:
+    try:
+        with open(settings_path, "r", encoding="utf-8") as f:
+            existing_data = json.load(f)
+    except Exception as exc:
+        print(
+            f"Error: failed to parse existing oMLX settings '{settings_path}': {exc}",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+    if not isinstance(existing_data, dict):
+        print(
+            f"Error: existing oMLX settings '{settings_path}' must be a JSON object.",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+    data = copy.deepcopy(existing_data)
+else:
+    data = {}
+
+auth = data.get("auth")
+if auth is None:
+    auth = {}
+    data["auth"] = auth
+elif not isinstance(auth, dict):
+    print(
+        f"Error: 'auth' in '{settings_path}' must be a JSON object.",
+        file=sys.stderr,
+    )
+    sys.exit(1)
+
+auth["skip_api_key_verification"] = False
+auth["allow_unauthenticated_inference"] = True
+
+api_key_val = auth.get("api_key")
+has_api_key = "true" if (isinstance(api_key_val, str) and len(api_key_val) > 0) else "false"
+
+if file_existed and existing_data == data:
+    print(has_api_key)
+    sys.exit(0)
+
+if file_existed:
+    timestamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
+    backup_path = f"{settings_path}.bak.{timestamp}"
+    shutil.copy2(settings_path, backup_path)
+
+settings_dir = os.path.dirname(settings_path)
+os.makedirs(settings_dir, exist_ok=True)
+fd, tmp_path = tempfile.mkstemp(prefix=".settings.", suffix=".tmp", dir=settings_dir)
+try:
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        json.dump(data, f, indent=2)
+        f.write("\n")
+    os.replace(tmp_path, settings_path)
+except Exception:
+    if os.path.exists(tmp_path):
+        os.unlink(tmp_path)
+    raise
+
+print(has_api_key)
+PYEOF
+}
+
 update_omlx_model_settings() {
   local py_bin="${1}";
   local settings_path="${2}";
@@ -300,7 +456,21 @@ run_omlx_backend() {
       echo "Error: local model directory not found: ${local_model_dir}" >&2;
       exit 1;
     fi
+    if [[ -d "${local_model_dir}" ]]; then
+      local_model_dir="$(cd "${local_model_dir}" && pwd -P)";
+    fi
   else
+    local hf_repo_re='^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$';
+    if [[ ! "${omlx_model}" =~ ${hf_repo_re} ]]; then
+      echo "Error: invalid Hugging Face repo ID '${omlx_model}'. Expected '<namespace>/<repo>'." >&2;
+      exit 1;
+    fi
+    local hf_namespace="${omlx_model%%/*}";
+    local hf_repo_name="${omlx_model#*/}";
+    if [[ "${hf_namespace}" == "." || "${hf_namespace}" == ".." || "${hf_repo_name}" == "." || "${hf_repo_name}" == ".." ]]; then
+      echo "Error: invalid Hugging Face repo ID '${omlx_model}' ('.' and '..' segments are not allowed)." >&2;
+      exit 1;
+    fi
     local_model_dir="${MODELS_DIR}/${omlx_model}";
   fi
 
@@ -348,7 +518,12 @@ run_omlx_backend() {
     fi
   fi
 
+  local py_bin="";
   if [[ "${dry_run}" != "true" ]]; then
+    if [[ -d "${local_model_dir}" ]]; then
+      local_model_dir="$(cd "${local_model_dir}" && pwd -P)";
+    fi
+
     mkdir -p "${omlx_home}" "${omlx_model_dir}";
 
     local entry;
@@ -365,7 +540,6 @@ run_omlx_backend() {
 
     ln -s "${local_model_dir}" "${omlx_model_dir}/${omlx_model_id}";
 
-    local py_bin;
     py_bin="$(find_python)";
     local omlx_ctx_size="${ctx_size:-${PROFILE_DEFAULT_CTX_SIZE:-65536}}";
     update_omlx_model_settings \
@@ -404,12 +578,75 @@ run_omlx_backend() {
     );
   fi
 
-  if [[ -n "${api_key:-}" ]]; then
-    cmd_args+=(--api-key "${api_key}");
+  local effective_host="${host}";
+  local extra_has_api_key="false";
+  if [[ ${#extra_args[@]} -gt 0 ]]; then
+    local i=0;
+    local extra_count=${#extra_args[@]};
+    while [[ ${i} -lt ${extra_count} ]]; do
+      local arg="${extra_args[${i}]}";
+      case "${arg}" in
+        --host|-H)
+          if [[ $((i + 1)) -lt ${extra_count} ]]; then
+            effective_host="${extra_args[$((i + 1))]}";
+            i=$((i + 2));
+            continue;
+          fi
+          ;;
+        --host=*|-H=*)
+          effective_host="${arg#*=}";
+          ;;
+        --api-key)
+          if [[ $((i + 1)) -lt ${extra_count} && -n "${extra_args[$((i + 1))]}" ]]; then
+            extra_has_api_key="true";
+            i=$((i + 2));
+            continue;
+          fi
+          ;;
+        --api-key=*)
+          if [[ -n "${arg#*=}" ]]; then
+            extra_has_api_key="true";
+          fi
+          ;;
+      esac
+      i=$((i + 1));
+    done
+  fi
+
+  if ! omlx_is_loopback_host_list "${effective_host}"; then
+    local has_supplied_api_key="false";
+    if [[ -n "${OMLX_API_KEY:-}" || "${extra_has_api_key}" == "true" ]]; then
+      has_supplied_api_key="true";
+    fi
+
+    if [[ "${dry_run}" != "true" ]]; then
+      local settings_has_api_key;
+      settings_has_api_key="$(update_omlx_auth_settings "${py_bin}" "${omlx_home}/settings.json")";
+      if [[ "${settings_has_api_key}" == "true" ]]; then
+        has_supplied_api_key="true";
+      fi
+    elif [[ -f "${omlx_home}/settings.json" ]]; then
+      py_bin="$(find_python)";
+      local settings_has_api_key;
+      settings_has_api_key="$(check_omlx_settings_api_key "${py_bin}" "${omlx_home}/settings.json")";
+      if [[ "${settings_has_api_key}" == "true" ]]; then
+        has_supplied_api_key="true";
+      fi
+    fi
+
+    if [[ "${has_supplied_api_key}" != "true" ]]; then
+      if [[ "${dry_run}" == "true" ]]; then
+        cmd_args+=(--api-key "[EPHEMERAL]");
+      else
+        local ephemeral_key;
+        ephemeral_key="$("${py_bin}" -c 'import secrets; print(secrets.token_hex(32))')";
+        cmd_args+=(--api-key "${ephemeral_key}");
+      fi
+    fi
   fi
 
   if [[ "${dry_run}" == "true" ]]; then
-    print_redacted_cmd "${OMLX_BIN}" "${cmd_args[@]}" "${extra_args[@]}";
+    echo "${OMLX_BIN}" "${cmd_args[@]}" "${extra_args[@]}";
     exit 0;
   fi
 
