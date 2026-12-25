@@ -4,7 +4,7 @@ set -e;
 
 PROFILE_NAME="medium";
 PROFILE_ALIAS="jzaleski/medium";
-PROFILE_BACKENDS="llama.cpp vllm";
+PROFILE_BACKENDS="llama.cpp vllm omlx";
 PROFILE_DEFAULT_PORT="8080";
 PROFILE_DEFAULT_CTX_SIZE="65536";
 PROFILE_CAPABILITIES="text,image,tools,reasoning";
@@ -142,5 +142,31 @@ profile_append_vllm_flags() {
 
   if [[ -n "${chat_template_path}" ]]; then
     cmd_args+=(--chat-template "${chat_template_path}");
+  fi
+}
+
+profile_resolve_omlx() {
+  default_omlx_model="mlx-community/Qwen4-35B-A3B-oQ4e-mtp";
+  default_thinking_budget="12288";
+  default_hot_cache_max_size="25%";
+}
+
+profile_apply_omlx_defaults() {
+  port="${port:-${PROFILE_DEFAULT_PORT}}";
+  temp="${temp:-1.0}";
+  top_k="${top_k:-20}";
+  top_p="${top_p:-0.95}";
+  min_p="${min_p:-0.0}";
+  presence_penalty="${presence_penalty:-0.0}";
+  repeat_penalty="${repeat_penalty:-1.0}";
+  reasoning="${reasoning:-on}";
+  reasoning_effort="${reasoning_effort:-high}";
+  thinking_budget="${thinking_budget:-${default_thinking_budget}}";
+  hot_cache_max_size="${hot_cache_max_size:-${default_hot_cache_max_size}}";
+
+  if [[ "${chat_template_kwargs_cli:-}" != "true" && -z "${chat_template_kwargs}" ]]; then
+    if [[ "${reasoning}" != "off" ]]; then
+      chat_template_kwargs="{\"reasoning_effort\":\"${reasoning_effort}\"}";
+    fi
   fi
 }
