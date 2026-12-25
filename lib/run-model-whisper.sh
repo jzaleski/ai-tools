@@ -35,8 +35,12 @@ run_whisper_backend() {
     --device "${device}"
   );
 
+  if [[ -n "${api_key:-}" ]]; then
+    cmd_args+=(--api-key "${api_key}");
+  fi
+
   if [[ "${dry_run}" == "true" ]]; then
-    echo "${python_bin}" "${whisper_script}" "${cmd_args[@]}" "${extra_args[@]}";
+    print_redacted_cmd "${python_bin}" "${whisper_script}" "${cmd_args[@]}" "${extra_args[@]}";
     exit 0;
   fi
 

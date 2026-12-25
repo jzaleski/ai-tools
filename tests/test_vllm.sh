@@ -8,6 +8,8 @@ RUN_MODEL="${REPO_ROOT}/bin/run-model";
 BOOTSTRAP="${REPO_ROOT}/bin/bootstrap";
 REQUIREMENTS="${REPO_ROOT}/requirements.txt";
 
+unset JZALESKI_AI_TOOLS_API_KEY;
+
 mkdir -p /tmp/opencode;
 TEST_TMP_DIR="$(mktemp -d /tmp/opencode/test-vllm.XXXXXX)";
 cleanup() {
@@ -1118,7 +1120,7 @@ assert_not_contains "${output}" "--attention-config.indexer_kv_dtype" "Custom Li
 echo "Test 11: bin/run-model medium --vllm dual-stack HOST normalization (Linux)";
 stderr_file="${TEST_TMP_DIR}/dualstack1.err";
 set +e;
-output=$(HOST="0.0.0.0,::" VLLM_UNAME_S=Linux "${RUN_MODEL}" medium --vllm --dry-run 2>"${stderr_file}");
+output=$(HOST="0.0.0.0,::" VLLM_UNAME_S=Linux "${RUN_MODEL}" medium --vllm --no-auth --dry-run 2>"${stderr_file}");
 status=$?;
 set -e;
 stderr_out="$(cat "${stderr_file}")";
@@ -1129,7 +1131,7 @@ assert_contains "${stderr_out}" "normalizing HOST='0.0.0.0,::' to '::'" "Logs no
 
 stderr_file2="${TEST_TMP_DIR}/dualstack2.err";
 set +e;
-output=$(HOST="::,0.0.0.0" VLLM_UNAME_S=Linux "${RUN_MODEL}" medium --vllm --dry-run 2>"${stderr_file2}");
+output=$(HOST="::,0.0.0.0" VLLM_UNAME_S=Linux "${RUN_MODEL}" medium --vllm --no-auth --dry-run 2>"${stderr_file2}");
 status=$?;
 set -e;
 stderr_out2="$(cat "${stderr_file2}")";
@@ -1142,7 +1144,7 @@ assert_contains "${stderr_out2}" "normalizing HOST='::,0.0.0.0' to '::'" "Logs n
 echo "Test 11b: bin/run-model medium --vllm dual-stack HOST normalization (Darwin arm64)";
 stderr_file_darwin="${TEST_TMP_DIR}/dualstack-darwin.err";
 set +e;
-output=$(HOST="0.0.0.0,::" VLLM_UNAME_S=Darwin VLLM_UNAME_M=arm64 "${RUN_MODEL}" medium --vllm --dry-run 2>"${stderr_file_darwin}");
+output=$(HOST="0.0.0.0,::" VLLM_UNAME_S=Darwin VLLM_UNAME_M=arm64 "${RUN_MODEL}" medium --vllm --no-auth --dry-run 2>"${stderr_file_darwin}");
 status=$?;
 set -e;
 stderr_out_darwin="$(cat "${stderr_file_darwin}")";
@@ -1256,7 +1258,7 @@ echo "Test 13: bin/run-model medium --vllm environment overrides (Linux)";
 set +e;
 output=$(
   CTX_SIZE=131072 GPU_MEMORY_UTILIZATION=0.70 PORT=8089 HOST=0.0.0.0 VLLM_UNAME_S=Linux \
-  "${RUN_MODEL}" medium --vllm --dry-run 2>&1
+  "${RUN_MODEL}" medium --vllm --no-auth --dry-run 2>&1
 );
 status=$?;
 set -e;
@@ -1841,6 +1843,30 @@ output=$(VLLM_UNAME_S=Linux "${RUN_MODEL}" multi --vllm --dry-run 2>&1);
 status=$?;
 set -e;
 assert_exit_code 1 "${status}" "Rejects removed purpose multi with --vllm";
+
+# Test 17: JZALESKI_AI_TOOLS_API_KEY and non-loopback enforcement under --vllm
+echo "Test 17: bin/run-model medium --vllm API-key propagation and non-loopback enforcement";
+set +e;
+output=$(JZALESKI_AI_TOOLS_API_KEY="0123456789abcdef0123456789abcdef" VLLM_UNAME_S=Linux "${RUN_MODEL}" medium --vllm --dry-run 2>&1);
+status=$?;
+set -e;
+assert_exit_code 0 "${status}" "vLLM --dry-run with JZALESKI_AI_TOOLS_API_KEY exits with code 0";
+assert_contains "${output}" "--api-key [REDACTED]" "vLLM --dry-run redacts API key";
+assert_not_contains "${output}" "0123456789abcdef0123456789abcdef" "vLLM --dry-run does not leak raw API key";
+
+set +e;
+output=$(HOST=0.0.0.0 JZALESKI_AI_TOOLS_API_KEY="" VLLM_UNAME_S=Linux "${RUN_MODEL}" medium --vllm --dry-run 2>&1);
+status=$?;
+set -e;
+assert_exit_code 1 "${status}" "vLLM rejects unset key on HOST=0.0.0.0 with exit code 1";
+assert_contains "${output}" "JZALESKI_AI_TOOLS_API_KEY" "vLLM non-loopback error mentions JZALESKI_AI_TOOLS_API_KEY";
+
+set +e;
+output=$(HOST="0.0.0.0,::" JZALESKI_AI_TOOLS_API_KEY="" VLLM_UNAME_S=Linux "${RUN_MODEL}" medium --vllm --dry-run 2>&1);
+status=$?;
+set -e;
+assert_exit_code 1 "${status}" "vLLM rejects unset key on HOST=0.0.0.0,:: with exit code 1";
+assert_contains "${output}" "JZALESKI_AI_TOOLS_API_KEY" "vLLM dual-stack non-loopback error mentions JZALESKI_AI_TOOLS_API_KEY";
 
 # =============================================================================
 # Summary

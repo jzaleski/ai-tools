@@ -111,7 +111,7 @@ print_help() {
 Usage: bin/run-model [options] [high|medium|low|text|transcription] [-- <additional args>]
        bin/run-model --purpose <purpose> [options] [-- <additional args>]
 
-Runs local models using llama-server / vllm serve (high, medium, low, text) or persistent Whisper server (transcription).
+Runs local models using llama-server / vllm serve / omlx serve (high, medium, low, text) or persistent Whisper server (transcription).
 
 Purposes:
   high                              GLM-5.3-Flash 320B-A18B (--family glm, default) or DeepSeek-V4.1-Flash-1214 (--family deepseek) with mmproj (port 8080, alias jzaleski/high)
@@ -156,8 +156,15 @@ Options:
   -v, --verbosity <n>               Set log verbosity level (default: 3)
   -d, --device <device>             Inference device for transcription: auto, mps, cuda, cpu (default: auto or DEVICE)
   --dry-run                         Print the command without executing
+  --api-key <key>                   Bearer API key for server authentication (default: JZALESKI_AI_TOOLS_API_KEY)
+  --no-auth                         Explicitly allow unauthenticated non-loopback bind (not supported with --omlx)
   --cli                             Run interactive llama-cli instead of llama-server
   --vllm                            Serve 'medium' via vLLM (Linux/CUDA FP8 or macOS Apple Silicon vllm-metal)
+  --omlx                            Serve 'medium' via oMLX on Apple Silicon
+  --thinking-budget <n>             Thinking-budget loop guard tokens for --omlx (default: 12288 or THINKING_BUDGET)
+  --hot-cache-max-size <size>       oMLX hot cache max size (default: 25% or OMLX_HOT_CACHE_MAX_SIZE)
+  --paged-ssd-cache-dir <dir>       oMLX paged SSD cache directory (default: ~/.omlx/cache or OMLX_CACHE_DIR)
+  --no-cache                        Disable oMLX paged SSD KV cache (or OMLX_NO_CACHE=true)
   --gpu-memory-utilization <frac>   vLLM GPU memory fraction (default: 0.75 Linux / 0.60 macOS or GPU_MEMORY_UTILIZATION)
   --download-only                   Download/verify Hugging Face model files and exit
   --purpose <purpose>               Explicit purpose (high, medium, low, text, transcription)
@@ -208,6 +215,14 @@ device_cli="";
 cli_mode="false";
 dry_run="false";
 use_vllm="false";
+use_omlx="false";
+api_key_val="";
+api_key_cli="false";
+no_auth="false";
+thinking_budget="${THINKING_BUDGET:-""}";
+hot_cache_max_size="${OMLX_HOT_CACHE_MAX_SIZE:-""}";
+paged_ssd_cache_dir="${OMLX_CACHE_DIR:-""}";
+omlx_no_cache="${OMLX_NO_CACHE:-"false"}";
 gpu_memory_utilization="${GPU_MEMORY_UTILIZATION:-""}";
 download_only="false";
 extra_args=();
@@ -515,12 +530,62 @@ while [[ $# -gt 0 ]]; do
       dry_run="true";
       shift;
       ;;
+    --api-key)
+      if [[ $# -lt 2 ]]; then echo "Error: ${1} requires an argument." >&2; exit 1; fi
+      api_key_val="${2}";
+      api_key_cli="true";
+      shift 2;
+      ;;
+    --api-key=*)
+      api_key_val="${1#*=}";
+      api_key_cli="true";
+      shift;
+      ;;
+    --no-auth)
+      no_auth="true";
+      shift;
+      ;;
     --cli)
       cli_mode="true";
       shift;
       ;;
     --vllm)
       use_vllm="true";
+      shift;
+      ;;
+    --omlx)
+      use_omlx="true";
+      shift;
+      ;;
+    --thinking-budget)
+      if [[ $# -lt 2 ]]; then echo "Error: ${1} requires an argument." >&2; exit 1; fi
+      thinking_budget="${2}";
+      shift 2;
+      ;;
+    --thinking-budget=*)
+      thinking_budget="${1#*=}";
+      shift;
+      ;;
+    --hot-cache-max-size)
+      if [[ $# -lt 2 ]]; then echo "Error: ${1} requires an argument." >&2; exit 1; fi
+      hot_cache_max_size="${2}";
+      shift 2;
+      ;;
+    --hot-cache-max-size=*)
+      hot_cache_max_size="${1#*=}";
+      shift;
+      ;;
+    --paged-ssd-cache-dir)
+      if [[ $# -lt 2 ]]; then echo "Error: ${1} requires an argument." >&2; exit 1; fi
+      paged_ssd_cache_dir="${2}";
+      shift 2;
+      ;;
+    --paged-ssd-cache-dir=*)
+      paged_ssd_cache_dir="${1#*=}";
+      shift;
+      ;;
+    --no-cache)
+      omlx_no_cache="true";
       shift;
       ;;
     --gpu-memory-utilization)
@@ -621,6 +686,21 @@ else
   fi
 fi
 
+if [[ "${use_omlx}" == "true" && "${use_vllm}" == "true" ]]; then
+  echo "Error: --omlx cannot be combined with --vllm." >&2;
+  exit 1;
+fi
+
+if [[ "${use_omlx}" == "true" && "${cli_mode}" == "true" ]]; then
+  echo "Error: --cli is not supported with --omlx." >&2;
+  exit 1;
+fi
+
+if [[ "${use_omlx}" == "true" ]] && ! profile_supports_backend "omlx"; then
+  echo "Error: --omlx is only supported for 'medium' (got '${purpose}'). Use: bin/run-model medium --omlx" >&2;
+  exit 1;
+fi
+
 if [[ "${use_vllm}" == "true" ]] && ! profile_supports_backend "vllm"; then
   echo "Error: --vllm is only supported for 'medium' (got '${purpose}'). Use: bin/run-model medium --vllm" >&2;
   exit 1;
@@ -636,8 +716,13 @@ if [[ "${cli_mode}" == "true" ]] && ! profile_supports_backend "llama.cpp"; then
   exit 1;
 fi
 
-if [[ "${download_only}" == "true" ]] && ! profile_supports_backend "llama.cpp" && ! profile_supports_backend "vllm"; then
+if [[ "${download_only}" == "true" ]] && ! profile_supports_backend "llama.cpp" && ! profile_supports_backend "vllm" && ! profile_supports_backend "omlx"; then
   echo "Error: --download-only is not supported for '${purpose}'." >&2;
+  exit 1;
+fi
+
+if [[ -n "${thinking_budget}" ]] && ! [[ "${thinking_budget}" =~ ^[0-9]+$ ]]; then
+  echo "Error: --thinking-budget must be a non-negative integer (got '${thinking_budget}')." >&2;
   exit 1;
 fi
 
@@ -649,7 +734,31 @@ case "${quantization}" in
     ;;
 esac
 
-if [[ "${use_vllm}" == "true" ]]; then
+source "${repo_root}/lib/auth.sh";
+
+if [[ "${api_key_cli}" == "true" && "${no_auth}" == "true" ]]; then
+  echo "Error: --api-key cannot be combined with --no-auth." >&2;
+  exit 1;
+fi
+
+selected_backend="llama.cpp";
+if [[ "${use_omlx}" == "true" ]]; then
+  selected_backend="omlx";
+elif [[ "${use_vllm}" == "true" ]]; then
+  selected_backend="vllm";
+elif profile_supports_backend "whisper"; then
+  selected_backend="whisper";
+fi
+
+api_key="";
+if [[ "${download_only}" != "true" && "${cli_mode}" != "true" ]]; then
+  resolve_auth_config "${host}" "${selected_backend}" "${dry_run}";
+fi
+
+if [[ "${use_omlx}" == "true" ]]; then
+  source "${repo_root}/lib/run-model-omlx.sh";
+  run_omlx_backend;
+elif [[ "${use_vllm}" == "true" ]]; then
   source "${repo_root}/lib/run-model-vllm.sh";
   run_vllm_backend;
 elif profile_supports_backend "whisper"; then

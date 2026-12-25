@@ -214,6 +214,10 @@ run_llama_dot_cpp_backend() {
   fi
 
   if [[ "${cli_mode}" != "true" ]]; then
+    if [[ -n "${api_key:-}" ]]; then
+      cmd_args+=(--api-key "${api_key}");
+    fi
+
     if [[ "${metrics}" == "true" ]]; then
       cmd_args+=(--metrics);
     fi
@@ -235,12 +239,12 @@ run_llama_dot_cpp_backend() {
   fi
 
   if [[ "${dry_run}" == "true" ]]; then
-    echo "${target_bin}" "${cmd_args[@]}" "${extra_args[@]}";
+    print_redacted_cmd "${target_bin}" "${cmd_args[@]}" "${extra_args[@]}";
     exit 0;
   fi
 
   if ! command -v "${target_bin}" >/dev/null 2>&1 && [[ ! -x "${target_bin}" ]]; then
-    echo "Error: ${target_name} not found. Please run bin/bootstrap or brew install llama.cpp." >&2;
+    echo "Error: ${target_name} not found. Please run: EXTENDED_BOOTSTRAP=true bin/configure-llama-dot-cpp (or brew install llama.cpp)." >&2;
     exit 1;
   fi
 
