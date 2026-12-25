@@ -1,0 +1,379 @@
+#!/usr/bin/env bash
+
+set -e;
+
+repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)";
+
+print_help() {
+  cat <<'EOF'
+Usage: bin/configure-omlx [OPTIONS]
+
+Builds jundot/omlx from source into an isolated Python virtual environment on
+macOS (Apple Silicon arm64), compiles native custom Metal kernels when Xcode's
+Metal toolchain is available, and symlinks ~/.local/bin/omlx.
+
+Options:
+  -h, --help      Show this help message and exit
+  --dry-run       Print planned installation details without modifying disk or network
+
+Environment Variables:
+  EXTENDED_BOOTSTRAP  Must be non-empty to run setup (otherwise skips with exit 0)
+  OMLX_VENV_DIR       Virtualenv path (default: $HOME/.local/share/omlx/venv)
+  OMLX_DIR            Source checkout path (default: $HOME/src/jundot/omlx)
+  OMLX_REPO_URL       Git repository URL (default: https://github.com/jundot/omlx.git)
+  OMLX_BRANCH         Git branch (default: main)
+  OMLX_PYTHON         Override Python binary (>= 3.11, < 3.14, native arm64)
+  OMLX_SKIP_KERNELS   Set to "true" to skip native custom Metal kernel compilation
+  OMLX_UNAME_S        Override OS detection for testing
+  OMLX_UNAME_M        Override architecture detection for testing
+EOF
+}
+
+normalize_path() {
+  local raw_path="${1}";
+  case "${raw_path}" in
+    "~")
+      raw_path="${HOME}";
+      ;;
+    "~/"*)
+      raw_path="${HOME}/${raw_path#\~/}";
+      ;;
+    /*)
+      ;;
+    ".")
+      raw_path="${PWD}";
+      ;;
+    "./"*)
+      raw_path="${PWD}/${raw_path#./}";
+      ;;
+    *)
+      raw_path="${PWD}/${raw_path}";
+      ;;
+  esac
+  if [ "${raw_path}" != "/" ]; then
+    raw_path="${raw_path%/}";
+  fi
+  echo "${raw_path}";
+}
+
+source_pyenv() {
+  local is_dry_run="${1}";
+  if [ "${is_dry_run}" = "true" ]; then
+    # Avoid running 'pyenv rehash' during --dry-run to guarantee zero filesystem mutations
+    if [ -d "$HOME/.pyenv/bin" ] && [[ ! "${PATH}" =~ "$HOME/.pyenv/bin" ]]; then
+      export PATH="$HOME/.pyenv/bin:${PATH}";
+    fi
+    if [ -d "$HOME/.pyenv/shims" ] && [[ ! "${PATH}" =~ "$HOME/.pyenv/shims" ]]; then
+      export PATH="$HOME/.pyenv/shims:${PATH}";
+    fi
+  else
+    if [ -f "$HOME/.jzaleski/init/rc4/pyenv.bash" ]; then
+      source "$HOME/.jzaleski/init/rc4/pyenv.bash";
+    elif [ -f "${repo_root}/home/.jzaleski/init/rc4/pyenv.bash" ]; then
+      source "${repo_root}/home/.jzaleski/init/rc4/pyenv.bash";
+    fi
+  fi
+}
+
+configure_shell_init() {
+  if [ -e "$HOME/.jzaleskirc" ] || [ -e "${repo_root}/home/.jzaleskirc" ]; then
+    for shell_init_script in "$HOME/.bashrc" "$HOME/.zshrc"; do
+      if [ ! -e "${shell_init_script}" ]; then
+        touch "${shell_init_script}";
+      fi
+
+      if ! grep "source \$HOME/.jzaleskirc" "${shell_init_script}" > /dev/null 2>&1; then
+        echo -e "\n# _jzaleski_ specific initialization\nif [ -e \"\$HOME/.jzaleskirc\" ]; then\n  JZALESKI_BASE_PATH=\"\$PATH\" source \$HOME/.jzaleskirc;\nfi" >> "${shell_init_script}";
+      fi
+    done
+  fi
+}
+
+find_python() {
+  local candidate="";
+  if [ -n "${OMLX_PYTHON:-}" ]; then
+    candidate="${OMLX_PYTHON}";
+  elif command -v pyenv >/dev/null 2>&1; then
+    candidate="$(pyenv which python3 2>/dev/null || true)";
+  fi
+
+  if [ -z "${candidate}" ]; then
+    candidate="$(command -v python3 2>/dev/null || true)";
+  fi
+
+  echo "${candidate}";
+}
+
+query_python_mm() {
+  local py_bin="${1}";
+  local ver_out="" maj="" min="" rest="";
+  if ! ver_out="$("${py_bin}" -c 'import sys; print(sys.version_info[0], sys.version_info[1])' 2>/dev/null)"; then
+    echo "";
+    return 0;
+  fi
+  read -r maj min rest <<< "${ver_out}";
+  if [[ "${maj}" =~ ^[0-9]+$ ]] && [[ "${min}" =~ ^[0-9]+$ ]]; then
+    echo "${maj}.${min}";
+  else
+    echo "";
+  fi
+}
+
+validate_python_version() {
+  local py_bin="${1}";
+
+  if [ -z "${py_bin}" ] || { [ ! -x "${py_bin}" ] && ! command -v "${py_bin}" >/dev/null 2>&1; }; then
+    echo "Error: Suitable Python (>= 3.11, < 3.14, arm64) not found. Please run bin/configure-python first." >&2;
+    exit 1;
+  fi
+
+  local ver_output="";
+  if ! ver_output="$("${py_bin}" -c 'import platform, sys; print(sys.version_info[0], sys.version_info[1], platform.machine())' 2>/dev/null)"; then
+    echo "Error: Failed to query Python version from '${py_bin}'. Please run bin/configure-python." >&2;
+    exit 1;
+  fi
+
+  local py_major="" py_minor="" py_arch="" py_rest="";
+  read -r py_major py_minor py_arch py_rest <<< "${ver_output}";
+
+  if ! [[ "${py_major}" =~ ^[0-9]+$ ]] || ! [[ "${py_minor}" =~ ^[0-9]+$ ]]; then
+    echo "Error: Could not parse Python version '${ver_output}' from '${py_bin}'. Please run bin/configure-python." >&2;
+    exit 1;
+  fi
+
+  if [ "${py_major}" -ne 3 ] || [ "${py_minor}" -lt 11 ] || [ "${py_minor}" -ge 14 ]; then
+    echo "Error: Python ${py_major}.${py_minor} (${py_bin}) is unsupported for oMLX (requires >= 3.11, < 3.14). Please run bin/configure-python." >&2;
+    exit 1;
+  fi
+
+  if [ -n "${py_arch}" ] && [ "${py_arch}" != "arm64" ]; then
+    echo "Error: Python (${py_bin}) architecture '${py_arch}' is unsupported for oMLX on macOS (requires native arm64). Please run bin/configure-python." >&2;
+    exit 1;
+  fi
+}
+
+is_safe_to_remove_venv_dir() {
+  local dir="${1}";
+  if [ -f "${dir}/pyvenv.cfg" ]; then
+    return 0;
+  fi
+  if [ -L "${dir}" ] && [ ! -e "${dir}" ]; then
+    return 0;
+  fi
+  if [ -d "${dir}" ] && [ ! -L "${dir}" ] && [ -z "$(ls -A "${dir}")" ]; then
+    return 0;
+  fi
+  return 1;
+}
+
+ensure_venv() {
+  local venv_dir="${1}";
+  local py_bin="${2}";
+  local home_norm="${HOME%/}";
+
+  if [ -z "${venv_dir}" ] || [ "${venv_dir}" = "/" ] || { [ -n "${home_norm}" ] && [ "${venv_dir}" = "${home_norm}" ]; }; then
+    echo "Error: Refusing unsafe OMLX_VENV_DIR='${venv_dir}' (must not be empty, '/', or HOME)." >&2;
+    exit 1;
+  fi
+
+  local target_mm="";
+  target_mm="$(query_python_mm "${py_bin}")";
+
+  if [ -x "${venv_dir}/bin/python" ]; then
+    local venv_mm="";
+    venv_mm="$(query_python_mm "${venv_dir}/bin/python")";
+    if [ -n "${target_mm}" ] && [ "${venv_mm}" != "${target_mm}" ]; then
+      if ! is_safe_to_remove_venv_dir "${venv_dir}"; then
+        echo "Error: '${venv_dir}' already exists and does not appear to be a Python virtual environment (missing pyvenv.cfg); refusing to delete it. Set OMLX_VENV_DIR to a dedicated venv path." >&2;
+        exit 1;
+      fi
+      echo "Existing oMLX virtual environment at ${venv_dir} uses Python ${venv_mm:-unknown}, expected ${target_mm}; recreating...";
+      rm -rf "${venv_dir}";
+    fi
+  elif [ -e "${venv_dir}" ] || [ -L "${venv_dir}" ]; then
+    if ! is_safe_to_remove_venv_dir "${venv_dir}"; then
+      echo "Error: '${venv_dir}' already exists and does not appear to be a Python virtual environment (missing pyvenv.cfg); refusing to delete it. Set OMLX_VENV_DIR to a dedicated venv path." >&2;
+      exit 1;
+    fi
+    echo "Existing oMLX virtual environment at ${venv_dir} is missing a working Python executable; recreating...";
+    rm -rf "${venv_dir}";
+  fi
+
+  if [ ! -x "${venv_dir}/bin/python" ]; then
+    echo "Creating oMLX virtual environment at ${venv_dir} ...";
+    mkdir -p "$(dirname "${venv_dir}")";
+    "${py_bin}" -m venv "${venv_dir}";
+  else
+    echo "Using existing oMLX virtual environment at ${venv_dir} ...";
+  fi
+}
+
+probe_metal_compiler() {
+  if ! command -v xcrun >/dev/null 2>&1; then
+    return 1;
+  fi
+
+  local tmp_base="${TMPDIR:-/tmp}";
+  tmp_base="${tmp_base%/}";
+  tmp_base="${tmp_base:-/tmp}";
+
+  (
+    set -e;
+    probe_dir="$(mktemp -d "${tmp_base}/omlx-metal-probe.XXXXXX")";
+    trap 'rm -rf "${probe_dir}"' EXIT;
+    probe_src="${probe_dir}/probe.metal";
+    probe_out="${probe_dir}/probe.metallib";
+    echo '[[kernel]] void _t() {}' > "${probe_src}";
+    xcrun -sdk macosx metal -o "${probe_out}" "${probe_src}" >/dev/null 2>&1;
+  )
+}
+
+read_kernel_build_deps() {
+  local venv_python="${1}";
+  local pyproject_path="${2}";
+
+  "${venv_python}" -c '
+import os, re, sys, tomllib
+path = sys.argv[1]
+wanted = {"setuptools", "cmake", "nanobind", "mlx"}
+selected = []
+if os.path.isfile(path):
+    with open(path, "rb") as fh:
+        data = tomllib.load(fh)
+    reqs = data.get("build-system", {}).get("requires", [])
+    if isinstance(reqs, list):
+        for req in reqs:
+            if not isinstance(req, str):
+                continue
+            pkg = re.split(r"[\s\[<>=~!;,]", req.strip(), maxsplit=1)[0].lower()
+            if pkg in wanted:
+                selected.append(req)
+if not selected:
+    selected = ["setuptools", "cmake", "nanobind", "mlx"]
+for dep in selected:
+    print(dep)
+' "${pyproject_path}"
+}
+
+dry_run="false";
+
+while [ "$#" -gt 0 ]; do
+  case "${1}" in
+    -h|--help)
+      print_help;
+      exit 0;
+      ;;
+    --dry-run)
+      dry_run="true";
+      shift;
+      ;;
+    *)
+      echo "Error: Unknown option: ${1}" >&2;
+      echo "Run 'bin/configure-omlx --help' for usage." >&2;
+      exit 1;
+      ;;
+  esac
+done
+
+# Gate 1: macOS check (must run BEFORE any shell-init sourcing or filesystem access)
+os_type="${OMLX_UNAME_S:-"$(uname -s 2>/dev/null || echo "unknown")"}";
+if [ "${os_type}" != "Darwin" ]; then
+  echo "oMLX setup is only supported on macOS (Apple Silicon) (detected ${os_type}), skipping.";
+  exit 0;
+fi
+
+# Gate 2: EXTENDED_BOOTSTRAP opt-in
+if [ -z "${EXTENDED_BOOTSTRAP:-}" ]; then
+  echo "EXTENDED_BOOTSTRAP is not set, skipping oMLX setup.";
+  exit 0;
+fi
+
+# Gate 3: Apple Silicon arm64 check
+arch_type="${OMLX_UNAME_M:-"$(uname -m 2>/dev/null || echo "unknown")"}";
+if [ "${arch_type}" != "arm64" ]; then
+  echo "oMLX setup requires Apple Silicon (arm64; detected ${arch_type}), skipping.";
+  exit 0;
+fi
+
+source_pyenv "${dry_run}";
+
+python_bin="$(find_python)";
+validate_python_version "${python_bin}";
+
+OMLX_VENV_DIR="$(normalize_path "${OMLX_VENV_DIR:-"$HOME/.local/share/omlx/venv"}")";
+OMLX_DIR="$(normalize_path "${OMLX_DIR:-"$HOME/src/jundot/omlx"}")";
+OMLX_REPO_URL="${OMLX_REPO_URL:-"https://github.com/jundot/omlx.git"}";
+OMLX_BRANCH="${OMLX_BRANCH:-"main"}";
+
+if [ "${OMLX_SKIP_KERNELS:-}" = "true" ]; then
+  kernels_plan="skip (OMLX_SKIP_KERNELS=true)";
+else
+  kernels_plan="probe 'xcrun -sdk macosx metal' and build native kernels if available";
+fi
+
+if [ "${dry_run}" = "true" ]; then
+  echo "Dry run — planned oMLX setup:";
+  echo "  Python binary:       ${python_bin}";
+  echo "  oMLX dir:            ${OMLX_DIR}";
+  echo "  oMLX repo:           ${OMLX_REPO_URL} (branch: ${OMLX_BRANCH})";
+  echo "  Virtualenv dir:      ${OMLX_VENV_DIR}";
+  echo "  Custom Metal build:  ${kernels_plan}";
+  echo "  Symlink:             $HOME/.local/bin/omlx -> ${OMLX_VENV_DIR}/bin/omlx";
+  exit 0;
+fi
+
+if ! command -v git >/dev/null 2>&1; then
+  echo "Error: git is required to clone and build oMLX." >&2;
+  exit 1;
+fi
+
+configure_shell_init;
+
+if [ ! -e "${OMLX_DIR}/.git" ]; then
+  echo "Cloning oMLX (${OMLX_BRANCH}) to ${OMLX_DIR} ...";
+  mkdir -p "$(dirname "${OMLX_DIR}")";
+  git clone --branch "${OMLX_BRANCH}" "${OMLX_REPO_URL}" "${OMLX_DIR}";
+else
+  echo "Updating existing oMLX repository at ${OMLX_DIR} ...";
+  git -C "${OMLX_DIR}" fetch origin "${OMLX_BRANCH}" || true;
+  current_branch="$(git -C "${OMLX_DIR}" rev-parse --abbrev-ref HEAD 2>/dev/null || echo "")";
+  if [ "${current_branch}" = "${OMLX_BRANCH}" ]; then
+    git -C "${OMLX_DIR}" pull --ff-only origin "${OMLX_BRANCH}" 2>/dev/null || echo "Notice: fast-forward pull skipped.";
+  fi
+fi
+
+ensure_venv "${OMLX_VENV_DIR}" "${python_bin}";
+
+echo "Upgrading pip in ${OMLX_VENV_DIR} ...";
+"${OMLX_VENV_DIR}/bin/pip" install --upgrade pip;
+
+echo "Installing editable oMLX from ${OMLX_DIR} ...";
+"${OMLX_VENV_DIR}/bin/pip" install --upgrade -e "${OMLX_DIR}";
+
+if [ "${OMLX_SKIP_KERNELS:-}" != "true" ]; then
+  if probe_metal_compiler; then
+    echo "Metal compiler detected; installing kernel build dependencies and compiling custom Metal kernels...";
+    kernel_deps=();
+    while IFS= read -r dep; do
+      if [ -n "${dep}" ]; then
+        kernel_deps+=("${dep}");
+      fi
+    done < <(read_kernel_build_deps "${OMLX_VENV_DIR}/bin/python" "${OMLX_DIR}/pyproject.toml")
+    "${OMLX_VENV_DIR}/bin/pip" install --quiet "${kernel_deps[@]}";
+    (cd "${OMLX_DIR}" && OMLX_WITH_CUSTOM_KERNEL=1 "${OMLX_VENV_DIR}/bin/python" setup.py build_ext --inplace --force);
+    "${OMLX_VENV_DIR}/bin/python" -c "from omlx.custom_kernels import native_kernel_status; print(native_kernel_status())";
+  else
+    echo "Warning: Apple Metal compiler ('xcrun -sdk macosx metal') is unavailable (Command Line Tools only or missing Metal toolchain). Skipping custom Metal kernels; oMLX will use slower generic fallback." >&2;
+  fi
+else
+  echo "OMLX_SKIP_KERNELS=true, skipping custom Metal kernel build.";
+fi
+
+mkdir -p "$HOME/.local/bin";
+ln -sf "${OMLX_VENV_DIR}/bin/omlx" "$HOME/.local/bin/omlx";
+echo "Installed symlink: $HOME/.local/bin/omlx -> ${OMLX_VENV_DIR}/bin/omlx";
+
+echo "oMLX setup complete:";
+if [ -x "$HOME/.local/bin/omlx" ]; then
+  "$HOME/.local/bin/omlx" --version || true;
+fi

@@ -71,6 +71,7 @@ if [ -z "$BOOTSTRAP_SCRIPTS" ]; then
     configure-opencode \
     configure-llama-dot-cpp \
     configure-vllm \
+    configure-omlx \
   );
 else
   IFS=',' read -ra bin_scripts <<< "$BOOTSTRAP_SCRIPTS";

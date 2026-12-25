@@ -34,7 +34,6 @@ if [ $(uname) = "Darwin" ]; then
       gitleaks \
       jq \
       htop \
-      llama.cpp \
       nvtop \
       openssl \
       osv-scanner \
