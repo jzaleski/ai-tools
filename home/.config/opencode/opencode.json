@@ -21,8 +21,7 @@
       "package": "@opencode/ai/providers/openai-compatible",
       "name": "local-high",
       "settings": {
-        "baseURL": "http://server-hostname-or-ip:server-port/v1",
-        "apiKey": "{env:JZALESKI_AI_TOOLS_API_KEY}"
+        "baseURL": "http://server-hostname-or-ip:server-port/v1"
       },
       "models": {
         "jzaleski/high": {
@@ -43,8 +42,7 @@
       "package": "@opencode/ai/providers/openai-compatible",
       "name": "local-medium",
       "settings": {
-        "baseURL": "http://server-hostname-or-ip:server-port/v1",
-        "apiKey": "{env:JZALESKI_AI_TOOLS_API_KEY}"
+        "baseURL": "http://server-hostname-or-ip:server-port/v1"
       },
       "models": {
         "jzaleski/medium": {
@@ -65,8 +63,7 @@
       "package": "@opencode/ai/providers/openai-compatible",
       "name": "local-low",
       "settings": {
-        "baseURL": "http://server-hostname-or-ip:server-port/v1",
-        "apiKey": "{env:JZALESKI_AI_TOOLS_API_KEY}"
+        "baseURL": "http://server-hostname-or-ip:server-port/v1"
       },
       "models": {
         "jzaleski/low": {
@@ -87,8 +84,7 @@
       "package": "@opencode/ai/providers/openai-compatible",
       "name": "local-text",
       "settings": {
-        "baseURL": "http://server-hostname-or-ip:server-port/v1",
-        "apiKey": "{env:JZALESKI_AI_TOOLS_API_KEY}"
+        "baseURL": "http://server-hostname-or-ip:server-port/v1"
       },
       "models": {
         "jzaleski/text": {

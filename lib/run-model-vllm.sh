@@ -180,17 +180,13 @@ run_vllm_backend() {
     --trust-remote-code
   );
 
-  if [[ -n "${api_key:-}" ]]; then
-    cmd_args+=(--api-key "${api_key}");
-  fi
-
   profile_append_vllm_flags "${vllm_os}" "${vllm_model}";
 
   if [[ "${dry_run}" == "true" ]]; then
     if [[ -n "${vllm_use_rust_frontend}" ]]; then
-      print_redacted_cmd "VLLM_USE_RUST_FRONTEND=${vllm_use_rust_frontend}" "VLLM_ENGINE_READY_TIMEOUT_S=${vllm_engine_ready_timeout_s}" "${VLLM_BIN}" "${cmd_args[@]}" "${extra_args[@]}";
+      echo "VLLM_USE_RUST_FRONTEND=${vllm_use_rust_frontend}" "VLLM_ENGINE_READY_TIMEOUT_S=${vllm_engine_ready_timeout_s}" "${VLLM_BIN}" "${cmd_args[@]}" "${extra_args[@]}";
     else
-      print_redacted_cmd "VLLM_ENGINE_READY_TIMEOUT_S=${vllm_engine_ready_timeout_s}" "${VLLM_BIN}" "${cmd_args[@]}" "${extra_args[@]}";
+      echo "VLLM_ENGINE_READY_TIMEOUT_S=${vllm_engine_ready_timeout_s}" "${VLLM_BIN}" "${cmd_args[@]}" "${extra_args[@]}";
     fi
     exit 0;
   fi

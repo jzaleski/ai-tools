@@ -7,7 +7,6 @@ import tempfile
 import threading
 import time
 import unittest
-import urllib.error
 import urllib.request
 from unittest.mock import MagicMock, patch
 
@@ -27,7 +26,6 @@ class TestWhisperServerArgs(unittest.TestCase):
                 self.assertEqual(args.host, "127.0.0.1")
                 self.assertEqual(args.port, 8765)
                 self.assertEqual(args.model, "turbo")
-                self.assertEqual(args.api_key, "")
 
     def test_parse_args_env_overrides(self):
         env = {
@@ -35,7 +33,6 @@ class TestWhisperServerArgs(unittest.TestCase):
             "PORT": "8766",
             "MODEL": "base",
             "DEVICE": "cpu",
-            "JZALESKI_AI_TOOLS_API_KEY": "env-secret-key-1234567890abcdef12",
         }
         with patch.object(sys, "argv", ["whisper_server.py"]):
             with patch.dict(os.environ, env, clear=True):
@@ -44,7 +41,6 @@ class TestWhisperServerArgs(unittest.TestCase):
                 self.assertEqual(args.port, 8766)
                 self.assertEqual(args.model, "base")
                 self.assertEqual(args.device, "cpu")
-                self.assertEqual(args.api_key, "env-secret-key-1234567890abcdef12")
 
     def test_parse_args_cli_overrides(self):
         cli = [
@@ -57,18 +53,13 @@ class TestWhisperServerArgs(unittest.TestCase):
             "small",
             "--device",
             "cuda:1",
-            "--api-key",
-            "cli-secret-key-1234567890abcdef12",
         ]
-        env = {"JZALESKI_AI_TOOLS_API_KEY": "env-secret-key-should-be-overridden"}
         with patch.object(sys, "argv", cli):
-            with patch.dict(os.environ, env, clear=True):
-                args = ws.parse_args()
-                self.assertEqual(args.host, "10.0.0.1")
-                self.assertEqual(args.port, 8770)
-                self.assertEqual(args.model, "small")
-                self.assertEqual(args.device, "cuda:1")
-                self.assertEqual(args.api_key, "cli-secret-key-1234567890abcdef12")
+            args = ws.parse_args()
+            self.assertEqual(args.host, "10.0.0.1")
+            self.assertEqual(args.port, 8770)
+            self.assertEqual(args.model, "small")
+            self.assertEqual(args.device, "cuda:1")
 
     def test_parse_args_general_env_fallback(self):
         env = {
@@ -169,13 +160,6 @@ class TestGetDefaultDevice(unittest.TestCase):
 
 
 class TestWhisperRequestHandler(unittest.TestCase):
-    def setUp(self):
-        self._orig_api_key = getattr(ws, "current_api_key", "")
-        ws.current_api_key = ""
-
-    def tearDown(self):
-        ws.current_api_key = self._orig_api_key
-
     def test_health_check_payload(self):
         handler = MagicMock(spec=ws.WhisperRequestHandler)
         handler.path = "/health"
@@ -219,13 +203,6 @@ class TestWhisperRequestHandler(unittest.TestCase):
 
 
 class TestWhisperTranscriptionHandling(unittest.TestCase):
-    def setUp(self):
-        self._orig_api_key = getattr(ws, "current_api_key", "")
-        ws.current_api_key = ""
-
-    def tearDown(self):
-        ws.current_api_key = self._orig_api_key
-
     def test_do_post_unknown_endpoint(self):
         handler = MagicMock(spec=ws.WhisperRequestHandler)
         handler.path = "/v1/unknown"
@@ -642,13 +619,6 @@ class TestParseHosts(unittest.TestCase):
 
 
 class TestMultiHostThreadingHTTPServer(unittest.TestCase):
-    def setUp(self):
-        self._orig_api_key = getattr(ws, "current_api_key", "")
-        ws.current_api_key = ""
-
-    def tearDown(self):
-        ws.current_api_key = self._orig_api_key
-
     def test_dual_stack_binding_and_request_handling(self):
         # Find an open port
         sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
@@ -682,180 +652,6 @@ class TestMultiHostThreadingHTTPServer(unittest.TestCase):
             server.shutdown()
             server.server_close()
             t.join(timeout=2)
-
-
-class TestWhisperAuth(unittest.TestCase):
-    API_KEY = "secret-key-1234567890abcdef12345678"
-
-    def setUp(self):
-        self._orig_api_key = getattr(ws, "current_api_key", "")
-        self._orig_model = ws.model
-        self._orig_model_name = ws.current_model_name
-        self._orig_device = ws.current_device
-        ws.current_api_key = self.API_KEY
-        ws.current_model_name = "turbo"
-        ws.current_device = "cpu"
-
-    def tearDown(self):
-        ws.current_api_key = self._orig_api_key
-        ws.model = self._orig_model
-        ws.current_model_name = self._orig_model_name
-        ws.current_device = self._orig_device
-
-    def _start_server(self):
-        sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        sock.bind(("127.0.0.1", 0))
-        port = sock.getsockname()[1]
-        sock.close()
-        server = ws.MultiHostThreadingHTTPServer(["127.0.0.1"], port, ws.WhisperRequestHandler)
-        t = threading.Thread(target=server.serve_forever, daemon=True)
-        t.start()
-        time.sleep(0.05)
-        return server, port, t
-
-    def _request(self, url, *, method="GET", headers=None, data=None):
-        req = urllib.request.Request(url, data=data, headers=headers or {}, method=method)
-        try:
-            with urllib.request.urlopen(req, timeout=2) as resp:
-                return resp.status, json.loads(resp.read().decode("utf-8"))
-        except urllib.error.HTTPError as exc:
-            return exc.code, json.loads(exc.read().decode("utf-8"))
-
-    def test_health_endpoints_open_when_auth_enabled(self):
-        server, port, t = self._start_server()
-        try:
-            for path in ("/health", "/", "/healthz"):
-                status, data = self._request(f"http://127.0.0.1:{port}{path}")
-                self.assertEqual(status, 200, msg=f"Expected 200 on {path}")
-                self.assertEqual(data["status"], "ok")
-        finally:
-            server.shutdown()
-            server.server_close()
-            t.join(timeout=2)
-
-    def test_models_requires_valid_bearer_token(self):
-        server, port, t = self._start_server()
-        try:
-            for path in ("/v1/models", "/models"):
-                status, data = self._request(f"http://127.0.0.1:{port}{path}")
-                self.assertEqual(status, 401, msg=f"Expected 401 on unauth {path}")
-                self.assertEqual(data, {"error": "Unauthorized"})
-
-            for bad_header in (
-                "Bearer wrong-key",
-                f"Basic {self.API_KEY}",
-                self.API_KEY,
-                "Bearer ",
-            ):
-                status, data = self._request(
-                    f"http://127.0.0.1:{port}/v1/models",
-                    headers={"Authorization": bad_header},
-                )
-                self.assertEqual(status, 401, msg=f"Expected 401 for {bad_header!r}")
-                self.assertEqual(data, {"error": "Unauthorized"})
-
-            for path in ("/v1/models", "/models"):
-                status, data = self._request(
-                    f"http://127.0.0.1:{port}{path}",
-                    headers={"Authorization": f"Bearer {self.API_KEY}"},
-                )
-                self.assertEqual(status, 200, msg=f"Expected 200 on authed {path}")
-                self.assertEqual(data["data"][0]["id"], "turbo")
-        finally:
-            server.shutdown()
-            server.server_close()
-            t.join(timeout=2)
-
-    def test_post_transcriptions_requires_valid_bearer_token(self):
-        mock_model = MagicMock()
-        mock_model.device = ws.torch.device("cpu")
-        mock_model.transcribe.return_value = {"text": "authed ok", "language": "en", "segments": []}
-        ws.model = mock_model
-
-        with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as tmp_audio:
-            tmp_audio.write(b"dummy audio")
-            local_path = tmp_audio.name
-
-        server, port, t = self._start_server()
-        try:
-            payload = json.dumps({"path": local_path}).encode("utf-8")
-
-            # Missing Authorization header -> 401, model not invoked
-            status, data = self._request(
-                f"http://127.0.0.1:{port}/v1/audio/transcriptions",
-                method="POST",
-                headers={"Content-Type": "application/json"},
-                data=payload,
-            )
-            self.assertEqual(status, 401)
-            self.assertEqual(data, {"error": "Unauthorized"})
-            mock_model.transcribe.assert_not_called()
-
-            # Wrong Bearer token -> 401, model not invoked
-            status, data = self._request(
-                f"http://127.0.0.1:{port}/v1/audio/transcriptions",
-                method="POST",
-                headers={
-                    "Content-Type": "application/json",
-                    "Authorization": "Bearer wrong-token",
-                },
-                data=payload,
-            )
-            self.assertEqual(status, 401)
-            self.assertEqual(data, {"error": "Unauthorized"})
-            mock_model.transcribe.assert_not_called()
-
-            # Valid Bearer token -> 200
-            status, data = self._request(
-                f"http://127.0.0.1:{port}/v1/audio/transcriptions",
-                method="POST",
-                headers={
-                    "Content-Type": "application/json",
-                    "Authorization": f"Bearer {self.API_KEY}",
-                },
-                data=payload,
-            )
-            self.assertEqual(status, 200)
-            self.assertEqual(data["text"], "authed ok")
-            mock_model.transcribe.assert_called_once()
-        finally:
-            server.shutdown()
-            server.server_close()
-            t.join(timeout=2)
-            if os.path.exists(local_path):
-                os.remove(local_path)
-
-    def test_post_unauthorized_returns_401_before_reading_body(self):
-        handler = MagicMock(spec=ws.WhisperRequestHandler)
-        handler.path = "/v1/audio/transcriptions"
-        handler.headers = {
-            "Content-Type": "application/json",
-            "Content-Length": "1024",
-        }
-        handler.rfile = MagicMock()
-        handler._is_authorized.side_effect = lambda: ws.WhisperRequestHandler._is_authorized(handler)
-
-        ws.WhisperRequestHandler.do_POST(handler)
-
-        handler.rfile.read.assert_not_called()
-        handler.send_json_response.assert_called_once_with(401, {"error": "Unauthorized"})
-
-    def test_main_sets_current_api_key(self):
-        mock_server = MagicMock()
-        mock_server.serve_forever.side_effect = KeyboardInterrupt
-        with (
-            patch.object(sys, "argv", ["whisper_server.py", "--api-key", self.API_KEY]),
-            patch.object(ws.whisper, "load_model", return_value=MagicMock()),
-            patch.object(ws, "MultiHostThreadingHTTPServer", return_value=mock_server),
-            patch.object(ws.signal, "signal"),
-            patch("builtins.print"),
-        ):
-            ws.current_api_key = ""
-            try:
-                ws.main()
-            except KeyboardInterrupt:
-                pass
-            self.assertEqual(ws.current_api_key, self.API_KEY)
 
 
 if __name__ == "__main__":
