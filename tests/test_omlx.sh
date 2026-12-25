@@ -931,6 +931,164 @@ else
   FAILED=$((FAILED + 1));
 fi
 
+# Test 15: 3-backend coexistence for jzaleski/medium (llama.cpp, --vllm, --omlx)
+echo "Test 15: 3-backend coexistence for jzaleski/medium (llama.cpp, --vllm, --omlx)";
+coexist_home="${TEST_TMP_DIR}/coexist-home";
+coexist_models_dir="${TEST_TMP_DIR}/coexist-models";
+coexist_gguf_dir="${coexist_models_dir}/unsloth/Qwen4-35B-A3B-GGUF/UD-Q4_K_XL";
+coexist_mlx_dir="${coexist_models_dir}/mlx-community/Qwen4-35B-A3B-oQ4e-mtp";
+mkdir -p "${coexist_home}" "${coexist_gguf_dir}" "${coexist_mlx_dir}/tokenizer-compat";
+
+# Seed GGUF artifacts (2-part split + mmproj)
+touch \
+  "${coexist_gguf_dir}/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf" \
+  "${coexist_gguf_dir}/Qwen4-35B-A3B-UD-Q4_K_XL-00002-of-00002.gguf" \
+  "${coexist_gguf_dir}/Qwen4-35B-A3B-UD-Q4_K_XL.mmproj";
+
+# Seed MLX / vllm-metal artifacts (including tokenizer-compat/chat_template.jinja)
+touch "${coexist_mlx_dir}/.download-complete";
+cat > "${coexist_mlx_dir}/config.json" <<'EOF'
+{
+  "model_type": "qwen4_moe"
+}
+EOF
+cat > "${coexist_mlx_dir}/model.safetensors.index.json" <<'EOF'
+{
+  "metadata": {},
+  "weight_map": {
+    "model.layers.0.weight": "model-00001-of-00002.safetensors",
+    "mtp.layers.0.weight": "model-00002-of-00002.safetensors"
+  }
+}
+EOF
+cat > "${coexist_mlx_dir}/tokenizer_config.json" <<'EOF'
+{
+  "auto_map": {
+    "AutoTokenizer": ["tokenization_qwen.QwenTokenizer", null]
+  }
+}
+EOF
+cat > "${coexist_mlx_dir}/tokenizer-compat/chat_template.jinja" <<'EOF'
+{{- messages | tojson -}}
+EOF
+
+# 15a: llama.cpp dry-run on port 8080
+set +e;
+output=$(
+  env -u OMLX_HOME -u OMLX_MODEL_DIR -u OMLX_CACHE_DIR -u VLLM_CHAT_TEMPLATE \
+  HOME="${coexist_home}" MODELS_DIR="${coexist_models_dir}" \
+  JZALESKI_AI_TOOLS_API_KEY="${secret_key}" \
+  "${RUN_MODEL}" medium -p 8080 --dry-run 2>&1
+);
+status=$?;
+set -e;
+assert_exit_code 0 "${status}" "Coexistence llama.cpp medium --dry-run exits with code 0";
+assert_contains "${output}" "llama-server" "Coexistence llama.cpp resolves llama-server";
+assert_contains "${output}" "--port 8080" "Coexistence llama.cpp uses port 8080";
+assert_contains "${output}" "--alias jzaleski/medium" "Coexistence llama.cpp uses alias jzaleski/medium";
+assert_contains "${output}" "--model ${coexist_gguf_dir}/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf" "Coexistence llama.cpp resolves shared GGUF shard 1";
+assert_contains "${output}" "--mmproj ${coexist_gguf_dir}/Qwen4-35B-A3B-UD-Q4_K_XL.mmproj" "Coexistence llama.cpp resolves shared mmproj";
+assert_contains "${output}" "--api-key [REDACTED]" "Coexistence llama.cpp redacts API key";
+assert_not_contains "${output}" "${secret_key}" "Coexistence llama.cpp never prints literal secret key";
+
+# 15b: vLLM dry-run on port 8081
+set +e;
+output=$(
+  env -u OMLX_HOME -u OMLX_MODEL_DIR -u OMLX_CACHE_DIR -u VLLM_CHAT_TEMPLATE \
+  HOME="${coexist_home}" MODELS_DIR="${coexist_models_dir}" \
+  OMLX_UNAME_S=Darwin OMLX_UNAME_M=arm64 VLLM_UNAME_S=Darwin VLLM_UNAME_M=arm64 \
+  JZALESKI_AI_TOOLS_API_KEY="${secret_key}" \
+  "${RUN_MODEL}" medium --vllm -p 8081 --dry-run 2>&1
+);
+status=$?;
+set -e;
+assert_exit_code 0 "${status}" "Coexistence vLLM medium --dry-run exits with code 0";
+assert_contains "${output}" "vllm serve" "Coexistence vLLM resolves vllm serve";
+assert_contains "${output}" "--port 8081" "Coexistence vLLM uses port 8081";
+assert_contains "${output}" "--served-model-name jzaleski/medium" "Coexistence vLLM uses --served-model-name jzaleski/medium";
+assert_contains "${output}" "--chat-template ${coexist_mlx_dir}/tokenizer-compat/chat_template.jinja" "Coexistence vLLM uses tokenizer-compat/chat_template.jinja";
+assert_contains "${output}" "--api-key [REDACTED]" "Coexistence vLLM redacts API key";
+assert_not_contains "${output}" "${secret_key}" "Coexistence vLLM never prints literal secret key";
+
+# 15c: oMLX dry-run on port 8082
+set +e;
+output=$(
+  env -u OMLX_HOME -u OMLX_MODEL_DIR -u OMLX_CACHE_DIR -u VLLM_CHAT_TEMPLATE \
+  HOME="${coexist_home}" MODELS_DIR="${coexist_models_dir}" \
+  OMLX_UNAME_S=Darwin OMLX_UNAME_M=arm64 \
+  JZALESKI_AI_TOOLS_API_KEY="${secret_key}" \
+  "${RUN_MODEL}" medium --omlx -p 8082 --dry-run 2>&1
+);
+status=$?;
+set -e;
+assert_exit_code 0 "${status}" "Coexistence oMLX medium --dry-run exits with code 0";
+assert_contains "${output}" "omlx serve" "Coexistence oMLX resolves omlx serve";
+assert_contains "${output}" "--port 8082" "Coexistence oMLX uses port 8082";
+assert_contains "${output}" "--base-path ${coexist_home}/.omlx" "Coexistence oMLX uses --base-path";
+assert_contains "${output}" "--model-dir ${coexist_home}/.omlx/run-model-dir" "Coexistence oMLX uses --model-dir";
+assert_contains "${output}" "--api-key [REDACTED]" "Coexistence oMLX redacts API key";
+assert_not_contains "${output}" "${secret_key}" "Coexistence oMLX never prints literal secret key";
+
+# 15d: Live stubbed oMLX launch on shared MODELS_DIR with tokenizer-compat present
+: > "${omlx_stub_log}";
+set +e;
+output=$(
+  env -u OMLX_HOME -u OMLX_MODEL_DIR -u OMLX_CACHE_DIR -u VLLM_CHAT_TEMPLATE \
+  HOME="${coexist_home}" MODELS_DIR="${coexist_models_dir}" \
+  OMLX_BIN="${stub_omlx_bin}" OMLX_UNAME_S=Darwin OMLX_UNAME_M=arm64 \
+  JZALESKI_AI_TOOLS_API_KEY="${secret_key}" \
+  "${RUN_MODEL}" medium --omlx -p 8082 2>&1
+);
+status=$?;
+set -e;
+assert_exit_code 0 "${status}" "Coexistence live stubbed oMLX run exits with code 0";
+
+coexist_omlx_invoked="$(cat "${omlx_stub_log}")";
+assert_contains "${coexist_omlx_invoked}" "serve --base-path ${coexist_home}/.omlx --model-dir ${coexist_home}/.omlx/run-model-dir --host 127.0.0.1 --port 8082" "Coexistence live oMLX invokes omlx serve on port 8082";
+
+coexist_staged_link="${coexist_home}/.omlx/run-model-dir/Qwen4-35B-A3B-oQ4e-mtp";
+assert_exists "${coexist_staged_link}" "Coexistence oMLX stages active model symlink";
+coexist_staged_target="$(readlink "${coexist_staged_link}" 2>/dev/null || echo "")";
+if [[ "${coexist_staged_target}" == "${coexist_mlx_dir}" ]]; then
+  echo "  [PASS] Coexistence oMLX staging symlink points to shared MODELS_DIR mlx-community/Qwen4-35B-A3B-oQ4e-mtp";
+  PASSED=$((PASSED + 1));
+else
+  echo "  [FAIL] Expected coexistence staging symlink -> '${coexist_mlx_dir}', got '${coexist_staged_target}'";
+  FAILED=$((FAILED + 1));
+fi
+
+assert_not_exists "${coexist_home}/.omlx/run-model-dir/tokenizer-compat" "Coexistence oMLX does not stage tokenizer-compat as a separate model";
+run_model_dir_entries="$(find "${coexist_home}/.omlx/run-model-dir" -mindepth 1 -maxdepth 1 | wc -l | tr -d ' ')";
+if [[ "${run_model_dir_entries}" == "1" ]]; then
+  echo "  [PASS] run-model-dir contains only the active model symlink";
+  PASSED=$((PASSED + 1));
+else
+  echo "  [FAIL] Expected exactly 1 entry in run-model-dir, found ${run_model_dir_entries}";
+  FAILED=$((FAILED + 1));
+fi
+
+assert_exists "${coexist_mlx_dir}/tokenizer-compat/chat_template.jinja" "Coexistence leaves tokenizer-compat/chat_template.jinja intact";
+chat_template_content="$(cat "${coexist_mlx_dir}/tokenizer-compat/chat_template.jinja")";
+assert_contains "${chat_template_content}" "{{- messages | tojson -}}" "Coexistence leaves tokenizer-compat/chat_template.jinja content untouched";
+
+set +e;
+"${REAL_PYTHON3}" - "${coexist_home}/.omlx/model_settings.json" <<'PYEOF'
+import json
+import sys
+
+with open(sys.argv[1], "r", encoding="utf-8") as f:
+    data = json.load(f)
+
+assert list(data["models"].keys()) == ["Qwen4-35B-A3B-oQ4e-mtp"], data["models"].keys()
+m = data["models"]["Qwen4-35B-A3B-oQ4e-mtp"]
+assert m["model_alias"] == "jzaleski/medium", m
+assert m["mtp_enabled"] is True, m
+assert m["trust_remote_code"] is True, m
+PYEOF
+py_status=$?;
+set -e;
+assert_exit_code 0 "${py_status}" "Coexistence oMLX model_settings.json sets model_alias == jzaleski/medium without tokenizer-compat entry";
+
 # =============================================================================
 # Summary
 # =============================================================================
