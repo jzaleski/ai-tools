@@ -950,6 +950,10 @@ class TestOpencodeRepositoryContracts(unittest.TestCase):
                     provider["settings"]["baseURL"],
                     "http://server-hostname-or-ip:server-port/v1",
                 )
+                self.assertEqual(
+                    provider["settings"].get("apiKey"),
+                    "{env:JZALESKI_AI_TOOLS_API_KEY}",
+                )
                 models = provider["models"]
                 self.assertIn(model_id, models)
                 model = models[model_id]
