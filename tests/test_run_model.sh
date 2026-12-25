@@ -5,8 +5,6 @@ set -e;
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)";
 RUN_MODEL="${REPO_ROOT}/bin/run-model";
 
-unset JZALESKI_AI_TOOLS_API_KEY;
-
 PASSED=0;
 FAILED=0;
 
@@ -318,9 +316,9 @@ assert_contains "${output}" "--model base" "Overrides model to base";
 assert_contains "${output}" "--device cpu" "Overrides device to cpu";
 
 # Test 15: host and port override
-echo "Test 15: bin/run-model text -H 0.0.0.0 -p 9999 --no-auth --dry-run";
+echo "Test 15: bin/run-model text -H 0.0.0.0 -p 9999 --dry-run";
 set +e;
-output=$("${RUN_MODEL}" text -H 0.0.0.0 -p 9999 --no-auth --dry-run 2>&1);
+output=$("${RUN_MODEL}" text -H 0.0.0.0 -p 9999 --dry-run 2>&1);
 status=$?;
 set -e;
 assert_exit_code 0 "${status}" "Exits with code 0";
@@ -396,10 +394,10 @@ set -e;
 assert_exit_code 0 "${status}" "Exits with code 0";
 assert_contains "${output}" "--device cpu" "Overrides device to cpu with -d";
 
-# Test 21: HOST=0.0.0.0 PORT=9100 MODEL=small DEVICE=cpu bin/run-model transcription --no-auth --dry-run
-echo "Test 21: HOST=0.0.0.0 PORT=9100 MODEL=small DEVICE=cpu bin/run-model transcription --no-auth --dry-run";
+# Test 21: HOST=0.0.0.0 PORT=9100 MODEL=small DEVICE=cpu bin/run-model transcription --dry-run
+echo "Test 21: HOST=0.0.0.0 PORT=9100 MODEL=small DEVICE=cpu bin/run-model transcription --dry-run";
 set +e;
-output=$(HOST=0.0.0.0 PORT=9100 MODEL=small DEVICE=cpu "${RUN_MODEL}" transcription --no-auth --dry-run 2>&1);
+output=$(HOST=0.0.0.0 PORT=9100 MODEL=small DEVICE=cpu "${RUN_MODEL}" transcription --dry-run 2>&1);
 status=$?;
 set -e;
 assert_exit_code 0 "${status}" "Exits with code 0";
@@ -426,19 +424,19 @@ set -e;
 assert_exit_code 0 "${status}" "Exits with code 0";
 assert_contains "${output}" "--model /custom/model.gguf" "Uses MODEL with text";
 
-# Test 22: HOST=0.0.0.0,:: run_model transcription --no-auth --dry-run
-echo "Test 22: HOST=0.0.0.0,:: bin/run-model transcription --no-auth --dry-run";
+# Test 22: HOST=0.0.0.0,:: run_model transcription --dry-run
+echo "Test 22: HOST=0.0.0.0,:: bin/run-model transcription --dry-run";
 set +e;
-output=$(HOST="0.0.0.0,::" "${RUN_MODEL}" transcription --no-auth --dry-run 2>&1);
+output=$(HOST="0.0.0.0,::" "${RUN_MODEL}" transcription --dry-run 2>&1);
 status=$?;
 set -e;
 assert_exit_code 0 "${status}" "Exits with code 0";
 assert_contains "${output}" "--host 0.0.0.0,::" "Passes dual-stack 0.0.0.0,:: host via HOST env-var";
 
-# Test 23: bin/run-model transcription -H 0.0.0.0,:: --no-auth --dry-run
-echo "Test 23: bin/run-model transcription -H 0.0.0.0,:: --no-auth --dry-run";
+# Test 23: bin/run-model transcription -H 0.0.0.0,:: --dry-run
+echo "Test 23: bin/run-model transcription -H 0.0.0.0,:: --dry-run";
 set +e;
-output=$("${RUN_MODEL}" transcription -H "0.0.0.0,::" --no-auth --dry-run 2>&1);
+output=$("${RUN_MODEL}" transcription -H "0.0.0.0,::" --dry-run 2>&1);
 status=$?;
 set -e;
 assert_exit_code 0 "${status}" "Exits with code 0";
@@ -996,95 +994,8 @@ set -e;
 assert_exit_code 1 "${status}" "Rejects unknown family on high with exit code 1";
 assert_contains "${output}" "glm, deepseek" "Error lists supported high families";
 
-# Test 33: JZALESKI_AI_TOOLS_API_KEY, --api-key, --no-auth, redaction, and remediation
-echo "Test 33a: JZALESKI_AI_TOOLS_API_KEY propagates with [REDACTED] on llama-server --dry-run";
-set +e;
-output=$(JZALESKI_AI_TOOLS_API_KEY="0123456789abcdef0123456789abcdef" "${RUN_MODEL}" text --dry-run 2>&1);
-status=$?;
-set -e;
-assert_exit_code 0 "${status}" "text --dry-run with JZALESKI_AI_TOOLS_API_KEY exits with code 0";
-assert_contains "${output}" "--api-key \[REDACTED\]" "Redacts API key in llama-server --dry-run";
-assert_not_contains "${output}" "0123456789abcdef0123456789abcdef" "Does not leak raw API key in llama-server --dry-run";
-
-echo "Test 33b: --api-key= CLI override redacts in --dry-run and warns when < 32 chars";
-set +e;
-output=$("${RUN_MODEL}" text --api-key=shortkey --dry-run 2>&1);
-status=$?;
-set -e;
-assert_exit_code 0 "${status}" "text --api-key=shortkey --dry-run exits with code 0";
-assert_contains "${output}" "--api-key \[REDACTED\]" "Redacts --api-key= CLI override in --dry-run";
-assert_not_contains "${output}" "shortkey" "Does not leak short CLI API key";
-assert_contains "${output}" "32" "Warns when API key is shorter than 32 characters";
-
-echo "Test 33c: --cli mode omits --api-key even when JZALESKI_AI_TOOLS_API_KEY is set";
-set +e;
-output=$(JZALESKI_AI_TOOLS_API_KEY="0123456789abcdef0123456789abcdef" "${RUN_MODEL}" text --cli --dry-run 2>&1);
-status=$?;
-set -e;
-assert_exit_code 0 "${status}" "text --cli --dry-run with JZALESKI_AI_TOOLS_API_KEY exits with code 0";
-assert_not_contains "${output}" "--api-key" "Omits --api-key in --cli mode";
-
-echo "Test 33d: transcription --dry-run propagates --api-key [REDACTED]";
-set +e;
-output=$(JZALESKI_AI_TOOLS_API_KEY="0123456789abcdef0123456789abcdef" "${RUN_MODEL}" transcription --dry-run 2>&1);
-status=$?;
-set -e;
-assert_exit_code 0 "${status}" "transcription --dry-run with JZALESKI_AI_TOOLS_API_KEY exits with code 0";
-assert_contains "${output}" "--api-key \[REDACTED\]" "Redacts API key in transcription --dry-run";
-assert_not_contains "${output}" "0123456789abcdef0123456789abcdef" "Does not leak raw API key in transcription --dry-run";
-
-echo "Test 33e: non-loopback binds require JZALESKI_AI_TOOLS_API_KEY unless --no-auth";
-for bad_host in "0.0.0.0" "0.0.0.0,::" "[::]"; do
-  set +e;
-  output=$(HOST="${bad_host}" JZALESKI_AI_TOOLS_API_KEY="" "${RUN_MODEL}" text --dry-run 2>&1);
-  status=$?;
-  set -e;
-  assert_exit_code 1 "${status}" "Rejects unset key on non-loopback host '${bad_host}' with exit code 1";
-  assert_contains "${output}" "JZALESKI_AI_TOOLS_API_KEY" "Error on '${bad_host}' mentions JZALESKI_AI_TOOLS_API_KEY";
-  assert_contains "${output}" "--no-auth" "Error on '${bad_host}' mentions --no-auth";
-done
-
-echo "Test 33f: loopback hosts allow unset key on --dry-run without notice";
-for ok_host in "127.0.0.1" "localhost" "::1" "[::1]" "127.0.0.1, [::1]"; do
-  set +e;
-  output=$(HOST="${ok_host}" JZALESKI_AI_TOOLS_API_KEY="" "${RUN_MODEL}" text --dry-run 2>&1);
-  status=$?;
-  set -e;
-  assert_exit_code 0 "${status}" "Allows unset key on loopback host '${ok_host}' with exit code 0";
-  assert_not_contains "${output}" "--api-key" "Omits --api-key on loopback '${ok_host}' when unset";
-  assert_not_contains "${output}" "Notice: JZALESKI_AI_TOOLS_API_KEY is not set" "Suppresses notice on --dry-run for '${ok_host}'";
-done
-
-echo "Test 33g: HOST=0.0.0.0 --no-auth succeeds and omits --api-key";
-set +e;
-output=$(HOST="0.0.0.0" JZALESKI_AI_TOOLS_API_KEY="" "${RUN_MODEL}" text --no-auth --dry-run 2>&1);
-status=$?;
-set -e;
-assert_exit_code 0 "${status}" "HOST=0.0.0.0 --no-auth --dry-run exits with code 0";
-assert_not_contains "${output}" "--api-key" "Omits --api-key when --no-auth is set";
-
-echo "Test 33h: --api-key + --no-auth conflict fails with exit code 1";
-set +e;
-output=$("${RUN_MODEL}" text --api-key mysecret --no-auth --dry-run 2>&1);
-status=$?;
-set -e;
-assert_exit_code 1 "${status}" "Rejects --api-key combined with --no-auth with exit code 1";
-assert_contains "${output}" "--no-auth" "Conflict error mentions --no-auth";
-
-echo "Test 33i: missing llama-server remediation mentions EXTENDED_BOOTSTRAP=true bin/configure-llama-dot-cpp";
-tmp_missing_llama="$(mktemp -d)";
-mkdir -p "${tmp_missing_llama}/unsloth/Mistral-Small-3.2-24B-Instruct-2506-GGUF/UD-Q4_K_XL";
-touch "${tmp_missing_llama}/unsloth/Mistral-Small-3.2-24B-Instruct-2506-GGUF/UD-Q4_K_XL/Mistral-Small-3.2-24B-Instruct-2506-UD-Q4_K_XL.gguf";
-set +e;
-output=$(MODELS_DIR="${tmp_missing_llama}" LLAMA_SERVER="/nonexistent/llama-server" "${RUN_MODEL}" text 2>&1);
-status=$?;
-set -e;
-rm -rf "${tmp_missing_llama}";
-assert_exit_code 1 "${status}" "Missing llama-server exits with code 1";
-assert_contains "${output}" "EXTENDED_BOOTSTRAP=true bin/configure-llama-dot-cpp" "Missing llama-server directs to EXTENDED_BOOTSTRAP=true bin/configure-llama-dot-cpp";
-assert_contains "${output}" "Notice: JZALESKI_AI_TOOLS_API_KEY is not set" "Live loopback launch without key logs notice to stderr";
-
-echo "Test 33j: --omlx flag validation (--vllm, --cli, --thinking-budget, unsupported tier)";
+# Test 33: --omlx flag validation (--vllm, --cli, --thinking-budget, unsupported tier)
+echo "Test 33: --omlx flag validation (--vllm, --cli, --thinking-budget, unsupported tier)";
 set +e;
 output=$("${RUN_MODEL}" medium --omlx --vllm --dry-run 2>&1);
 status=$?;
@@ -1109,19 +1020,18 @@ status=$?;
 set -e;
 assert_exit_code 1 "${status}" "Rejects non-integer --thinking-budget with exit code 1";
 
-echo "Test 33k: lib/auth.sh direct contract (omlx --no-auth non-loopback rejection & loopback acceptance)";
+# Test 34: missing llama-server remediation mentions EXTENDED_BOOTSTRAP=true bin/configure-llama-dot-cpp
+echo "Test 34: missing llama-server remediation mentions EXTENDED_BOOTSTRAP=true bin/configure-llama-dot-cpp";
+tmp_missing_llama="$(mktemp -d)";
+mkdir -p "${tmp_missing_llama}/unsloth/Mistral-Small-3.2-24B-Instruct-2506-GGUF/UD-Q4_K_XL";
+touch "${tmp_missing_llama}/unsloth/Mistral-Small-3.2-24B-Instruct-2506-GGUF/UD-Q4_K_XL/Mistral-Small-3.2-24B-Instruct-2506-UD-Q4_K_XL.gguf";
 set +e;
-output=$(bash -c 'source "'"${REPO_ROOT}"'/lib/auth.sh"; no_auth="true"; resolve_auth_config "0.0.0.0" "omlx" "true"' 2>&1);
+output=$(MODELS_DIR="${tmp_missing_llama}" LLAMA_SERVER="/nonexistent/llama-server" "${RUN_MODEL}" text 2>&1);
 status=$?;
 set -e;
-assert_exit_code 1 "${status}" "omlx rejects --no-auth on non-loopback host with exit code 1";
-assert_contains "${output}" "oMLX" "omlx --no-auth error mentions oMLX";
-
-set +e;
-output=$(bash -c 'source "'"${REPO_ROOT}"'/lib/auth.sh"; no_auth="true"; resolve_auth_config "127.0.0.1" "omlx" "true"' 2>&1);
-status=$?;
-set -e;
-assert_exit_code 0 "${status}" "omlx allows --no-auth on loopback host";
+rm -rf "${tmp_missing_llama}";
+assert_exit_code 1 "${status}" "Missing llama-server exits with code 1";
+assert_contains "${output}" "EXTENDED_BOOTSTRAP=true bin/configure-llama-dot-cpp" "Missing llama-server directs to EXTENDED_BOOTSTRAP=true bin/configure-llama-dot-cpp";
 
 echo "";
 echo "=== Test Summary ===";

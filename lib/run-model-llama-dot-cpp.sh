@@ -214,10 +214,6 @@ run_llama_dot_cpp_backend() {
   fi
 
   if [[ "${cli_mode}" != "true" ]]; then
-    if [[ -n "${api_key:-}" ]]; then
-      cmd_args+=(--api-key "${api_key}");
-    fi
-
     if [[ "${metrics}" == "true" ]]; then
       cmd_args+=(--metrics);
     fi
@@ -239,7 +235,7 @@ run_llama_dot_cpp_backend() {
   fi
 
   if [[ "${dry_run}" == "true" ]]; then
-    print_redacted_cmd "${target_bin}" "${cmd_args[@]}" "${extra_args[@]}";
+    echo "${target_bin}" "${cmd_args[@]}" "${extra_args[@]}";
     exit 0;
   fi
 

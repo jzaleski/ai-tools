@@ -156,8 +156,6 @@ Options:
   -v, --verbosity <n>               Set log verbosity level (default: 3)
   -d, --device <device>             Inference device for transcription: auto, mps, cuda, cpu (default: auto or DEVICE)
   --dry-run                         Print the command without executing
-  --api-key <key>                   Bearer API key for server authentication (default: JZALESKI_AI_TOOLS_API_KEY)
-  --no-auth                         Explicitly allow unauthenticated non-loopback bind (not supported with --omlx)
   --cli                             Run interactive llama-cli instead of llama-server
   --vllm                            Serve 'medium' via vLLM (Linux/CUDA FP8 or macOS Apple Silicon vllm-metal)
   --omlx                            Serve 'medium' via oMLX on Apple Silicon
@@ -216,9 +214,6 @@ cli_mode="false";
 dry_run="false";
 use_vllm="false";
 use_omlx="false";
-api_key_val="";
-api_key_cli="false";
-no_auth="false";
 thinking_budget="${THINKING_BUDGET:-""}";
 hot_cache_max_size="${OMLX_HOT_CACHE_MAX_SIZE:-""}";
 paged_ssd_cache_dir="${OMLX_CACHE_DIR:-""}";
@@ -530,21 +525,6 @@ while [[ $# -gt 0 ]]; do
       dry_run="true";
       shift;
       ;;
-    --api-key)
-      if [[ $# -lt 2 ]]; then echo "Error: ${1} requires an argument." >&2; exit 1; fi
-      api_key_val="${2}";
-      api_key_cli="true";
-      shift 2;
-      ;;
-    --api-key=*)
-      api_key_val="${1#*=}";
-      api_key_cli="true";
-      shift;
-      ;;
-    --no-auth)
-      no_auth="true";
-      shift;
-      ;;
     --cli)
       cli_mode="true";
       shift;
@@ -733,27 +713,6 @@ case "${quantization}" in
     exit 1;
     ;;
 esac
-
-source "${repo_root}/lib/auth.sh";
-
-if [[ "${api_key_cli}" == "true" && "${no_auth}" == "true" ]]; then
-  echo "Error: --api-key cannot be combined with --no-auth." >&2;
-  exit 1;
-fi
-
-selected_backend="llama.cpp";
-if [[ "${use_omlx}" == "true" ]]; then
-  selected_backend="omlx";
-elif [[ "${use_vllm}" == "true" ]]; then
-  selected_backend="vllm";
-elif profile_supports_backend "whisper"; then
-  selected_backend="whisper";
-fi
-
-api_key="";
-if [[ "${download_only}" != "true" && "${cli_mode}" != "true" ]]; then
-  resolve_auth_config "${host}" "${selected_backend}" "${dry_run}";
-fi
 
 if [[ "${use_omlx}" == "true" ]]; then
   source "${repo_root}/lib/run-model-omlx.sh";
