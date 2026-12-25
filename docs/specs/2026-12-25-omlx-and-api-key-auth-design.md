@@ -2,7 +2,7 @@
 
 - **Date:** 2026-12-25
 - **Branch:** `feat/omlx-and-api-keys`
-- **Status:** Draft — awaiting user review
+- **Status:** Approved
 
 ---
 
@@ -15,7 +15,7 @@
 
 The goal of this design is to fold both capabilities natively into `ai-tools` as a true drop-in for the existing `llama.cpp` and `vllm` workflows:
 
-- Add `bin/configure-omlx` behind `EXTENDED_BOOTSTRAP=true` to build `jundot/omlx` from source (symlinked to `~/.local/bin/omlx`) on Apple Silicon macOS while cleanly no-oping on Linux.
+- Add `bin/configure-omlx` behind `EXTENDED_BOOTSTRAP=true` to build `jundot/omlx` from source (symlinked to `~/.local/bin/omlx`) on Apple Silicon macOS while cleanly no-oping on Linux, and remove redundant `llama.cpp` from `bin/install-dependencies` so all three inference engines (`llama.cpp`, `vllm`, `omlx`) are uniformly gated behind `EXTENDED_BOOTSTRAP=true`.
 - Add `--omlx` to `bin/run-model medium --omlx` as a drop-in replacement on port `8080` serving under the `jzaleski/medium` alias, sharing the existing `${MODELS_DIR}/mlx-community/Qwen4-35B-A3B-oQ4e-mtp` download directory with `medium --vllm`, and exposing applicable customization flags.
 - Standardize API-key authentication across all inference servers (`llama-server`, `vllm serve`, `omlx serve`, and `lib/whisper_server.py`), OpenCode (`home/.config/opencode/opencode.json`), and `bin/test-model` via a single environment variable: `JZALESKI_AI_TOOLS_API_KEY`.
 
@@ -24,7 +24,8 @@ The goal of this design is to fold both capabilities natively into `ai-tools` as
 ## 2. Goals, Non-Goals, and Anti-Goals
 
 ### Goals
-- **Source-built `omlx` bootstrap (`bin/configure-omlx`):** Guarded by `EXTENDED_BOOTSTRAP=true`, `Darwin` + `arm64` only (clean zero-side-effect no-op on Linux and Intel macOS). Clones/updates `https://github.com/jundot/omlx.git` to `~/src/jundot/omlx`, builds an isolated Python venv at `~/.local/share/omlx/venv`, compiles native custom Metal kernels when Xcode's Metal toolchain is present, and symlinks `~/.local/bin/omlx`.
+- **Source-built `omlx` bootstrap (`bin/configure-omlx`) & consistent `EXTENDED_BOOTSTRAP` gating:** Guarded by `EXTENDED_BOOTSTRAP=true`, `Darwin` + `arm64` only (clean zero-side-effect no-op on Linux and Intel macOS). Clones/updates `https://github.com/jundot/omlx.git` to `~/src/jundot/omlx`, builds an isolated Python venv at `~/.local/share/omlx/venv`, compiles native custom Metal kernels when Xcode's Metal toolchain is present, and symlinks `~/.local/bin/omlx`. Also remove `llama.cpp` from `bin/install-dependencies` so Homebrew base dependencies stay lightweight and all three inference backends (`llama.cpp`, `vllm`, `omlx`) are consistently opted into via `EXTENDED_BOOTSTRAP=true`.
+- **Actionable missing-binary remediation across all backends:** Every `lib/run-model-*.sh` backend verifies its required runtime/binary (`llama-server`/`llama-cli`, `vllm`, `omlx`, `python`/Whisper) and emits a clear error with the exact setup command to fix it (`EXTENDED_BOOTSTRAP=true bin/configure-llama-dot-cpp`, `EXTENDED_BOOTSTRAP=true bin/configure-vllm`, `EXTENDED_BOOTSTRAP=true bin/configure-omlx`, `bin/configure-python`).
 - **Drop-in `bin/run-model medium --omlx`:** Uses `lib/run-model-omlx.sh` and `lib/models/medium.sh` to serve `mlx-community/Qwen4-35B-A3B-oQ4e-mtp` in the foreground (`exec omlx serve`) on `HOST:8080` under model alias `jzaleski/medium`, with paged SSD KV cache, `25%` hot cache, Qwen4 sampling defaults, Lightning MTP speculative decoding, and a `12288`-token thinking-budget loop guard, all customizable via CLI flags and env vars.
 - **Shared model storage with `medium --vllm`:** Reuses `${MODELS_DIR}/mlx-community/Qwen4-35B-A3B-oQ4e-mtp` (and `.download-complete` sentinel) so switching between `--vllm` and `--omlx` does not re-download ~35.2 GB of weights.
 - **Unified `JZALESKI_AI_TOOLS_API_KEY` authentication:** Uses the user's `JZALESKI_AI_TOOLS_API_KEY` environment variable (e.g., 32–64 chars set in `~/.jzaleskirc-overrides`) across:
@@ -84,14 +85,15 @@ The goal of this design is to fold both capabilities natively into `ai-tools` as
 ├── bin/
 │   ├── bootstrap                     # Updated: adds configure-omlx after configure-vllm
 │   ├── configure-omlx                # New: Darwin arm64 source build of jundot/omlx (EXTENDED_BOOTSTRAP=true)
+│   ├── install-dependencies          # Updated: removes redundant Homebrew llama.cpp formula
 │   ├── run-model                     # Updated: --omlx, --api-key, --no-auth, --thinking-budget, --hot-cache-max-size, --paged-ssd-cache-dir, --no-cache
 │   └── test-model                    # Updated: --api-key / JZALESKI_AI_TOOLS_API_KEY Bearer auth
 ├── lib/
 │   ├── models/
 │   │   └── medium.sh                 # Updated: adds omlx to PROFILE_BACKENDS + profile_resolve_omlx / profile_apply_omlx_defaults
 │   ├── auth.sh                       # New (sourced helper): shared API-key resolution, loopback vs non-loopback enforcement, redaction helper
-│   ├── run-model-llama-dot-cpp.sh    # Updated: passes --api-key when auth key is active (server mode only)
-│   ├── run-model-omlx.sh             # New: model symlink staging, model_settings.json merge, exec omlx serve
+│   ├── run-model-llama-dot-cpp.sh    # Updated: passes --api-key when auth key is active (server mode only) + actionable configure-llama-dot-cpp remediation
+│   ├── run-model-omlx.sh             # New: model symlink staging, model_settings.json merge, actionable configure-omlx remediation, exec omlx serve
 │   ├── run-model-vllm.sh             # Updated: passes --api-key when auth key is active
 │   ├── run-model-whisper.sh          # Updated: passes --api-key when auth key is active
 │   └── whisper_server.py             # Updated: optional --api-key / JZALESKI_AI_TOOLS_API_KEY Bearer auth on /v1/*
@@ -205,7 +207,11 @@ bin/configure-omlx [--help | --dry-run]
 
 - **Conflicting flags:** `--omlx --vllm`, `--omlx --cli`, `--api-key ... --no-auth`, invalid `--thinking-budget` (must be non-negative integer), or `--omlx` on non-`medium` profiles fail immediately with exit `1` and clear stderr diagnostics.
 - **Unset `JZALESKI_AI_TOOLS_API_KEY` on non-loopback bind:** Fails fast with exit `1` before starting any server.
-- **Missing `omlx` binary on live launch:** Fails with exit `1` and points to `EXTENDED_BOOTSTRAP=true bin/configure-omlx`.
+- **Missing backend binaries on live launch:** Each backend fails with exit `1` and exact remediation steps:
+  - `llama-server` / `llama-cli`: `Error: <bin> not found. Please run: EXTENDED_BOOTSTRAP=true bin/configure-llama-dot-cpp (or EXTENDED_BOOTSTRAP=true bin/bootstrap)`
+  - `vllm`: `Error: vllm not found. Please run: EXTENDED_BOOTSTRAP=true bin/configure-vllm`
+  - `omlx`: `Error: omlx not found. Please run: EXTENDED_BOOTSTRAP=true bin/configure-omlx`
+  - `python` / `whisper`: `Error: Python 3 not found. Please run bin/configure-python` / `pip install -r requirements.txt`
 - **Missing Xcode Metal toolchain during `configure-omlx`:** Warns clearly about slower generic fallback and continues without custom kernels (`OMLX_SKIP_KERNELS=true` also skips cleanly).
 - **Local model directory passed via `-m /path/to/dir` with `--omlx`:** Rejected when combined with `--download-only`, verified to exist on live run, and symlinked into `${omlx_model_dir}` by basename without invoking `hf download`.
 - **Corrupt or existing `model_settings.json`:** If existing `model_settings.json` is invalid JSON, fail fast with a clear error rather than overwriting user settings; if valid and changed, write a timestamped backup before atomic `os.replace`.
@@ -242,3 +248,4 @@ All verification uses offline unit and stub-based tests (no multi-GB downloads o
 | Whisper auth coverage | Include `lib/whisper_server.py` under `JZALESKI_AI_TOOLS_API_KEY` (`/v1/*` protected, `/health` open) | Author's Call |
 | `omlx` web UI & cache defaults | Keep `/admin` web UI enabled (no `--headless` by default; pass `-- --headless` if unwanted); default `--paged-ssd-cache-dir ~/.omlx/cache`, `--hot-cache-max-size 25%`, `THINKING_BUDGET=12288` | Author's Call |
 | `omlx` context window (`max_context_window`) | Default `65536` matching `ai-tools` tiers (`-c`/`CTX_SIZE` overrides; `opencode.json` stays `65536`) | Author's Call |
+| Remove `llama.cpp` from `bin/install-dependencies` | Remove redundant Homebrew `llama.cpp`; all 3 LLM backends build from source under `EXTENDED_BOOTSTRAP=true` with clear missing-binary remediation in `lib/run-model-*.sh` | User |
