@@ -39,8 +39,7 @@ if [ $(uname) = "Darwin" ]; then
       osv-scanner \
       readline \
       sqlite \
-      wget \
-      zsh;
+      wget;
     do
       package_details=$($brew_cmd list $package 2> /dev/null || echo -n);
       if [ -z "$package_details" ]; then
