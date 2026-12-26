@@ -77,6 +77,23 @@ if [ "${os_type}" = "Darwin" ]; then
   else
     echo "Configuring llama.cpp on Intel macOS (CPU/default)...";
   fi
+  openssl_prefix="";
+  if command -v brew >/dev/null 2>&1; then
+    openssl_prefix="$(brew --prefix openssl@3 2>/dev/null || true)";
+  fi
+  if [ -z "${openssl_prefix}" ]; then
+    for candidate in /opt/homebrew/opt/openssl@3 /usr/local/opt/openssl@3; do
+      if [ -d "${candidate}" ]; then
+        openssl_prefix="${candidate}";
+        break;
+      fi
+    done
+  fi
+  if [ -n "${openssl_prefix}" ] && [ -d "${openssl_prefix}" ]; then
+    cmake_args+=(
+      "-DOPENSSL_ROOT_DIR=${openssl_prefix}"
+    );
+  fi
   num_jobs="$(sysctl -n hw.logicalcpu 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 8)";
 elif [ "${cuda_available}" = "true" ]; then
   echo "Configuring llama.cpp with NVIDIA CUDA acceleration...";
@@ -89,11 +106,35 @@ else
   num_jobs="$(nproc 2>/dev/null || echo 8)";
 fi
 
+build_dir="${LLAMA_CPP_DIR}/build";
+cmake_cache="${build_dir}/CMakeCache.txt";
+if [ -f "${cmake_cache}" ]; then
+  stale_cache="false";
+  while IFS='=' read -r cache_key cache_val; do
+    case "${cache_key}" in
+      OPENSSL_CRYPTO_LIBRARY:*|OPENSSL_SSL_LIBRARY:*|OPENSSL_INCLUDE_DIR:*)
+        if [[ "${cache_val}" == /* && ! -e "${cache_val}" ]]; then
+          echo "Detected stale CMake OpenSSL cache entry (${cache_key}=${cache_val}); clearing ${build_dir}...";
+          stale_cache="true";
+          break;
+        fi
+        ;;
+    esac
+  done < "${cmake_cache}";
+  if [ "${stale_cache}" = "true" ]; then
+    rm -rf "${build_dir}";
+  fi
+fi
+
 echo "Configuring build with CMake...";
-cmake -B "${LLAMA_CPP_DIR}/build" -S "${LLAMA_CPP_DIR}" "${cmake_args[@]}";
+if ! cmake -B "${build_dir}" -S "${LLAMA_CPP_DIR}" "${cmake_args[@]}"; then
+  echo "CMake configure failed with existing build cache; clearing ${build_dir} and retrying..." >&2;
+  rm -rf "${build_dir}";
+  cmake -B "${build_dir}" -S "${LLAMA_CPP_DIR}" "${cmake_args[@]}";
+fi
 
 echo "Building llama-server and llama-cli with ${num_jobs} parallel jobs...";
-cmake --build "${LLAMA_CPP_DIR}/build" --config Release -j "${num_jobs}" --target llama-server llama-cli;
+cmake --build "${build_dir}" --config Release -j "${num_jobs}" --target llama-server llama-cli;
 
 mkdir -p "$HOME/.local/bin";
 for bin in llama-server llama-cli; do
