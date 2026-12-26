@@ -118,8 +118,8 @@
           "amazon-bedrock": "Bedrock",
           "google-vertex": "Vertex AI",
           "local-high": "Local",
-          "local-medium": "Local",
           "local-low": "Local",
+          "local-medium": "Local",
           "local-text": "Local"
         },
         "stripRegion": true
