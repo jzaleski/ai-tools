@@ -273,25 +273,24 @@ All GGUF and Hugging Face checkpoints use `${MODELS_DIR}/<namespace>/<model-name
              Direct user entrypoints AND peer tag-in via subagent (DAG, depth ≤ 3)
                                              │
                                              ▼
-   ┌─────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
-   │                                          Local LLM Providers (V2)                                           │
-   │                                                                                                             │
-   │ ┌────────────────────────┐ ┌────────────────────────┐ ┌────────────────────────┐ ┌────────────────────────┐ │
-   │ │ local-high             │ │ local-medium           │ │ local-low              │ │ local-text             │ │
-   │ │ server-hostname-or-ip: │ │ server-hostname-or-ip: │ │ server-hostname-or-ip: │ │ server-hostname-or-ip: │ │
-   │ │   server-port/v1       │ │   server-port/v1       │ │   server-port/v1       │ │   server-port/v1       │ │
-   │ │ • jzaleski/high        │ │ • jzaleski/medium      │ │ • jzaleski/low         │ │ • jzaleski/text        │ │
-   │ │   GLM-5.3 / DeepSeek   │ │   Qwen4-35B-A3B        │ │   Gemma 4 26B-A4B      │ │   Mistral-Small 24B    │ │
-   │ │   (text+image, 64K)    │ │   (text+image, 64K)    │ │   (text+image, 64K)    │ │   (text-only, 64K)     │ │
-   │ └────────────────────────┘ └────────────────────────┘ └────────────────────────┘ └────────────────────────┘ │
-   └─────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+   ┌──────────────────────────────────────────────────────────────────────────────────┐
+   │                             Local LLM Providers (V2)                             │
+   │                                                                                  │
+   │ ┌────────────────────────┐ ┌────────────────────────┐ ┌────────────────────────┐ │
+   │ │ local-high             │ │ local-medium           │ │ local-low              │ │
+   │ │ server-hostname-or-ip: │ │ server-hostname-or-ip: │ │ server-hostname-or-ip: │ │
+   │ │   server-port/v1       │ │   server-port/v1       │ │   server-port/v1       │ │
+   │ │ • jzaleski/high        │ │ • jzaleski/medium      │ │ • jzaleski/low         │ │
+   │ │   GLM-5.3 / DeepSeek   │ │   Qwen4-35B-A3B        │ │   Gemma 4 26B-A4B      │ │
+   │ │   (text+image, 64K)    │ │   (text+image, 64K)    │ │   (text+image, 64K)    │ │
+   │ └────────────────────────┘ └────────────────────────┘ └────────────────────────┘ │
+   └──────────────────────────────────────────────────────────────────────────────────┘
 ```
 
-The OpenCode V2 configuration (`home/.config/opencode/opencode.json`) defines four local OpenAI-compatible `providers` templated with `http://server-hostname-or-ip:server-port/v1` placeholders in `settings.baseURL` (replace `server-hostname-or-ip` with `localhost` or an actual hostname/IP, and `server-port` with the listening port such as `8080`):
+The OpenCode V2 configuration (`home/.config/opencode/opencode.json`) defines three local OpenAI-compatible `providers` templated with `http://server-hostname-or-ip:server-port/v1` placeholders in `settings.baseURL` (replace `server-hostname-or-ip` with `localhost` or an actual hostname/IP, and `server-port` with the listening port such as `8080`):
 - **`local-high`** (`http://server-hostname-or-ip:server-port/v1`) → **`jzaleski/high`**: GLM-5.3-Flash 320B-A18B (`--family glm`, default) or DeepSeek-V4.1-Flash-1214 (`--family deepseek`) with BF16 multimodal projector, 65,536 token context (57,344 input, 8,192 output), `capabilities.input: ["text", "image"]`, `tools: true`.
 - **`local-medium`** (`http://server-hostname-or-ip:server-port/v1`) → **`jzaleski/medium`**: Qwen4-35B-A3B with BF16 multimodal projector, 65,536 token context (57,344 input, 8,192 output), `capabilities.input: ["text", "image"]`, `tools: true`.
 - **`local-low`** (`http://server-hostname-or-ip:server-port/v1`) → **`jzaleski/low`**: Gemma 4 26B-A4B with BF16 multimodal projector, 65,536 token context (57,344 input, 8,192 output), `capabilities.input: ["text", "image"]`, `tools: true`.
-- **`local-text`** (`http://server-hostname-or-ip:server-port/v1`) → **`jzaleski/text`**: Mistral-Small 3.2 24B Instruct, 65,536 token context (57,344 input, 8,192 output), `capabilities.input: ["text"]`, `tools: true`.
 
 All providers are unopinionated about network topology — the `HOST` env var governs whether the underlying server binds to `127.0.0.1` (local-only) or `0.0.0.0` (LAN-reachable). If opencode runs on a different machine than the server, edit `settings.baseURL` in `opencode.json` (e.g. `http://192.168.1.50:8080/v1`).
 

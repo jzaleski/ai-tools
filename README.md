@@ -609,27 +609,26 @@ The OpenCode V2 setup provides a 9-persona agentic organization: one top-level `
              Direct user entrypoints AND peer tag-in via subagent (DAG, depth ≤ 3)
                                              │
                                              ▼
-   ┌─────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
-   │                                          Local LLM Providers (V2)                                           │
-   │                                                                                                             │
-   │ ┌────────────────────────┐ ┌────────────────────────┐ ┌────────────────────────┐ ┌────────────────────────┐ │
-   │ │ local-high             │ │ local-medium           │ │ local-low              │ │ local-text             │ │
-   │ │ server-hostname-or-ip: │ │ server-hostname-or-ip: │ │ server-hostname-or-ip: │ │ server-hostname-or-ip: │ │
-   │ │   server-port/v1       │ │   server-port/v1       │ │   server-port/v1       │ │   server-port/v1       │ │
-   │ │ • jzaleski/high        │ │ • jzaleski/medium      │ │ • jzaleski/low         │ │ • jzaleski/text        │ │
-   │ │   GLM-5.3 / DeepSeek   │ │   Qwen4-35B-A3B        │ │   Gemma 4 26B-A4B      │ │   Mistral-Small 24B    │ │
-   │ │   (text+image, 64K)    │ │   (text+image, 64K)    │ │   (text+image, 64K)    │ │   (text-only, 64K)     │ │
-   │ └────────────────────────┘ └────────────────────────┘ └────────────────────────┘ └────────────────────────┘ │
-   └─────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+   ┌──────────────────────────────────────────────────────────────────────────────────┐
+   │                             Local LLM Providers (V2)                             │
+   │                                                                                  │
+   │ ┌────────────────────────┐ ┌────────────────────────┐ ┌────────────────────────┐ │
+   │ │ local-high             │ │ local-medium           │ │ local-low              │ │
+   │ │ server-hostname-or-ip: │ │ server-hostname-or-ip: │ │ server-hostname-or-ip: │ │
+   │ │   server-port/v1       │ │   server-port/v1       │ │   server-port/v1       │ │
+   │ │ • jzaleski/high        │ │ • jzaleski/medium      │ │ • jzaleski/low         │ │
+   │ │   GLM-5.3 / DeepSeek   │ │   Qwen4-35B-A3B        │ │   Gemma 4 26B-A4B      │ │
+   │ │   (text+image, 64K)    │ │   (text+image, 64K)    │ │   (text+image, 64K)    │ │
+   │ └────────────────────────┘ └────────────────────────┘ └────────────────────────┘ │
+   └──────────────────────────────────────────────────────────────────────────────────┘
 ```
 
 ### Provider Configuration
 
-The OpenCode V2 configuration (`home/.config/opencode/opencode.json`) defines four local OpenAI-compatible `providers`:
+The OpenCode V2 configuration (`home/.config/opencode/opencode.json`) defines three local OpenAI-compatible `providers`:
 - **`local-high`** (`http://server-hostname-or-ip:server-port/v1`) → **`jzaleski/high`**: GLM-5.3-Flash 320B-A18B (`--family glm`, default) or DeepSeek-V4.1-Flash-1214 (`--family deepseek`) with BF16 multimodal projector. Universal 65,536 token context (57,344 input, 8,192 output). Text and image input capabilities (`tools: true`).
 - **`local-medium`** (`http://server-hostname-or-ip:server-port/v1`) → **`jzaleski/medium`**: Qwen4-35B-A3B with BF16 multimodal projector. Universal 65,536 token context (57,344 input, 8,192 output). Text and image input capabilities (`tools: true`).
 - **`local-low`** (`http://server-hostname-or-ip:server-port/v1`) → **`jzaleski/low`**: Gemma 4 26B-A4B with BF16 multimodal projector. Universal 65,536 token context (57,344 input, 8,192 output). Text and image input capabilities (`tools: true`).
-- **`local-text`** (`http://server-hostname-or-ip:server-port/v1`) → **`jzaleski/text`**: Mistral-Small 3.2 24B Instruct. Universal 65,536 token context (57,344 input, 8,192 output). Text-only input capability (`tools: true`).
 
 Each provider's `settings.baseURL` ships templated with `http://server-hostname-or-ip:server-port/v1` placeholders rather than hardcoded hostnames or ports — replace `server-hostname-or-ip` with `localhost` (if opencode runs on the same machine) or that host's hostname/IP, and replace `server-port` with the listening port (default `8080`, or whatever `-p`/`PORT` each tier is served on). The `HOST` env var independently governs whether the underlying server binds to `127.0.0.1` (local-only) or `0.0.0.0` (LAN-reachable).
 
@@ -638,7 +637,6 @@ Each provider's `settings.baseURL` ships templated with `http://server-hostname-
 | `local-high` | `http://server-hostname-or-ip:server-port/v1` | `jzaleski/high` | 65,536 | 57,344 | 8,192 | text+image in, text out, tools |
 | `local-medium` | `http://server-hostname-or-ip:server-port/v1` | `jzaleski/medium` | 65,536 | 57,344 | 8,192 | text+image in, text out, tools |
 | `local-low` | `http://server-hostname-or-ip:server-port/v1` | `jzaleski/low` | 65,536 | 57,344 | 8,192 | text+image in, text out, tools |
-| `local-text` | `http://server-hostname-or-ip:server-port/v1` | `jzaleski/text` | 65,536 | 57,344 | 8,192 | text in, text out, tools |
 
 ### Agent Roles
 
@@ -737,7 +735,7 @@ Commit a `.opencode-config` JSON file to a repo root (or a subdirectory) to set 
 
 ```json
 {
-  "model": "jzaleski/text",
+  "model": "jzaleski/medium",
   "agent": "engineer"
 }
 ```
@@ -761,7 +759,7 @@ Commit a `.opencode-config` JSON file to a repo root (or a subdirectory) to set 
 - `policies`: denies `provider.use` for `huggingface`, `opencode`, `openai`, and `vllm`
 - `agents`: built-in `build` and `plan` agents are disabled (`disabled: true`)
 - `experimental.subagent_depth`: `3` (supports flat `executive` orchestration and bounded peer tag-in DAGs while per-agent V2 `permissions` mechanically block upward and self recursion)
-- `providers`: `local-high`, `local-medium`, `local-low`, and `local-text` all ship with `"baseURL": "http://server-hostname-or-ip:server-port/v1"` placeholders — replace `server-hostname-or-ip` and `server-port` with your target host/IP and port (default `8080`)
+- `providers`: `local-high`, `local-medium`, and `local-low` all ship with `"baseURL": "http://server-hostname-or-ip:server-port/v1"` placeholders — replace `server-hostname-or-ip` and `server-port` with your target host/IP and port (default `8080`)
 - Universal context window set to 65,536 tokens (57,344 input, 8,192 output)
 
 ### Model Curator Plugin
@@ -778,8 +776,7 @@ Commit a `.opencode-config` JSON file to a repo root (or a subdirectory) to set 
       "google-vertex": "Vertex AI",
       "local-high": "Local",
       "local-medium": "Local",
-      "local-low": "Local",
-      "local-text": "Local"
+      "local-low": "Local"
     },
     "alphabetize": true,
     "stripRegion": true
@@ -787,11 +784,11 @@ Commit a `.opencode-config` JSON file to a repo root (or a subdirectory) to set 
 }
 ```
 
-- `allowlists` — per-provider model IDs to keep; providers without an entry keep all models (`local-high`, `local-medium`, `local-low`, and `local-text` have no allowlist entry and keep their configured `jzaleski/*` models)
-- `labels` — per-provider suffix added to display names, e.g. `Gemini 4 Carbon [Vertex AI]`, `jzaleski/high [Local]`, `jzaleski/medium [Local]`, `jzaleski/low [Local]`, `jzaleski/text [Local]`
+- `allowlists` — per-provider model IDs to keep; providers without an entry keep all models (`local-high`, `local-medium`, and `local-low` have no allowlist entry and keep their configured `jzaleski/*` models)
+- `labels` — per-provider suffix added to display names, e.g. `Gemini 4 Carbon [Vertex AI]`, `jzaleski/high [Local]`, `jzaleski/medium [Local]`, `jzaleski/low [Local]`
 - `alphabetize` — order the picker by display name instead of newest-first (default: `true`)
 - `stripRegion` — remove a trailing region marker such as `(Global)` or `(US)` from display names, e.g. for Bedrock cross-region inference profiles (default: `false`). Allowlisting two regions of the same model then yields identical names
-- Models defined in `opencode.json` (`jzaleski/high`, `jzaleski/medium`, `jzaleski/low`, `jzaleski/text`) must **not** set `name` if they should be labeled: OpenCode re-applies a configured `name` after plugin transforms, so it always wins. Omit `name` (the model ID is shown and labeled `[Local]`) or write the label into the name yourself
+- Models defined in `opencode.json` (`jzaleski/high`, `jzaleski/medium`, `jzaleski/low`) must **not** set `name` if they should be labeled: OpenCode re-applies a configured `name` after plugin transforms, so it always wins. Omit `name` (the model ID is shown and labeled `[Local]`) or write the label into the name yourself
 
 ## Performance Tips
 

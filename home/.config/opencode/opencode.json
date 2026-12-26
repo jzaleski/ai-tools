@@ -79,27 +79,6 @@
           }
         }
       }
-    },
-    "local-text": {
-      "package": "@opencode/ai/providers/openai-compatible",
-      "name": "local-text",
-      "settings": {
-        "baseURL": "http://server-hostname-or-ip:server-port/v1"
-      },
-      "models": {
-        "jzaleski/text": {
-          "limit": {
-            "context": 65536,
-            "input": 57344,
-            "output": 8192
-          },
-          "capabilities": {
-            "input": ["text"],
-            "output": ["text"],
-            "tools": true
-          }
-        }
-      }
     }
   },
   "experimental": {
@@ -119,8 +98,7 @@
           "google-vertex": "Vertex AI",
           "local-high": "Local",
           "local-low": "Local",
-          "local-medium": "Local",
-          "local-text": "Local"
+          "local-medium": "Local"
         },
         "stripRegion": true
       }

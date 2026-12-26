@@ -125,7 +125,6 @@ REQUIRED_LOCAL_PROVIDERS: tuple[str, ...] = (
     "local-high",
     "local-medium",
     "local-low",
-    "local-text",
 )
 REQUIRED_PLUGIN_PACKAGE = "./plugins/model-curator"
 
@@ -560,7 +559,6 @@ def _make_valid_opencode_config() -> dict[str, object]:
             "local-high": {"name": "local-high"},
             "local-medium": {"name": "local-medium"},
             "local-low": {"name": "local-low"},
-            "local-text": {"name": "local-text"},
         },
         "experimental": {"subagent_depth": 3},
         "plugins": [{"package": "./plugins/model-curator", "options": {}}],
@@ -681,10 +679,10 @@ class TestValidatorCatchesBreaks(unittest.TestCase):
         missing_provider = copy.deepcopy(_make_valid_opencode_config())
         providers = missing_provider["providers"]
         assert isinstance(providers, dict)
-        del providers["local-text"]
+        del providers["local-low"]
         provider_errors = validate_opencode_config(missing_provider)
         self.assertTrue(
-            any("local-text" in err for err in provider_errors), provider_errors
+            any("local-low" in err for err in provider_errors), provider_errors
         )
 
         missing_plugin = copy.deepcopy(_make_valid_opencode_config())
@@ -935,12 +933,13 @@ class TestOpencodeRepositoryContracts(unittest.TestCase):
 
         self.assertNotIn("local-multi", providers)
         self.assertNotIn("local-multi", labels)
+        self.assertNotIn("local-text", providers)
+        self.assertNotIn("local-text", labels)
 
         expected_tiers = (
             ("local-high", "jzaleski/high", ["text", "image"]),
             ("local-medium", "jzaleski/medium", ["text", "image"]),
             ("local-low", "jzaleski/low", ["text", "image"]),
-            ("local-text", "jzaleski/text", ["text"]),
         )
         for provider_id, model_id, expected_input in expected_tiers:
             with self.subTest(provider_id=provider_id):
