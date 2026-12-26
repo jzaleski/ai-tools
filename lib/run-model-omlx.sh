@@ -111,13 +111,14 @@ PYEOF
 update_omlx_auth_settings() {
   local py_bin="${1}";
   local settings_path="${2}";
+  local bind_mode="${3:-network}";
 
   if ! command -v "${py_bin}" >/dev/null 2>&1 && [[ ! -x "${py_bin}" ]]; then
     echo "Error: Python 3 not found. Please run bin/configure-python." >&2;
     exit 1;
   fi
 
-  "${py_bin}" - "${settings_path}" <<'PYEOF'
+  "${py_bin}" - "${settings_path}" "${bind_mode}" <<'PYEOF'
 import copy
 import datetime
 import json
@@ -127,6 +128,7 @@ import sys
 import tempfile
 
 settings_path = sys.argv[1]
+bind_mode = sys.argv[2]
 existing_data = None
 file_existed = os.path.exists(settings_path)
 if file_existed:
@@ -160,11 +162,15 @@ elif not isinstance(auth, dict):
     )
     sys.exit(1)
 
-auth["skip_api_key_verification"] = False
-auth["allow_unauthenticated_inference"] = True
-
 api_key_val = auth.get("api_key")
 has_api_key = "true" if (isinstance(api_key_val, str) and len(api_key_val) > 0) else "false"
+
+if bind_mode == "loopback":
+    if has_api_key == "false":
+        auth["skip_api_key_verification"] = True
+else:
+    auth["skip_api_key_verification"] = False
+    auth["allow_unauthenticated_inference"] = True
 
 if file_existed and existing_data == data:
     print(has_api_key)
@@ -621,7 +627,7 @@ run_omlx_backend() {
 
     if [[ "${dry_run}" != "true" ]]; then
       local settings_has_api_key;
-      settings_has_api_key="$(update_omlx_auth_settings "${py_bin}" "${omlx_home}/settings.json")";
+      settings_has_api_key="$(update_omlx_auth_settings "${py_bin}" "${omlx_home}/settings.json" "network")";
       if [[ "${settings_has_api_key}" == "true" ]]; then
         has_supplied_api_key="true";
       fi
@@ -643,6 +649,8 @@ run_omlx_backend() {
         cmd_args+=(--api-key "${ephemeral_key}");
       fi
     fi
+  elif [[ "${dry_run}" != "true" && -z "${OMLX_API_KEY:-}" && "${extra_has_api_key}" != "true" ]]; then
+    update_omlx_auth_settings "${py_bin}" "${omlx_home}/settings.json" "loopback" >/dev/null;
   fi
 
   if [[ "${dry_run}" == "true" ]]; then

@@ -821,7 +821,19 @@ assert_exit_code 0 "${status}" "Stubbed live omlx run exits with code 0";
 omlx_invoked="$(cat "${omlx_stub_log}")";
 assert_contains "${omlx_invoked}" "serve --base-path ${live_omlx_home} --model-dir ${live_omlx_home}/run-model-dir --host 127.0.0.1 --port 8080 --paged-ssd-cache-dir ${live_omlx_home}/cache --hot-cache-max-size 8GB --headless" "Invokes omlx serve with expected flags and extra args on loopback";
 assert_not_contains "${omlx_invoked}" "--api-key" "Loopback live run omits --api-key";
-assert_not_exists "${live_omlx_home}/settings.json" "Loopback live run does not create settings.json";
+assert_exists "${live_omlx_home}/settings.json" "Loopback live run creates settings.json with skip_api_key_verification=true";
+set +e;
+"${REAL_PYTHON3}" - "${live_omlx_home}/settings.json" <<'PYEOF'
+import json
+import sys
+
+with open(sys.argv[1], "r", encoding="utf-8") as f:
+    s = json.load(f)
+assert s["auth"]["skip_api_key_verification"] is True, s
+PYEOF
+py_status=$?;
+set -e;
+assert_exit_code 0 "${py_status}" "Loopback settings.json enables skip_api_key_verification to bypass /admin API-key setup prompt";
 
 assert_not_exists "${live_omlx_home}/run-model-dir/stale-model" "Removes stale symlink in run-model-dir";
 assert_exists "${live_omlx_home}/models/user-kept/KEEP_ME" "Preserves user-managed ~/.omlx/models directory";
