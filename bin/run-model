@@ -160,7 +160,7 @@ Options:
   --vllm                            Serve 'medium' via vLLM (Linux/CUDA FP8 or macOS Apple Silicon vllm-metal)
   --omlx                            Serve 'medium' via oMLX on Apple Silicon
   --thinking-budget <n>             Thinking-budget loop guard tokens for --omlx (default: 12288 or THINKING_BUDGET)
-  --hot-cache-max-size <size>       oMLX hot cache max size (default: 25% or OMLX_HOT_CACHE_MAX_SIZE)
+  --hot-cache-max-size <size>       oMLX hot cache max size (default: 8GB or OMLX_HOT_CACHE_MAX_SIZE)
   --paged-ssd-cache-dir <dir>       oMLX paged SSD cache directory (default: ~/.omlx/cache or OMLX_CACHE_DIR)
   --no-cache                        Disable oMLX paged SSD KV cache (or OMLX_NO_CACHE=true)
   --gpu-memory-utilization <frac>   vLLM GPU memory fraction (default: 0.75 Linux / 0.60 macOS or GPU_MEMORY_UTILIZATION)

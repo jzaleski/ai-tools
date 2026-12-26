@@ -599,7 +599,7 @@ assert_contains "${output}" "--model-dir ${run_home}/.omlx/run-model-dir" "Dry-r
 assert_contains "${output}" "--host 127.0.0.1" "Dry-run emits --host 127.0.0.1";
 assert_contains "${output}" "--port 8080" "Dry-run emits --port 8080";
 assert_contains "${output}" "--paged-ssd-cache-dir ${run_home}/.omlx/cache" "Dry-run emits --paged-ssd-cache-dir";
-assert_contains "${output}" "--hot-cache-max-size 25%" "Dry-run emits --hot-cache-max-size 25%";
+assert_contains "${output}" "--hot-cache-max-size 8GB" "Dry-run emits --hot-cache-max-size 8GB";
 assert_not_contains "${output}" "--api-key" "Loopback dry-run omits --api-key";
 assert_not_exists "${run_home}/.omlx" "Dry-run does not create ~/.omlx";
 
@@ -817,7 +817,7 @@ set -e;
 assert_exit_code 0 "${status}" "Stubbed live omlx run exits with code 0";
 
 omlx_invoked="$(cat "${omlx_stub_log}")";
-assert_contains "${omlx_invoked}" "serve --base-path ${live_omlx_home} --model-dir ${live_omlx_home}/run-model-dir --host 127.0.0.1 --port 8080 --paged-ssd-cache-dir ${live_omlx_home}/cache --hot-cache-max-size 25% --headless" "Invokes omlx serve with expected flags and extra args on loopback";
+assert_contains "${omlx_invoked}" "serve --base-path ${live_omlx_home} --model-dir ${live_omlx_home}/run-model-dir --host 127.0.0.1 --port 8080 --paged-ssd-cache-dir ${live_omlx_home}/cache --hot-cache-max-size 8GB --headless" "Invokes omlx serve with expected flags and extra args on loopback";
 assert_not_contains "${omlx_invoked}" "--api-key" "Loopback live run omits --api-key";
 assert_not_exists "${live_omlx_home}/settings.json" "Loopback live run does not create settings.json";
 

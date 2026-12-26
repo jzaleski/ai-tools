@@ -148,7 +148,7 @@ profile_append_vllm_flags() {
 profile_resolve_omlx() {
   default_omlx_model="mlx-community/Qwen4-35B-A3B-oQ4e-mtp";
   default_thinking_budget="12288";
-  default_hot_cache_max_size="25%";
+  default_hot_cache_max_size="8GB";
 }
 
 profile_apply_omlx_defaults() {
