@@ -602,8 +602,42 @@ assert_contains "${output}" "--host 127.0.0.1" "Dry-run emits --host 127.0.0.1";
 assert_contains "${output}" "--port 8080" "Dry-run emits --port 8080";
 assert_contains "${output}" "--paged-ssd-cache-dir ${run_home}/.omlx/cache" "Dry-run emits --paged-ssd-cache-dir";
 assert_contains "${output}" "--hot-cache-max-size 8GB" "Dry-run emits --hot-cache-max-size 8GB";
+assert_contains "${output}" "--headless" "Dry-run disables admin web UI (--headless) by default";
 assert_not_contains "${output}" "--api-key" "Loopback dry-run omits --api-key";
 assert_not_exists "${run_home}/.omlx" "Dry-run does not create ~/.omlx";
+
+# 11a-ter: --admin and OMLX_ADMIN=true omit --headless, --no-admin restores --headless
+set +e;
+output=$(
+  HOME="${run_home}" OMLX_UNAME_S=Darwin OMLX_UNAME_M=arm64 \
+  "${RUN_MODEL}" medium --omlx --admin --dry-run 2>&1
+);
+status=$?;
+set -e;
+assert_exit_code 0 "${status}" "medium --omlx --admin --dry-run exits with code 0";
+assert_not_contains "${output}" "--headless" "--admin omits --headless to enable /admin UI";
+
+set +e;
+output=$(
+  HOME="${run_home}" OMLX_UNAME_S=Darwin OMLX_UNAME_M=arm64 \
+  OMLX_ADMIN=true \
+  "${RUN_MODEL}" medium --omlx --dry-run 2>&1
+);
+status=$?;
+set -e;
+assert_exit_code 0 "${status}" "OMLX_ADMIN=true medium --omlx --dry-run exits with code 0";
+assert_not_contains "${output}" "--headless" "OMLX_ADMIN=true omits --headless";
+
+set +e;
+output=$(
+  HOME="${run_home}" OMLX_UNAME_S=Darwin OMLX_UNAME_M=arm64 \
+  OMLX_ADMIN=true \
+  "${RUN_MODEL}" medium --omlx --no-admin --dry-run 2>&1
+);
+status=$?;
+set -e;
+assert_exit_code 0 "${status}" "OMLX_ADMIN=true --no-admin --dry-run exits with code 0";
+assert_contains "${output}" "--headless" "--no-admin overrides OMLX_ADMIN=true and emits --headless";
 
 # 11a-bis: Loopback variants (localhost, [::1]) also omit --api-key
 set +e;

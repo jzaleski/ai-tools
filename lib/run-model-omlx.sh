@@ -586,6 +586,7 @@ run_omlx_backend() {
 
   local effective_host="${host}";
   local extra_has_api_key="false";
+  local extra_has_headless="false";
   if [[ ${#extra_args[@]} -gt 0 ]]; then
     local i=0;
     local extra_count=${#extra_args[@]};
@@ -614,9 +615,16 @@ run_omlx_backend() {
             extra_has_api_key="true";
           fi
           ;;
+        --headless)
+          extra_has_headless="true";
+          ;;
       esac
       i=$((i + 1));
     done
+  fi
+
+  if [[ "${omlx_admin:-false}" != "true" && "${extra_has_headless}" != "true" ]]; then
+    cmd_args+=(--headless);
   fi
 
   if ! omlx_is_loopback_host_list "${effective_host}"; then

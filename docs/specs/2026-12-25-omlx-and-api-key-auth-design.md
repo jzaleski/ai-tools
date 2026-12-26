@@ -64,7 +64,7 @@ The goal of this design is to fold oMLX natively into `ai-tools` as a keyless dr
 │   ├── bootstrap                     # Updated: adds configure-omlx after configure-vllm
 │   ├── configure-omlx                # New: Darwin arm64 source build of jundot/omlx (EXTENDED_BOOTSTRAP=true)
 │   ├── install-dependencies          # Updated: removes redundant Homebrew llama.cpp formula
-│   └── run-model                     # Updated: --omlx, --thinking-budget, --hot-cache-max-size, --paged-ssd-cache-dir, --no-cache
+│   └── run-model                     # Updated: --omlx, --admin/--no-admin, --thinking-budget, --hot-cache-max-size, --paged-ssd-cache-dir, --no-cache
 ├── lib/
 │   ├── models/
 │   │   └── medium.sh                 # Updated: adds omlx to PROFILE_BACKENDS + profile_resolve_omlx / profile_apply_omlx_defaults
@@ -109,5 +109,5 @@ Mirrors `bin/configure-vllm` and `bin/configure-llama-dot-cpp`:
 | No API-key layer across stack | Do not add API-key auth to `llama-server`, `vllm`, `whisper`, `test-model`, or `opencode.json` | User |
 | Keyless `--omlx` (loopback & non-loopback) | Run keyless on loopback; on non-loopback enable `auth.allow_unauthenticated_inference: true` in `settings.json` with an ephemeral server key when needed so inference remains keyless for clients | User / Author's Call |
 | `omlx` installation & `install-dependencies` cleanup | Build `jundot/omlx` from source behind `EXTENDED_BOOTSTRAP=true`; remove redundant Homebrew `llama.cpp` from `bin/install-dependencies`; show exact remediation errors across all `lib/run-model-*.sh` backends | User |
-| Drop-in target & port | `bin/run-model medium --omlx` on `HOST:8080` under `jzaleski/medium` alias, coexisting with `medium` (`8080`) and `medium --vllm` (`8081`) | User |
+| Drop-in target & port | `bin/run-model medium --omlx` on `HOST:8080` under `jzaleski/medium` alias, coexisting with `medium` (`8080`) and `medium --vllm` (`8081`); `--headless` by default (`--admin` / `OMLX_ADMIN=true` enables `/admin` & `/admin/chat`) | User |
 | Security & code-quality hardening | Canonicalize relative local `-m` paths before `ln -s`; reject `..` segments in HF repo IDs; inspect `extra_args` `--host`/`-H` for non-loopback detection | Author's Call |

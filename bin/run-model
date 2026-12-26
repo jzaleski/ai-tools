@@ -163,6 +163,8 @@ Options:
   --hot-cache-max-size <size>       oMLX hot cache max size (default: 8GB or OMLX_HOT_CACHE_MAX_SIZE)
   --paged-ssd-cache-dir <dir>       oMLX paged SSD cache directory (default: ~/.omlx/cache or OMLX_CACHE_DIR)
   --no-cache                        Disable oMLX paged SSD KV cache (or OMLX_NO_CACHE=true)
+  --admin                           Enable oMLX web admin & chat UI (/admin, /admin/chat) (default: off / --headless, or OMLX_ADMIN=true)
+  --no-admin                        Disable oMLX web admin UI (default)
   --gpu-memory-utilization <frac>   vLLM GPU memory fraction (default: 0.75 Linux / 0.60 macOS or GPU_MEMORY_UTILIZATION)
   --download-only                   Download/verify Hugging Face model files and exit
   --purpose <purpose>               Explicit purpose (high, medium, low, text, transcription)
@@ -218,6 +220,7 @@ thinking_budget="${THINKING_BUDGET:-""}";
 hot_cache_max_size="${OMLX_HOT_CACHE_MAX_SIZE:-""}";
 paged_ssd_cache_dir="${OMLX_CACHE_DIR:-""}";
 omlx_no_cache="${OMLX_NO_CACHE:-"false"}";
+omlx_admin="${OMLX_ADMIN:-"false"}";
 gpu_memory_utilization="${GPU_MEMORY_UTILIZATION:-""}";
 download_only="false";
 extra_args=();
@@ -566,6 +569,14 @@ while [[ $# -gt 0 ]]; do
       ;;
     --no-cache)
       omlx_no_cache="true";
+      shift;
+      ;;
+    --admin)
+      omlx_admin="true";
+      shift;
+      ;;
+    --no-admin)
+      omlx_admin="false";
       shift;
       ;;
     --gpu-memory-utilization)
