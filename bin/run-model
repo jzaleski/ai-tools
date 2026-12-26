@@ -172,7 +172,7 @@ Options:
   --no-cache                        Disable oMLX paged SSD KV cache (or OMLX_NO_CACHE=true)
   --admin                           Enable oMLX web admin & chat UI (/admin, /admin/chat) (default: off / --headless, or OMLX_ADMIN=true)
   --no-admin                        Disable oMLX web admin UI (default)
-  --gpu-memory-utilization <frac>   vLLM GPU memory fraction (default: 0.75 Linux / 0.60 macOS or GPU_MEMORY_UTILIZATION)
+  --gpu-memory-utilization <frac>   vLLM GPU memory fraction (default: 0.50 Linux / 0.60 macOS or GPU_MEMORY_UTILIZATION)
   --download-only                   Download/verify Hugging Face model files and exit
   --purpose <purpose>               Explicit purpose (high, medium, low, text, transcription)
   --high, --medium, --low, --text, --transcription

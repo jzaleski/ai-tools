@@ -1032,7 +1032,7 @@ assert_contains "${output}" "--max-model-len 65536" "Defaults --max-model-len to
 assert_contains "${output}" "--disable-flashinfer-autotune" "Includes --disable-flashinfer-autotune";
 assert_contains "${output}" "--kv-cache-dtype nvfp4" "Includes --kv-cache-dtype nvfp4";
 assert_contains "${output}" "--attention-config.indexer_kv_dtype fp8" "Includes --attention-config.indexer_kv_dtype fp8";
-assert_contains "${output}" "--gpu-memory-utilization 0.75" "Defaults --gpu-memory-utilization to 0.75 on Linux";
+assert_contains "${output}" "--gpu-memory-utilization 0.50" "Defaults --gpu-memory-utilization to 0.50 on Linux";
 assert_contains "${output}" '"*lm_head":{"weight":"int4_per_group_32_asym"}' "Default NVFP4A16 includes lm_head --quantization-config";
 assert_contains "${output}" "--enable-auto-tool-choice" "Includes --enable-auto-tool-choice";
 assert_contains "${output}" "--tool-call-parser qwen4" "Includes --tool-call-parser qwen4";
@@ -1105,7 +1105,7 @@ assert_contains "${output}" "${default_models_dir}/custom-org/Qwen4-custom" "Use
 assert_contains "${output}" "--enable-prefix-caching" "Custom Linux model includes --enable-prefix-caching";
 assert_contains "${output}" "--tensor-parallel-size 1" "Custom Linux model includes --tensor-parallel-size 1";
 assert_contains "${output}" "--max-model-len 65536" "Custom Linux model includes --max-model-len";
-assert_contains "${output}" "--gpu-memory-utilization 0.75" "Custom Linux model uses 0.75 gpu-memory-utilization";
+assert_contains "${output}" "--gpu-memory-utilization 0.50" "Custom Linux model uses 0.50 gpu-memory-utilization";
 assert_contains "${output}" "--tool-call-parser qwen4" "Custom Linux model includes --tool-call-parser";
 assert_contains "${output}" "--reasoning-parser qwen4" "Custom Linux model includes --reasoning-parser";
 assert_not_contains "${output}" "--quantization-config" "Custom Linux model omits NVFP4A16 --quantization-config";
