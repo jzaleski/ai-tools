@@ -68,7 +68,7 @@ profile_resolve_vllm() {
     chat_template_repo="Qwen/Qwen4-35B-A3B";
     chat_template_file="tokenizer-compat/chat_template.jinja";
   else
-    default_vllm_model="Qwen/Qwen4-35B-A3B-FP8";
+    default_vllm_model="primitive-ai/Qwen4-35B-A3B-NVFP4A16";
     default_gpu_memory_utilization="0.75";
     default_tool_call_parser="qwen4";
     default_reasoning_parser="qwen4";

@@ -1021,7 +1021,7 @@ assert_exit_code 0 "${status}" "Exits with code 0";
 assert_contains "${output}" "VLLM_USE_RUST_FRONTEND=1" "Sets VLLM_USE_RUST_FRONTEND=1";
 assert_contains "${output}" "VLLM_ENGINE_READY_TIMEOUT_S=1800" "Sets VLLM_ENGINE_READY_TIMEOUT_S=1800";
 assert_contains "${output}" "serve" "Invokes vllm serve";
-assert_contains "${output}" "${default_models_dir}/Qwen/Qwen4-35B-A3B-FP8" "Uses default FP8 HF model path under MODELS_DIR";
+assert_contains "${output}" "${default_models_dir}/primitive-ai/Qwen4-35B-A3B-NVFP4A16" "Uses default NVFP4A16 HF model path under MODELS_DIR";
 assert_contains "${output}" "--served-model-name jzaleski/medium" "Serves under alias jzaleski/medium";
 assert_contains "${output}" "--host 127.0.0.1" "Defaults to host 127.0.0.1";
 assert_contains "${output}" "--port 8080" "Defaults to port 8080";
@@ -1033,7 +1033,7 @@ assert_contains "${output}" "--disable-flashinfer-autotune" "Includes --disable-
 assert_contains "${output}" "--kv-cache-dtype nvfp4" "Includes --kv-cache-dtype nvfp4";
 assert_contains "${output}" "--attention-config.indexer_kv_dtype fp8" "Includes --attention-config.indexer_kv_dtype fp8";
 assert_contains "${output}" "--gpu-memory-utilization 0.75" "Defaults --gpu-memory-utilization to 0.75 on Linux";
-assert_not_contains "${output}" "--quantization-config" "FP8 default omits NVFP4A16 --quantization-config override";
+assert_contains "${output}" '"*lm_head":{"weight":"int4_per_group_32_asym"}' "Default NVFP4A16 includes lm_head --quantization-config";
 assert_contains "${output}" "--enable-auto-tool-choice" "Includes --enable-auto-tool-choice";
 assert_contains "${output}" "--tool-call-parser qwen4" "Includes --tool-call-parser qwen4";
 assert_contains "${output}" "--reasoning-parser qwen4" "Includes --reasoning-parser qwen4";
@@ -1386,7 +1386,7 @@ chmod +x "${stub_vllm}";
 
 # 15a: First run (no sentinel) downloads via hf, writes sentinel, then execs vllm (Linux)
 models_life="${TEST_TMP_DIR}/models-lifecycle";
-expected_model_dir="${models_life}/Qwen/Qwen4-35B-A3B-FP8";
+expected_model_dir="${models_life}/primitive-ai/Qwen4-35B-A3B-NVFP4A16";
 : > "${hf_log}";
 : > "${vllm_log}";
 set +e;
@@ -1401,7 +1401,7 @@ set -e;
 hf_log_content="$(cat "${hf_log}")";
 vllm_log_content="$(cat "${vllm_log}")";
 assert_exit_code 0 "${status}" "First run exits with code 0";
-assert_contains "${hf_log_content}" "download Qwen/Qwen4-35B-A3B-FP8 --local-dir ${expected_model_dir}" "First run invokes hf download with --local-dir";
+assert_contains "${hf_log_content}" "download primitive-ai/Qwen4-35B-A3B-NVFP4A16 --local-dir ${expected_model_dir}" "First run invokes hf download with --local-dir";
 assert_exists "${expected_model_dir}/.download-complete" "First run writes .download-complete sentinel";
 assert_contains "${vllm_log_content}" "serve ${expected_model_dir}" "First run invokes vllm serve with downloaded model dir";
 assert_contains "${vllm_log_content}" "VLLM_USE_RUST_FRONTEND=1" "First run exports VLLM_USE_RUST_FRONTEND=1 to vllm";
@@ -1433,7 +1433,7 @@ assert_contains "${vllm_log_content}" "serve ${expected_model_dir}" "Second run 
 
 # 15c: Failed hf download exits non-zero, leaves partial config.json, does NOT write sentinel, does NOT launch vllm (Linux)
 models_fail="${TEST_TMP_DIR}/models-fail";
-fail_model_dir="${models_fail}/Qwen/Qwen4-35B-A3B-FP8";
+fail_model_dir="${models_fail}/primitive-ai/Qwen4-35B-A3B-NVFP4A16";
 : > "${hf_log}";
 : > "${vllm_log}";
 set +e;
@@ -1458,7 +1458,7 @@ fi
 
 # 15d: --download-only downloads, writes sentinel, exits 0, and does NOT invoke vllm (Linux)
 models_dl_only="${TEST_TMP_DIR}/models-dl-only";
-dl_only_model_dir="${models_dl_only}/Qwen/Qwen4-35B-A3B-FP8";
+dl_only_model_dir="${models_dl_only}/primitive-ai/Qwen4-35B-A3B-NVFP4A16";
 : > "${hf_log}";
 : > "${vllm_log}";
 set +e;
@@ -1472,7 +1472,7 @@ set -e;
 hf_log_content="$(cat "${hf_log}")";
 vllm_log_content="$(cat "${vllm_log}")";
 assert_exit_code 0 "${status}" "--download-only exits with code 0";
-assert_contains "${hf_log_content}" "download Qwen/Qwen4-35B-A3B-FP8 --local-dir ${dl_only_model_dir}" "--download-only invokes hf download";
+assert_contains "${hf_log_content}" "download primitive-ai/Qwen4-35B-A3B-NVFP4A16 --local-dir ${dl_only_model_dir}" "--download-only invokes hf download";
 assert_exists "${dl_only_model_dir}/.download-complete" "--download-only creates .download-complete sentinel";
 if [[ -z "${vllm_log_content}" ]]; then
   echo "  [PASS] --download-only does not invoke vllm";
@@ -1484,7 +1484,7 @@ fi
 
 # 15e: Missing vllm fails fast BEFORE hf download when sentinel is absent; --download-only still works (Linux)
 models_fast_fail="${TEST_TMP_DIR}/models-fast-fail";
-fast_fail_model_dir="${models_fast_fail}/Qwen/Qwen4-35B-A3B-FP8";
+fast_fail_model_dir="${models_fast_fail}/primitive-ai/Qwen4-35B-A3B-NVFP4A16";
 : > "${hf_log}";
 set +e;
 output=$(
@@ -1517,7 +1517,7 @@ status=$?;
 set -e;
 hf_log_content="$(cat "${hf_log}")";
 assert_exit_code 0 "${status}" "--download-only succeeds even when vllm binary is missing";
-assert_contains "${hf_log_content}" "download Qwen/Qwen4-35B-A3B-FP8 --local-dir ${fast_fail_model_dir}" "--download-only with missing vllm still invokes hf download";
+assert_contains "${hf_log_content}" "download primitive-ai/Qwen4-35B-A3B-NVFP4A16 --local-dir ${fast_fail_model_dir}" "--download-only with missing vllm still invokes hf download";
 assert_exists "${fast_fail_model_dir}/.download-complete" "--download-only with missing vllm writes sentinel";
 
 # 15f: Darwin stubbed hf two-step download, sentinel, --download-only, and second-run skip
@@ -1815,8 +1815,8 @@ assert_exit_code 1 "${status}" "Missing hf binary exits with code 1";
 assert_contains "${output}" "bin/configure-python" "Missing hf binary error directs to bin/configure-python";
 
 models_no_vllm="${TEST_TMP_DIR}/models-no-vllm";
-mkdir -p "${models_no_vllm}/Qwen/Qwen4-35B-A3B-FP8";
-touch "${models_no_vllm}/Qwen/Qwen4-35B-A3B-FP8/.download-complete";
+mkdir -p "${models_no_vllm}/primitive-ai/Qwen4-35B-A3B-NVFP4A16";
+touch "${models_no_vllm}/primitive-ai/Qwen4-35B-A3B-NVFP4A16/.download-complete";
 set +e;
 output=$(MODELS_DIR="${models_no_vllm}" VLLM_BIN="/nonexistent/vllm" VLLM_UNAME_S=Linux "${RUN_MODEL}" medium --vllm 2>&1);
 status=$?;

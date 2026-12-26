@@ -27,6 +27,8 @@ find_python() {
     echo "${VIRTUAL_ENV}/bin/python";
   elif command -v pyenv >/dev/null 2>&1 && pyenv which python3 >/dev/null 2>&1; then
     pyenv which python3;
+  elif [[ -x "${PYENV_ROOT:-$HOME/.pyenv}/shims/python3" ]]; then
+    echo "${PYENV_ROOT:-$HOME/.pyenv}/shims/python3";
   elif command -v python3 >/dev/null 2>&1; then
     command -v python3;
   elif command -v python >/dev/null 2>&1; then
