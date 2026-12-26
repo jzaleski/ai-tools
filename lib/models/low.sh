@@ -4,7 +4,7 @@ set -e;
 
 PROFILE_NAME="low";
 PROFILE_ALIAS="jzaleski/low";
-PROFILE_BACKENDS="llama.cpp";
+PROFILE_BACKENDS="llama.cpp vllm";
 PROFILE_DEFAULT_PORT="8080";
 PROFILE_DEFAULT_CTX_SIZE="65536";
 PROFILE_CAPABILITIES="text,image,tools,reasoning";
@@ -54,5 +54,40 @@ profile_apply_llama_defaults() {
     else
       chat_template_kwargs='{"enable_thinking":false}';
     fi
+  fi
+}
+
+profile_resolve_vllm() {
+  local vllm_os="${1}";
+  if [[ "${vllm_os}" == "Darwin" ]]; then
+    echo "Error: --vllm for 'low' is only supported on Linux/CUDA (use llama.cpp on macOS)." >&2;
+    exit 1;
+  fi
+  default_vllm_model="unsloth/gemma-4-26B-A4B-it-NVFP4";
+  default_gpu_memory_utilization="0.90";
+  default_tool_call_parser="gemma4";
+  default_reasoning_parser="gemma4";
+  default_use_rust_frontend="";
+  chat_template_repo="";
+  chat_template_file="";
+}
+
+profile_append_vllm_flags() {
+  local _vllm_os="${1}";
+  local _vllm_model="${2}";
+
+  cmd_args+=(
+    --enable-prefix-caching
+    --disable-flashinfer-autotune
+    --tensor-parallel-size 1
+    --max-model-len "${vllm_ctx_size}"
+    --gpu-memory-utilization "${gpu_memory_utilization}"
+    --enable-auto-tool-choice
+    --tool-call-parser "${vllm_tool_call_parser}"
+    --reasoning-parser "${vllm_reasoning_parser}"
+  );
+
+  if [[ -n "${chat_template_path}" ]]; then
+    cmd_args+=(--chat-template "${chat_template_path}");
   fi
 }

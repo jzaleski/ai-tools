@@ -130,6 +130,8 @@ Options:
   -c, --ctx-size <size>             Context window size in tokens (default: 65536 or CTX_SIZE)
   -ngl, --n-gpu-layers <n>          Number of layers to offload to GPU (default: -1 or N_GPU_LAYERS)
   -t, --threads <n>                 Number of CPU threads to use (default: 24 for high, 8 otherwise, or THREADS)
+  --parallel <n>                    Number of parallel decoding slots for llama-server (default: 1 or PARALLEL)
+  --workers <n>                     Number of concurrent model workers for transcription (default: 1 or WHISPER_WORKERS)
   --temp <temp>                     Sampling temperature (profile default)
   --top-k <k>                       Top-k sampling threshold (profile default)
   --top-p <p>                       Top-p sampling threshold (profile default)
@@ -188,6 +190,8 @@ model_cli="";
 ctx_size="${CTX_SIZE:-"65536"}";
 n_gpu_layers="${N_GPU_LAYERS:-"-1"}";
 threads="${THREADS:-""}";
+parallel="${PARALLEL:-"1"}";
+whisper_workers="${WHISPER_WORKERS:-"1"}";
 temp="";
 top_k="";
 top_p="";
@@ -319,6 +323,24 @@ while [[ $# -gt 0 ]]; do
       ;;
     --threads=*|-t=*)
       threads="${1#*=}";
+      shift;
+      ;;
+    --parallel)
+      if [[ $# -lt 2 ]]; then echo "Error: ${1} requires an argument." >&2; exit 1; fi
+      parallel="${2}";
+      shift 2;
+      ;;
+    --parallel=*)
+      parallel="${1#*=}";
+      shift;
+      ;;
+    --workers)
+      if [[ $# -lt 2 ]]; then echo "Error: ${1} requires an argument." >&2; exit 1; fi
+      whisper_workers="${2}";
+      shift 2;
+      ;;
+    --workers=*)
+      whisper_workers="${1#*=}";
       shift;
       ;;
     --temp)
@@ -725,7 +747,7 @@ if [[ "${use_omlx}" == "true" ]] && ! profile_supports_backend "omlx"; then
 fi
 
 if [[ "${use_vllm}" == "true" ]] && ! profile_supports_backend "vllm"; then
-  echo "Error: --vllm is only supported for 'medium' (got '${purpose}'). Use: bin/run-model medium --vllm" >&2;
+  echo "Error: --vllm is only supported for 'medium' and 'low' (got '${purpose}'). Use: bin/run-model medium --vllm" >&2;
   exit 1;
 fi
 

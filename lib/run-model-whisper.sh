@@ -34,6 +34,9 @@ run_whisper_backend() {
     --model "${model}"
     --device "${device}"
   );
+  if [[ -n "${whisper_workers:-}" && "${whisper_workers}" != "1" ]]; then
+    cmd_args+=(--workers "${whisper_workers}");
+  fi
 
   if [[ "${dry_run}" == "true" ]]; then
     echo "${python_bin}" "${whisper_script}" "${cmd_args[@]}" "${extra_args[@]}";

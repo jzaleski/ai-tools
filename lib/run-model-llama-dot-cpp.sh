@@ -129,7 +129,7 @@ run_llama_dot_cpp_backend() {
     --batch-size "${batch_size}"
     --ubatch-size "${ubatch_size}"
     --ctx-size "${ctx_size}"
-    --parallel 1
+    --parallel "${parallel:-1}"
     --cache-type-k "${cache_type_k}"
     --cache-type-v "${cache_type_v}"
     --load-mode "${load_mode}"

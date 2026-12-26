@@ -11,6 +11,7 @@ import email.policy
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
+import queue
 import selectors
 import signal
 import socket
@@ -32,8 +33,10 @@ except ImportError as e:
 
 model = None
 model_lock = threading.Lock()
+model_pool = None
 current_model_name = ""
 current_device = ""
+current_workers = 1
 
 
 def get_default_device() -> str:
@@ -94,8 +97,15 @@ def parse_args():
         default=get_default_device(),
         help="Inference device (cuda, mps, cpu, etc.; default: auto or DEVICE)",
     )
+    parser.add_argument(
+        "--workers",
+        type=int,
+        default=max(1, int(os.getenv("WHISPER_WORKERS") or "1")),
+        help="Number of concurrent Whisper model instances (default: 1 or WHISPER_WORKERS)",
+    )
     args = parser.parse_args()
     args.device = resolve_device(args.device)
+    args.workers = max(1, int(args.workers))
     return args
 
 
@@ -124,6 +134,7 @@ class WhisperRequestHandler(BaseHTTPRequestHandler):
                     "status": "ok",
                     "model": current_model_name,
                     "device": current_device,
+                    "workers": current_workers,
                     "cuda_available": torch.cuda.is_available(),
                     "mps_available": (
                         hasattr(torch.backends, "mps")
@@ -252,8 +263,7 @@ class WhisperRequestHandler(BaseHTTPRequestHandler):
                 )
                 return
 
-            # Transcribe with model lock to ensure single-threaded execution per instance
-            with model_lock:
+            def _run_transcribe(target_model):
                 start_time = time.time()
                 transcribe_kwargs = {
                     "audio": audio_file_path,
@@ -268,20 +278,33 @@ class WhisperRequestHandler(BaseHTTPRequestHandler):
                 # Explicitly disable FP16 when running on CPU to avoid UserWarning
                 # from Whisper ("FP16 is not supported on CPU; using FP32 instead")
                 is_cpu = False
-                if hasattr(model, "device"):
-                    if isinstance(model.device, torch.device):
-                        is_cpu = model.device.type == "cpu"
-                    elif isinstance(model.device, str):
-                        is_cpu = model.device == "cpu"
+                if hasattr(target_model, "device"):
+                    if isinstance(target_model.device, torch.device):
+                        is_cpu = target_model.device.type == "cpu"
+                    elif isinstance(target_model.device, str):
+                        is_cpu = target_model.device == "cpu"
                 if not is_cpu and current_device == "cpu":
                     is_cpu = True
 
                 if is_cpu:
                     transcribe_kwargs["fp16"] = False
 
-                result = model.transcribe(**transcribe_kwargs)
+                res = target_model.transcribe(**transcribe_kwargs)
                 elapsed = time.time() - start_time
                 self.log_message("Transcription completed in %.2fs", elapsed)
+                return res
+
+            if model_pool is not None:
+                worker_model, worker_lock = model_pool.get()
+                try:
+                    with worker_lock:
+                        result = _run_transcribe(worker_model)
+                finally:
+                    model_pool.put((worker_model, worker_lock))
+            else:
+                # Transcribe with model lock to ensure single-threaded execution per instance
+                with model_lock:
+                    result = _run_transcribe(model)
 
             segments = []
             all_words = []
@@ -434,19 +457,30 @@ class MultiHostThreadingHTTPServer(ThreadingHTTPServer):
 
 
 def main():
-    global model, current_model_name, current_device
+    global model, model_pool, current_model_name, current_device, current_workers
     args = parse_args()
 
     current_model_name = args.model
     current_device = resolve_device(args.device)
+    current_workers = max(1, int(args.workers))
 
     print(
-        f"Loading Whisper model '{current_model_name}' on device '{current_device}'..."
+        f"Loading {current_workers} Whisper model worker(s) '{current_model_name}' on device '{current_device}'..."
     )
     load_start = time.time()
-    model = whisper.load_model(current_model_name, device=current_device)
+    if current_workers == 1:
+        model = whisper.load_model(current_model_name, device=current_device)
+        model_pool = None
+    else:
+        pool = queue.Queue()
+        for idx in range(current_workers):
+            inst = whisper.load_model(current_model_name, device=current_device)
+            if idx == 0:
+                model = inst
+            pool.put((inst, threading.Lock()))
+        model_pool = pool
     load_time = time.time() - load_start
-    print(f"Model '{current_model_name}' successfully loaded in {load_time:.2f}s.")
+    print(f"Model '{current_model_name}' ({current_workers} worker(s)) successfully loaded in {load_time:.2f}s.")
 
     hosts = parse_hosts(args.host)
     server = MultiHostThreadingHTTPServer(hosts, args.port, WhisperRequestHandler)

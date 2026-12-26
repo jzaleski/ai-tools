@@ -206,6 +206,8 @@ python3 -m unittest discover -s tests         # Whisper server, OpenCode V2 cont
 | `OMLX_SKIP_KERNELS` | Set to `true` to skip native custom Metal kernel compilation in `bin/configure-omlx` | unset |
 | `N_GPU_LAYERS` | Layers offloaded to GPU | `-1` (all) |
 | `THREADS` | CPU threads for inference | `24` (`high`), `8` (others) |
+| `PARALLEL` | Parallel decoding slots (`llama-server --parallel`) | `1` |
+| `WHISPER_WORKERS` | Concurrent Whisper model worker instances (`whisper_server.py --workers`) | `1` |
 | `TEST_MODEL_URL` | Default base URL override for `bin/test-model` | `http://127.0.0.1:8080/v1` (LLMs), `http://127.0.0.1:8765` (`transcription`) |
 | `TEST_MODEL_<TIER>_URL` | Per-tier URL override for `bin/test-model --all` (`HIGH`, `MEDIUM`, `LOW`, `TEXT`, `TRANSCRIPTION`) | unset |
 
@@ -383,7 +385,8 @@ BOOTSTRAP_SKIP="install-dependencies" bin/bootstrap
 - Batch/ubatch: `2048` / `2048` (`high`), `2048` / `1024` (`text`), `2048` / `512` (`medium`, `low`)
 - Memory optimizations:
   - `--load-mode mmap`: memory-maps model weights efficiently (`--lazy-mode off` on `high` [`glm`] and `medium`; `--lazy-mode on` and `--override-tensor per_layer_token_embd.weight=CPU` on `high --family deepseek`)
-  - `--parallel 1`
+  - `--parallel <n>` (`1` default, or `PARALLEL` env var)
+  - `low --vllm` (Linux/CUDA RTX 5090): `unsloth/gemma-4-26B-A4B-it-NVFP4` (`GPU_MEMORY_UTILIZATION=0.90`, `--enable-prefix-caching`, `--disable-flashinfer-autotune`, `gemma4` tool/reasoning parsers)
   - `--fit off` (`high`, `low`, `text`)
 - Observability:
   - `--metrics` (Prometheus endpoint at `/metrics`, default: disabled)

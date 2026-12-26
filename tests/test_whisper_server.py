@@ -654,5 +654,76 @@ class TestMultiHostThreadingHTTPServer(unittest.TestCase):
             t.join(timeout=2)
 
 
+class TestWhisperWorkerPool(unittest.TestCase):
+    def tearDown(self):
+        ws.model_pool = None
+        ws.current_workers = 1
+        ws.model = None
+
+    def test_parse_args_workers_cli_and_env(self):
+        with patch.object(sys, "argv", ["whisper_server.py", "--workers", "4"]):
+            with patch.dict(os.environ, {}, clear=True):
+                args = ws.parse_args()
+                self.assertEqual(args.workers, 4)
+
+        with patch.object(sys, "argv", ["whisper_server.py"]):
+            with patch.dict(os.environ, {"WHISPER_WORKERS": "3"}, clear=True):
+                args = ws.parse_args()
+                self.assertEqual(args.workers, 3)
+
+    def test_do_post_model_pool_executes_concurrently(self):
+        import queue
+
+        barrier = threading.Barrier(2, timeout=2.0)
+
+        def make_worker():
+            m = MagicMock()
+            m.device = ws.torch.device("cpu")
+
+            def _transcribe(**_kwargs):
+                barrier.wait()
+                return {"text": "parallel ok", "segments": []}
+
+            m.transcribe.side_effect = _transcribe
+            return m
+
+        pool = queue.Queue()
+        pool.put((make_worker(), threading.Lock()))
+        pool.put((make_worker(), threading.Lock()))
+        ws.model_pool = pool
+        ws.current_workers = 2
+        ws.current_device = "cpu"
+
+        def invoke_once(results, idx):
+            with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as tmp_audio:
+                tmp_audio.write(b"dummy audio")
+                local_path = tmp_audio.name
+            try:
+                handler = MagicMock(spec=ws.WhisperRequestHandler)
+                handler.path = "/v1/audio/transcriptions"
+                body = json.dumps({"path": local_path}).encode("utf-8")
+                handler.headers = {
+                    "Content-Type": "application/json",
+                    "Content-Length": str(len(body)),
+                }
+                handler.rfile = io.BytesIO(body)
+                ws.WhisperRequestHandler.do_POST(handler)
+                status_code, data = handler.send_json_response.call_args[0]
+                results[idx] = (status_code, data["text"])
+            finally:
+                if os.path.exists(local_path):
+                    os.remove(local_path)
+
+        results = {}
+        t1 = threading.Thread(target=invoke_once, args=(results, 0))
+        t2 = threading.Thread(target=invoke_once, args=(results, 1))
+        t1.start()
+        t2.start()
+        t1.join(timeout=3)
+        t2.join(timeout=3)
+        self.assertEqual(results, {0: (200, "parallel ok"), 1: (200, "parallel ok")})
+        self.assertEqual(ws.model_pool.qsize(), 2)
+
+
 if __name__ == "__main__":
     unittest.main()

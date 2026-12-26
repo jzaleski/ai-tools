@@ -652,13 +652,37 @@ assert_exit_code 0 "${status}" "--low -q 5 --download-only --dry-run exits with 
 assert_contains "${output}" "gemma-4-26B-A4B-it-UD-Q5_K_XL.gguf" "Includes single-file Q5_K_XL download";
 assert_contains "${output}" "mmproj-BF16.gguf" "Includes mmproj-BF16.gguf download for Q5";
 
-# Test 29e: low --vllm --dry-run rejected
+# Test 29e: low --vllm --dry-run (supported on Linux/CUDA, rejected on Darwin)
 echo "Test 29e: bin/run-model low --vllm --dry-run";
 set +e;
-output=$("${RUN_MODEL}" low --vllm --dry-run 2>&1);
+output=$(VLLM_UNAME_S="Linux" "${RUN_MODEL}" low --vllm --dry-run 2>&1);
 status=$?;
 set -e;
-assert_exit_code 1 "${status}" "Rejects --vllm for low with exit code 1";
+assert_exit_code 0 "${status}" "Allows --vllm for low on Linux with exit code 0";
+assert_contains "${output}" "unsloth/gemma-4-26B-A4B-it-NVFP4" "Selects NVFP4 model for low --vllm";
+assert_contains "${output}" "--served-model-name jzaleski/low" "Uses jzaleski/low alias for low --vllm";
+assert_contains "${output}" "--tool-call-parser gemma4" "Uses gemma4 tool-call parser";
+assert_contains "${output}" "--reasoning-parser gemma4" "Uses gemma4 reasoning parser";
+set +e;
+output=$(VLLM_UNAME_S="Darwin" "${RUN_MODEL}" low --vllm --dry-run 2>&1);
+status=$?;
+set -e;
+assert_exit_code 1 "${status}" "Rejects --vllm for low on Darwin with exit code 1";
+
+# Test 29f: --parallel and --workers flags
+echo "Test 29f: bin/run-model --parallel and --workers flags";
+set +e;
+output=$("${RUN_MODEL}" low --parallel 4 --dry-run 2>&1);
+status=$?;
+set -e;
+assert_exit_code 0 "${status}" "Accepts --parallel 4 with exit code 0";
+assert_contains "${output}" "--parallel 4" "Emits --parallel 4 to llama-server";
+set +e;
+output=$("${RUN_MODEL}" transcription --workers 4 --dry-run 2>&1);
+status=$?;
+set -e;
+assert_exit_code 0 "${status}" "Accepts --workers 4 for transcription with exit code 0";
+assert_contains "${output}" "--workers 4" "Emits --workers 4 to whisper_server.py";
 
 # Test 30a: high --dry-run
 echo "Test 30a: bin/run-model high --dry-run";
