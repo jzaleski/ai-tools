@@ -1033,6 +1033,108 @@ rm -rf "${tmp_missing_llama}";
 assert_exit_code 1 "${status}" "Missing llama-server exits with code 1";
 assert_contains "${output}" "EXTENDED_BOOTSTRAP=true bin/configure-llama-dot-cpp" "Missing llama-server directs to EXTENDED_BOOTSTRAP=true bin/configure-llama-dot-cpp";
 
+# Test 35: llama-server disables web UI (--no-webui) by default with --webui / LLAMA_WEBUI opt-in
+echo "Test 35: llama-server --no-webui default and --webui / LLAMA_WEBUI opt-in";
+for tier in text medium low high; do
+  set +e;
+  output=$("${RUN_MODEL}" "${tier}" --dry-run 2>&1);
+  status=$?;
+  set -e;
+  assert_exit_code 0 "${status}" "${tier} --dry-run exits with code 0";
+  assert_contains "${output}" "--no-webui" "${tier} emits --no-webui by default";
+done
+
+set +e;
+output=$("${RUN_MODEL}" text --cli --dry-run 2>&1);
+status=$?;
+set -e;
+assert_exit_code 0 "${status}" "text --cli --dry-run exits with code 0";
+assert_not_contains "${output}" "--no-webui" "text --cli omits --no-webui";
+assert_not_contains "${output}" "--webui" "text --cli omits --webui";
+
+set +e;
+output=$("${RUN_MODEL}" text --webui --dry-run 2>&1);
+status=$?;
+set -e;
+assert_exit_code 0 "${status}" "text --webui --dry-run exits with code 0";
+assert_not_contains "${output}" "--no-webui" "text --webui omits --no-webui";
+assert_contains "${output}" "--webui" "text --webui emits --webui";
+
+set +e;
+output=$(LLAMA_WEBUI=true "${RUN_MODEL}" medium --dry-run 2>&1);
+status=$?;
+set -e;
+assert_exit_code 0 "${status}" "LLAMA_WEBUI=true medium --dry-run exits with code 0";
+assert_not_contains "${output}" "--no-webui" "LLAMA_WEBUI=true omits --no-webui";
+assert_contains "${output}" "--webui" "LLAMA_WEBUI=true emits --webui";
+
+set +e;
+output=$(LLAMA_WEBUI=true "${RUN_MODEL}" medium --no-webui --dry-run 2>&1);
+status=$?;
+set -e;
+assert_exit_code 0 "${status}" "LLAMA_WEBUI=true --no-webui --dry-run exits with code 0";
+assert_contains "${output}" "--no-webui" "--no-webui overrides LLAMA_WEBUI=true";
+
+set +e;
+output=$("${RUN_MODEL}" text --dry-run -- --webui 2>&1);
+status=$?;
+set -e;
+assert_exit_code 0 "${status}" "text --dry-run -- --webui exits with code 0";
+assert_not_contains "${output}" "--no-webui" "Passthrough -- --webui suppresses --no-webui";
+
+# Test 36: explicit --llama-cpp (and --llama.cpp alias) backend flag
+echo "Test 36: explicit --llama-cpp backend flag";
+set +e;
+output=$("${RUN_MODEL}" --help 2>&1);
+status=$?;
+set -e;
+assert_exit_code 0 "${status}" "--help exits with code 0";
+assert_contains "${output}" "--llama-cpp" "--help documents --llama-cpp";
+
+for tier in text medium low high; do
+  set +e;
+  output=$("${RUN_MODEL}" "${tier}" --llama-cpp --dry-run 2>&1);
+  status=$?;
+  set -e;
+  assert_exit_code 0 "${status}" "${tier} --llama-cpp --dry-run exits with code 0";
+  assert_contains "${output}" "llama-server" "${tier} --llama-cpp selects llama-server";
+done
+
+set +e;
+output=$("${RUN_MODEL}" medium --llama.cpp --dry-run 2>&1);
+status=$?;
+set -e;
+assert_exit_code 0 "${status}" "medium --llama.cpp alias --dry-run exits with code 0";
+assert_contains "${output}" "llama-server" "medium --llama.cpp alias selects llama-server";
+
+set +e;
+output=$("${RUN_MODEL}" text --llama-cpp --cli --dry-run 2>&1);
+status=$?;
+set -e;
+assert_exit_code 0 "${status}" "text --llama-cpp --cli --dry-run exits with code 0";
+assert_contains "${output}" "llama-cli" "text --llama-cpp --cli selects llama-cli";
+
+set +e;
+output=$("${RUN_MODEL}" medium --llama-cpp --vllm --dry-run 2>&1);
+status=$?;
+set -e;
+assert_exit_code 1 "${status}" "Rejects --llama-cpp --vllm with exit code 1";
+assert_contains "${output}" "--llama-cpp cannot be combined with --vllm" "Error explains --llama-cpp --vllm conflict";
+
+set +e;
+output=$("${RUN_MODEL}" medium --llama-cpp --omlx --dry-run 2>&1);
+status=$?;
+set -e;
+assert_exit_code 1 "${status}" "Rejects --llama-cpp --omlx with exit code 1";
+assert_contains "${output}" "--llama-cpp cannot be combined with --omlx" "Error explains --llama-cpp --omlx conflict";
+
+set +e;
+output=$("${RUN_MODEL}" transcription --llama-cpp --dry-run 2>&1);
+status=$?;
+set -e;
+assert_exit_code 1 "${status}" "Rejects transcription --llama-cpp with exit code 1";
+assert_contains "${output}" "--llama-cpp is not supported for 'transcription'" "Error explains --llama-cpp unsupported for transcription";
+
 echo "";
 echo "=== Test Summary ===";
 echo "Passed: ${PASSED}";

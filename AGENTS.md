@@ -122,7 +122,8 @@ Scripts in `bin/` bind to `127.0.0.1` by default; set `HOST=0.0.0.0` to expose o
 ./bin/run-model text -q 6                                         # text generation, Q6 quantization
 ./bin/run-model high                                              # flagship multimodal reasoning (GLM-5.3-Flash, Q4, port 8080)
 ./bin/run-model high --family deepseek -q 8 -c 131072             # high tier DeepSeek-V4.1-Flash-1214 (Q8_0, 128K ctx)
-./bin/run-model medium                                            # medium multimodal tier (Qwen4-35B-A3B, Q4, port 8080)
+./bin/run-model medium                                            # medium multimodal tier (Qwen4-35B-A3B, Q4, port 8080; default llama.cpp)
+./bin/run-model medium --llama-cpp                                # explicit llama.cpp backend selection
 ./bin/run-model medium --vllm                                     # medium tier via vLLM (FP8 on Linux/CUDA, oQ4e-mtp on macOS/Metal)
 ./bin/run-model medium --omlx                                     # medium tier via oMLX on Apple Silicon (oQ4e-mtp, MTP, paged SSD KV cache)
 HOST="0.0.0.0,::" ./bin/run-model medium --vllm -p 8081 -c 262144 # dual-stack vLLM server (port 8081, 256K ctx)
@@ -197,6 +198,7 @@ python3 -m unittest discover -s tests         # Whisper server, OpenCode V2 cont
 | `OMLX_CACHE_DIR` | oMLX paged SSD KV cache directory (`--paged-ssd-cache-dir`) for `medium --omlx` | `~/.omlx/cache` |
 | `OMLX_NO_CACHE` | Set to `true` to disable oMLX paged SSD KV cache (`--no-cache`) | `false` |
 | `OMLX_ADMIN` | Set to `true` to enable the oMLX web admin & chat UI (`/admin`, `/admin/chat`) | `false` (`--headless`) |
+| `LLAMA_WEBUI` | Set to `true` to enable the `llama-server` built-in chat web UI (`--webui`) | `false` (`--no-webui`) |
 | `OMLX_HOME` | Base state directory (`--base-path`) for `omlx serve` (`model_settings.json`, `cache/`, `run-model-dir/`) | `~/.omlx` |
 | `OMLX_MODEL_DIR` | Dedicated staging directory (`--model-dir`) for active `medium --omlx` model symlink | `~/.omlx/run-model-dir` |
 | `OMLX_VENV_DIR` | Isolated Python virtual environment path for `bin/configure-omlx` and `lib/run-model-omlx.sh` | `~/.local/share/omlx/venv` |

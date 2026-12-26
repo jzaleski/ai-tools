@@ -221,6 +221,26 @@ run_llama_dot_cpp_backend() {
     if [[ "${slots}" == "true" ]]; then
       cmd_args+=(--slots);
     fi
+
+    local extra_has_webui="false";
+    if [[ ${#extra_args[@]} -gt 0 ]]; then
+      local extra_arg;
+      for extra_arg in "${extra_args[@]}"; do
+        case "${extra_arg}" in
+          --webui|--no-webui|--ui|--no-ui)
+            extra_has_webui="true";
+            ;;
+        esac
+      done
+    fi
+
+    if [[ "${extra_has_webui}" != "true" ]]; then
+      if [[ "${webui:-false}" == "true" ]]; then
+        cmd_args+=(--webui);
+      else
+        cmd_args+=(--no-webui);
+      fi
+    fi
   fi
 
   if [[ -n "${verbosity}" ]]; then

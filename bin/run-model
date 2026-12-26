@@ -153,10 +153,13 @@ Options:
   --no-override-tensor              Disable profile default tensor buffer overrides
   --metrics                         Enable Prometheus metrics endpoint (default: disabled)
   --slots                           Enable slots monitoring endpoint (default: disabled)
+  --webui                           Enable llama-server built-in chat web UI (default: disabled / --no-webui, or LLAMA_WEBUI=true)
+  --no-webui                        Disable llama-server built-in chat web UI (default)
   -v, --verbosity <n>               Set log verbosity level (default: 3)
   -d, --device <device>             Inference device for transcription: auto, mps, cuda, cpu (default: auto or DEVICE)
   --dry-run                         Print the command without executing
   --cli                             Run interactive llama-cli instead of llama-server
+  --llama-cpp                       Serve 'high', 'medium', 'low', or 'text' via llama.cpp (default LLM backend)
   --vllm                            Serve 'medium' via vLLM (Linux/CUDA FP8 or macOS Apple Silicon vllm-metal)
   --omlx                            Serve 'medium' via oMLX on Apple Silicon
   --thinking-budget <n>             Thinking-budget loop guard tokens for --omlx (default: 12288 or THINKING_BUDGET)
@@ -214,6 +217,7 @@ device="${DEVICE:-"auto"}";
 device_cli="";
 cli_mode="false";
 dry_run="false";
+use_llama_cpp="false";
 use_vllm="false";
 use_omlx="false";
 thinking_budget="${THINKING_BUDGET:-""}";
@@ -230,6 +234,7 @@ reasoning_cli="";
 reasoning_effort="";
 metrics="false";
 slots="false";
+webui="${LLAMA_WEBUI:-"false"}";
 verbosity="";
 
 while [[ $# -gt 0 ]]; do
@@ -504,6 +509,14 @@ while [[ $# -gt 0 ]]; do
       slots="false";
       shift;
       ;;
+    --webui)
+      webui="true";
+      shift;
+      ;;
+    --no-webui)
+      webui="false";
+      shift;
+      ;;
     -v|--verbosity|--log-verbosity)
       if [[ $# -lt 2 ]]; then echo "Error: ${1} requires an argument." >&2; exit 1; fi
       verbosity="${2}";
@@ -530,6 +543,10 @@ while [[ $# -gt 0 ]]; do
       ;;
     --cli)
       cli_mode="true";
+      shift;
+      ;;
+    --llama-cpp|--llama.cpp)
+      use_llama_cpp="true";
       shift;
       ;;
     --vllm)
@@ -675,6 +692,21 @@ else
     echo "Error: unsupported family '${family}' for '${purpose}'. Supported: ${PROFILE_SUPPORTED_FAMILIES// /, }." >&2;
     exit 1;
   fi
+fi
+
+if [[ "${use_llama_cpp}" == "true" && "${use_vllm}" == "true" ]]; then
+  echo "Error: --llama-cpp cannot be combined with --vllm." >&2;
+  exit 1;
+fi
+
+if [[ "${use_llama_cpp}" == "true" && "${use_omlx}" == "true" ]]; then
+  echo "Error: --llama-cpp cannot be combined with --omlx." >&2;
+  exit 1;
+fi
+
+if [[ "${use_llama_cpp}" == "true" ]] && ! profile_supports_backend "llama.cpp"; then
+  echo "Error: --llama-cpp is not supported for '${purpose}'." >&2;
+  exit 1;
 fi
 
 if [[ "${use_omlx}" == "true" && "${use_vllm}" == "true" ]]; then

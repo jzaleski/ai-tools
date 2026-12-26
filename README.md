@@ -270,6 +270,7 @@ You can override default settings via environment variables.
 | `OMLX_CACHE_DIR` | oMLX paged SSD KV cache directory (`--paged-ssd-cache-dir`) for `medium --omlx` | `~/.omlx/cache` |
 | `OMLX_NO_CACHE` | Set to `true` to disable oMLX paged SSD KV cache (`--no-cache`) | `false` |
 | `OMLX_ADMIN` | Set to `true` to enable the oMLX web admin & chat UI (`/admin`, `/admin/chat`) | `false` (`--headless`) |
+| `LLAMA_WEBUI` | Set to `true` to enable the `llama-server` built-in chat web UI (`--webui`) | `false` (`--no-webui`) |
 | `OMLX_HOME` | Base state directory (`--base-path`) for `omlx serve` (`model_settings.json`, `cache/`, `run-model-dir/`) | `~/.omlx` |
 | `OMLX_MODEL_DIR` | Dedicated staging directory (`--model-dir`) for active `medium --omlx` model symlink | `~/.omlx/run-model-dir` |
 | `OMLX_VENV_DIR` | Isolated Python virtual environment path for `bin/configure-omlx` and `lib/run-model-omlx.sh` | `~/.local/share/omlx/venv` |
@@ -332,8 +333,10 @@ bin/run-model --high | --medium | --low | --text | --transcription [options]
 - `--override-tensor <spec>` / `--no-override-tensor`: Override tensor buffer placement (default: `per_layer_token_embd.weight=CPU` for `high --family deepseek`, unset elsewhere; or `OVERRIDE_TENSOR` env var). Use `--no-override-tensor` to disable the profile default.
 - `--metrics / --no-metrics`: Enable Prometheus metrics endpoint (default: disabled).
 - `--slots / --no-slots`: Enable slots monitoring endpoint (default: disabled).
+- `--webui / --no-webui`: Enable or disable `llama-server`'s built-in Llama Chat web UI (default: disabled / `--no-webui`, or `LLAMA_WEBUI=true`).
 - `-v, --verbosity <n>`: Set log verbosity level (default: 3).
 - `-d, --device <device>`: Inference device for Whisper transcription (`auto`, `mps`, `cuda`, `cpu`; default: `auto`).
+- `--llama-cpp` (alias `--llama.cpp`): Explicitly select the `llama.cpp` backend (`llama-server` / `llama-cli`; default for `high`, `medium`, `low`, `text`; rejects `transcription`, `--vllm`, and `--omlx`).
 - `--vllm`: Use the vLLM backend for `medium` (`jzaleski/medium`), serving `--max-model-len 65536`, `--enable-auto-tool-choice`, and `0.0.0.0,::` → `::` dual-stack normalization:
   - **Linux/CUDA (DGX Spark GB10):** defaults to `Qwen/Qwen4-35B-A3B-FP8` with `--gpu-memory-utilization 0.75`, `--enable-prefix-caching`, `--disable-flashinfer-autotune`, NVFP4 KV cache, FP8 indexer, MTP-3 speculative decoding, `qwen4` tool/reasoning parsers, and the Rust frontend (`VLLM_USE_RUST_FRONTEND=1`). Explicit `-m primitive-ai/Qwen4-35B-A3B-NVFP4A16` adds `--quantization-config '{"targets":{"*lm_head":{"weight":"int4_per_group_32_asym"}}}'`.
   - **macOS/Apple Silicon (`vllm-metal`):** serves `mlx-community/Qwen4-35B-A3B-oQ4e-mtp` (~35.2 GB MLX-VLM checkpoint) with `--gpu-memory-utilization 0.60`, auto-downloaded `Qwen/Qwen4-35B-A3B` chat template (`tokenizer-compat/chat_template.jinja` co-located in the model dir; override via `VLLM_CHAT_TEMPLATE`), and `qwen3_coder`/`qwen3` parsers (override via `VLLM_TOOL_CALL_PARSER` / `VLLM_REASONING_PARSER`). Rejects Intel (`x86_64`) macOS.
