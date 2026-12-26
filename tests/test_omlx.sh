@@ -101,19 +101,21 @@ echo "Test 1: bin/install-dependencies removes Homebrew llama.cpp";
 install_deps_content="$(cat "${INSTALL_DEPS}")";
 assert_not_contains "${install_deps_content}" "llama.cpp" "bin/install-dependencies does not contain llama.cpp";
 
-# Test 2: bin/bootstrap lists configure-omlx after configure-vllm
-echo "Test 2: bin/bootstrap lists configure-omlx after configure-vllm";
+# Test 2: bin/bootstrap lists engines alphabetically (llama.cpp, omlx, vllm)
+echo "Test 2: bin/bootstrap lists engines alphabetically (configure-llama-dot-cpp, configure-omlx, configure-vllm)";
 bootstrap_content="$(cat "${BOOTSTRAP}")";
 assert_contains "${bootstrap_content}" "configure-omlx" "bin/bootstrap contains configure-omlx";
-vllm_line="$(grep -n "configure-vllm" "${BOOTSTRAP}" | head -n 1 | cut -d: -f1)";
-vllm_line="${vllm_line:-0}";
+llama_line="$(grep -n "configure-llama-dot-cpp" "${BOOTSTRAP}" | head -n 1 | cut -d: -f1)";
+llama_line="${llama_line:-0}";
 omlx_line="$(grep -n "configure-omlx" "${BOOTSTRAP}" | head -n 1 | cut -d: -f1)";
 omlx_line="${omlx_line:-0}";
-if [[ "${vllm_line}" -gt 0 && "${omlx_line}" -gt "${vllm_line}" ]]; then
-  echo "  [PASS] configure-omlx appears after configure-vllm in bin/bootstrap";
+vllm_line="$(grep -n "configure-vllm" "${BOOTSTRAP}" | head -n 1 | cut -d: -f1)";
+vllm_line="${vllm_line:-0}";
+if [[ "${llama_line}" -gt 0 && "${omlx_line}" -gt "${llama_line}" && "${vllm_line}" -gt "${omlx_line}" ]]; then
+  echo "  [PASS] Engines are ordered alphabetically in bin/bootstrap (configure-llama-dot-cpp < configure-omlx < configure-vllm)";
   PASSED=$((PASSED + 1));
 else
-  echo "  [FAIL] Expected configure-omlx (line ${omlx_line}) after configure-vllm (line ${vllm_line})";
+  echo "  [FAIL] Expected configure-llama-dot-cpp (${llama_line}) < configure-omlx (${omlx_line}) < configure-vllm (${vllm_line})";
   FAILED=$((FAILED + 1));
 fi
 

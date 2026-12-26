@@ -70,8 +70,8 @@ if [ -z "$BOOTSTRAP_SCRIPTS" ]; then
     configure-python \
     configure-opencode \
     configure-llama-dot-cpp \
-    configure-vllm \
     configure-omlx \
+    configure-vllm \
   );
 else
   IFS=',' read -ra bin_scripts <<< "$BOOTSTRAP_SCRIPTS";

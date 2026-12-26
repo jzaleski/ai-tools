@@ -33,8 +33,8 @@ Models are loaded from HuggingFace and quantized for efficient local inference.
 │   ├── configure-python            # Sets up pyenv, installs Python 3.12.16 and requirements.txt
 │   ├── configure-opencode          # Installs opencode-v2 via the anomalyco/tap Homebrew tap, configures shell init
 │   ├── configure-llama-dot-cpp     # Clones and builds llama.cpp with Metal/CUDA (EXTENDED_BOOTSTRAP=true)
-│   ├── configure-vllm              # Installs vLLM into isolated venv ~/.local/share/vllm/venv and symlinks ~/.local/bin/vllm (Linux/CUDA & macOS Apple Silicon, EXTENDED_BOOTSTRAP=true)
 │   ├── configure-omlx              # Builds jundot/omlx from source into ~/.local/share/omlx/venv with Metal kernels and symlinks ~/.local/bin/omlx (macOS Apple Silicon, EXTENDED_BOOTSTRAP=true)
+│   ├── configure-vllm              # Installs vLLM into isolated venv ~/.local/share/vllm/venv and symlinks ~/.local/bin/vllm (Linux/CUDA & macOS Apple Silicon, EXTENDED_BOOTSTRAP=true)
 │   ├── download-model              # Downloads a single GGUF/mmproj file from Hugging Face via curl
 │   ├── run-model                   # Unified model launcher (CLI orchestrator for high, medium, low, text, transcription)
 │   └── test-model                  # Stdlib-only live endpoint smoke and capability validator
@@ -141,8 +141,8 @@ Scripts run in the order defined in the `bin_scripts` array in `bin/bootstrap`:
 | `bin/configure-python` | Sets up `pyenv` at `~/.pyenv`, installs Python version from `.default-python-version` (`3.12.16`), and installs pip packages from `requirements.txt` (`huggingface_hub`, `openai-whisper`, `torch`); appends `.jzaleskirc` sourcing to `~/.bashrc` and `~/.zshrc` |
 | `bin/configure-opencode` | Adds the `anomalyco/tap` Homebrew tap (if not already tapped) and trusts and installs/upgrades `anomalyco/tap/opencode-v2`; disables the shared background service (`opencode service set disabled true`) so CLI sessions run with private servers; pre-dismisses the TUI's "Getting started" sidebar card; appends `.jzaleskirc` sourcing to `~/.bashrc` and `~/.zshrc` |
 | `bin/configure-llama-dot-cpp` | Sources and configures `~/.jzaleski/init/rc3/cuda.bash` in `~/.bashrc` and `~/.zshrc` via `.jzaleskirc` when CUDA is present; clones and compiles upstream `llama.cpp` locally (Metal on Apple Silicon, CUDA on NVIDIA) and installs symlinks for `llama-server` and `llama-cli` in `~/.local/bin/` (guarded by `EXTENDED_BOOTSTRAP=true`) |
-| `bin/configure-vllm` | Guarded by `EXTENDED_BOOTSTRAP=true` (skips with zero side effects when unset, on Intel macOS, or on unsupported OSes); creates/updates an isolated venv at `~/.local/share/vllm/venv` (recreating it automatically if its Python `major.minor` mismatches the active Python) and symlinks `~/.local/bin/vllm`. On **Linux/CUDA**: installs vLLM (`>= 0.36.0` stable or matching-arch CUDA nightly wheel) and preloads FlashInfer kernels (non-fatal). On **macOS Apple Silicon (`arm64`)**: clones/updates `vllm-project/vllm-metal` at `~/src/vllm-project/vllm-metal`, installs the paired `vllm` macOS arm64 core wheel, editable `vllm-metal[build]`, and pinned Torch requirements, and compiles native Metal/NAX shaders |
 | `bin/configure-omlx` | Guarded by `EXTENDED_BOOTSTRAP=true` and Apple Silicon macOS (`Darwin` + `arm64`; clean no-op with exit `0` and zero side effects on Linux, Intel macOS, or when `EXTENDED_BOOTSTRAP` is unset); clones/updates `jundot/omlx` at `~/src/jundot/omlx`, creates/updates an isolated venv at `~/.local/share/omlx/venv` (recreating automatically on Python `major.minor` mismatch), installs editable `omlx`, compiles native custom Metal kernels when Xcode's Metal toolchain (`xcrun -sdk macosx metal`) is present (warns clearly and skips custom kernels when unavailable or `OMLX_SKIP_KERNELS=true`), and symlinks `~/.local/bin/omlx` |
+| `bin/configure-vllm` | Guarded by `EXTENDED_BOOTSTRAP=true` (skips with zero side effects when unset, on Intel macOS, or on unsupported OSes); creates/updates an isolated venv at `~/.local/share/vllm/venv` (recreating it automatically if its Python `major.minor` mismatches the active Python) and symlinks `~/.local/bin/vllm`. On **Linux/CUDA**: installs vLLM (`>= 0.36.0` stable or matching-arch CUDA nightly wheel) and preloads FlashInfer kernels (non-fatal). On **macOS Apple Silicon (`arm64`)**: clones/updates `vllm-project/vllm-metal` at `~/src/vllm-project/vllm-metal`, installs the paired `vllm` macOS arm64 core wheel, editable `vllm-metal[build]`, and pinned Torch requirements, and compiles native Metal/NAX shaders |
 
 To run only a subset of scripts, use `BOOTSTRAP_SCRIPTS`:
 ```bash
@@ -817,8 +817,8 @@ Commit a `.opencode-config` JSON file to a repo root (or a subdirectory) to set 
 - If using an existing Python version manager (such as `asdf`), set `USE_EXISTING_PYTHON_MANAGER=true`
 - All three LLM inference engines are opted into via `EXTENDED_BOOTSTRAP=true`; if a backend binary is missing on launch, run the remediation printed by `run-model`:
   - `EXTENDED_BOOTSTRAP=true bin/configure-llama-dot-cpp` (`llama-server` / `llama-cli`)
-  - `EXTENDED_BOOTSTRAP=true bin/configure-vllm` (`vllm`)
   - `EXTENDED_BOOTSTRAP=true bin/configure-omlx` (`omlx` on Apple Silicon macOS)
+  - `EXTENDED_BOOTSTRAP=true bin/configure-vllm` (`vllm`)
 
 **Model not loading:**
 - Ensure you have enough RAM/VRAM (16GB+ for `text`, 32GB+ for `low`/`medium`, Mac Studio M3 Ultra for `high`)
