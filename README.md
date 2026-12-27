@@ -760,6 +760,7 @@ Commit a `.opencode-config` JSON file to a repo root (or a subdirectory) to set 
 - `update`: `"disable"` (manual updates only)
 - `default_agent`: `"engineer"` (full tool access for general work; switch to `executive` or any specialist via `--agent`, `.opencode-config`, or the TUI switcher)
 - `policies`: denies `provider.use` for `huggingface`, `opencode`, `openai`, and `vllm`
+- `plugins`: disables built-in localhost scanners (`"-opencode.provider.lmstudio"`, `"-opencode.provider.ollama"`, `"-opencode.provider.vllm"`) so OpenCode does not probe ports `1234`, `11434`, or `8000` every 30s, and enables `./plugins/model-curator`
 - `agents`: built-in `build` and `plan` agents are disabled (`disabled: true`)
 - `experimental.subagent_depth`: `3` (supports flat `executive` orchestration and bounded peer tag-in DAGs while per-agent V2 `permissions` mechanically block upward and self recursion)
 - `providers`: `local-high`, `local-medium`, and `local-low` all ship with `"baseURL": "http://server-hostname-or-ip:server-port/v1"` placeholders — replace `server-hostname-or-ip` and `server-port` with your target host/IP and port (default `8080`)

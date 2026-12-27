@@ -85,6 +85,9 @@
     "subagent_depth": 3
   },
   "plugins": [
+    "-opencode.provider.lmstudio",
+    "-opencode.provider.ollama",
+    "-opencode.provider.vllm",
     {
       "package": "./plugins/model-curator",
       "options": {

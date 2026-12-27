@@ -929,7 +929,18 @@ class TestOpencodeRepositoryContracts(unittest.TestCase):
     def test_opencode_json_tiered_local_providers(self) -> None:
         data = json.loads(OPENCODE_CONFIG_PATH.read_text(encoding="utf-8"))
         providers = data["providers"]
-        labels = data["plugins"][0]["options"]["labels"]
+        curator = next(
+            entry
+            for entry in data["plugins"]
+            if isinstance(entry, dict) and entry.get("package") == REQUIRED_PLUGIN_PACKAGE
+        )
+        labels = curator["options"]["labels"]
+        for disabled_plugin in (
+            "-opencode.provider.lmstudio",
+            "-opencode.provider.ollama",
+            "-opencode.provider.vllm",
+        ):
+            self.assertIn(disabled_plugin, data["plugins"])
 
         self.assertNotIn("local-multi", providers)
         self.assertNotIn("local-multi", labels)
