@@ -1060,7 +1060,7 @@ assert_contains "${output}" "--port 8080" "Darwin defaults to port 8080";
 assert_contains "${output}" "--trust-remote-code" "Darwin includes --trust-remote-code";
 assert_contains "${output}" "--tensor-parallel-size 1" "Darwin includes --tensor-parallel-size 1";
 assert_contains "${output}" "--max-model-len 65536" "Darwin defaults --max-model-len to 65536";
-assert_contains "${output}" "--gpu-memory-utilization 0.60" "Darwin defaults --gpu-memory-utilization to 0.60";
+assert_contains "${output}" "--gpu-memory-utilization 0.50" "Darwin defaults --gpu-memory-utilization to 0.50";
 assert_contains "${output}" "--enable-auto-tool-choice" "Darwin includes --enable-auto-tool-choice";
 assert_contains "${output}" "--tool-call-parser qwen3_coder" "Darwin defaults --tool-call-parser to qwen3_coder";
 assert_contains "${output}" "--reasoning-parser qwen3" "Darwin defaults --reasoning-parser to qwen3";

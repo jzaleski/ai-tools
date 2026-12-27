@@ -61,7 +61,7 @@ profile_resolve_vllm() {
   local vllm_os="${1}";
   if [[ "${vllm_os}" == "Darwin" ]]; then
     default_vllm_model="mlx-community/Qwen4-35B-A3B-oQ4e-mtp";
-    default_gpu_memory_utilization="0.60";
+    default_gpu_memory_utilization="0.50";
     default_tool_call_parser="qwen3_coder";
     default_reasoning_parser="qwen3";
     default_use_rust_frontend="";
