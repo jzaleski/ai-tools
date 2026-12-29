@@ -744,7 +744,7 @@ Commit a `.opencode-config` JSON file to a repo root (or a subdirectory) to set 
 ```
 
 - Both keys are optional — set either, both, or neither. `model` maps to OpenCode's `model` and `agent` to `default_agent`.
-- Files are layered, closest wins: `~/.opencode-config` → repo-root `.opencode-config` → current-directory (or `[directory]` argument) `.opencode-config`.
+- Files are layered, closest wins: `~/.opencode-config` → one directory up from repo root (`<repo-root>/../.opencode-config`) → repo-root `.opencode-config` → current-directory (or `[directory]` argument) `.opencode-config`.
 - Precedence (lowest to highest): `opencode.json` → `.opencode-config` files → a pre-existing `OPENCODE_CONFIG_CONTENT` → CLI `--model`/`-m`/`--agent`.
 - Invalid JSON prints a warning to stderr and that file is ignored — the underlying `opencode` command still runs.
 - Unlike `.last-opencode-session`, repo-root `.opencode-config` is meant to be committed to the repo.

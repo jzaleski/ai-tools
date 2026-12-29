@@ -148,4 +148,23 @@ rm -f "$tabs_file"
 run "$work/repo"
 check "missing tabs file is a no-op" "" "$(ls "$(dirname "$tabs_file")" 2>/dev/null)"
 
+# 15. Parent of repo root overrides home, overridden by repo root and cwd; non-git ignores parent
+echo '{"model":"p/parent-model","agent":"parent-agent"}' > "$work/.opencode-config"
+run "$work/repo/sub"
+check "repo parent overrides home" '{"default_agent":"parent-agent","model":"p/parent-model"}' "$(env_json)"
+echo '{"model":"p/repo-model"}' > "$work/repo/.opencode-config"
+run "$work/repo/sub"
+check "repo root overrides repo parent, keeps parent agent" '{"default_agent":"parent-agent","model":"p/repo-model"}' "$(env_json)"
+echo '{"agent":"sub-agent"}' > "$work/repo/sub/.opencode-config"
+run "$work/repo/sub"
+check "cwd overrides repo root and repo parent" '{"default_agent":"sub-agent","model":"p/repo-model"}' "$(env_json)"
+run "$work/plain"
+check "non-git dir ignores parent config" '{"default_agent":"home-agent","model":"p/home-model"}' "$(env_json)"
+rm -f "$work/.opencode-config" "$work/repo/.opencode-config" "$work/repo/sub/.opencode-config"
+
+mkdir -p "$work/home/homerepo"
+git -C "$work/home/homerepo" init -q
+run "$work/home/homerepo"
+check "repo directly under home deduplicates repo parent" '{"default_agent":"home-agent","model":"p/home-model"}' "$(env_json)"
+
 echo; echo "$pass passed, $fail failed"; [[ $fail -eq 0 ]]

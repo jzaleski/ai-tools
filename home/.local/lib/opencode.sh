@@ -10,8 +10,8 @@
 #      saved variant selections (configurable via RESET_OPENCODE_HISTORY)
 #   3. Reads default model/agent values from .opencode-config (JSON) files and
 #      passes them to OpenCode via OPENCODE_CONFIG_CONTENT. Files are layered,
-#      closest wins: ~/.opencode-config < <repo-root>/.opencode-config <
-#      <current-dir>/.opencode-config
+#      closest wins: ~/.opencode-config < <repo-root>/../.opencode-config <
+#      <repo-root>/.opencode-config < <current-dir>/.opencode-config
 #   4. Persists the last session ID to .last-opencode-session in the repo root
 #      and resumes it via --continue, which keeps working even after the repo
 #      is moved to a different location on the filesystem
@@ -117,8 +117,12 @@ fi
 # =============================================================================
 
 repo_root="";
+repo_parent="";
 if [ -n "$git_cmd" ]; then
   repo_root=$("$git_cmd" -C "$target_dir" rev-parse --show-toplevel 2> /dev/null || echo -n);
+  if [ -n "$repo_root" ]; then
+    repo_parent=$(dirname "$repo_root");
+  fi
 fi
 
 opencode_session_file="${repo_root:-$target_dir}/.last-opencode-session";
@@ -191,9 +195,9 @@ fi
 # =============================================================================
 # CONFIG CONTENT (MODEL/AGENT)
 # =============================================================================
-# Layer .opencode-config files (home < repo root < target dir; duplicates
-# skipped), then any pre-existing OPENCODE_CONFIG_CONTENT, then CLI flags.
-# Invalid files are reported to stderr and ignored.
+# Layer .opencode-config files (home < repo parent < repo root < target dir;
+# duplicates skipped), then any pre-existing OPENCODE_CONFIG_CONTENT, then CLI
+# flags. Invalid files are reported to stderr and ignored.
 
 config_content='{}';
 
@@ -202,7 +206,7 @@ merge_config() { # $1 = JSON object to merge over config_content
 }
 
 seen_config_files=" ";
-for config_dir in "$HOME" "$repo_root" "$target_dir"; do
+for config_dir in "$HOME" "$repo_parent" "$repo_root" "$target_dir"; do
   [ -n "$config_dir" ] || continue;
   config_file="$config_dir/.opencode-config";
   [ -f "$config_file" ] || continue;
