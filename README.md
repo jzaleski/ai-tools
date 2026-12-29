@@ -788,10 +788,67 @@ Commit a `.opencode-config` JSON file to a repo root (or a subdirectory) to set 
 }
 ```
 
-- `allowlists` — per-provider model IDs to keep; providers without an entry keep all models (`local-high`, `local-medium`, and `local-low` have no allowlist entry and keep their configured `jzaleski/*` models)
-- `labels` — per-provider suffix added to display names, e.g. `Gemini 4 Carbon [Vertex AI]`, `jzaleski/high [Local]`, `jzaleski/medium [Local]`, `jzaleski/low [Local]`
+- `allowlists` — per-provider model IDs to keep; resolves by exact provider ID, case-insensitive provider ID, then `canonical` provider ID (`[]` hides all models for that provider; providers without a match keep all models, so `local-high`, `local-medium`, and `local-low` keep their configured `jzaleski/*` models)
+- `excludedProviders` — optional list of provider IDs (matched case-insensitively) whose models are removed from the picker entirely while keeping their catalog available for `canonical` inheritance
+- `labels` — per-provider suffix added to display names (e.g. `Gemini 4 Carbon [Vertex AI]`, `jzaleski/high [Local]`), using the same lookup order (exact → case-insensitive → `canonical`)
 - `alphabetize` — order the picker by display name instead of newest-first (default: `true`)
 - `stripRegion` — remove a trailing region marker such as `(Global)` or `(US)` from display names, e.g. for Bedrock cross-region inference profiles (default: `false`). Allowlisting two regions of the same model then yields identical names
+- Canonical & multi-account providers: any provider declaring `"canonical": "<providerID>"` automatically inherits missing catalog models from the canonical provider without duplicating model maps. To configure multiple Vertex AI accounts with independent per-account allowlists and a shared `[Vertex AI]` label, define `identities` + `canonical` providers and hide the base `google-vertex` catalog with `"google-vertex": []`:
+
+```json
+{
+  "identities": {
+    "gcloud-account-1": {
+      "type": "command",
+      "name": "GCP (account-1)",
+      "command": ["gcloud", "auth", "print-access-token", "--account=YOUR_GCP_EMAIL_1"]
+    },
+    "gcloud-account-2": {
+      "type": "command",
+      "name": "GCP (account-2)",
+      "command": ["gcloud", "auth", "print-access-token", "--account=YOUR_GCP_EMAIL_2"]
+    }
+  },
+  "providers": {
+    "google-vertex-account-1": {
+      "canonical": "google-vertex",
+      "identity": "gcloud-account-1",
+      "name": "google-vertex (account-1)",
+      "settings": { "location": "global", "project": "YOUR_GCP_PROJECT_1" }
+    },
+    "google-vertex-account-2": {
+      "canonical": "google-vertex",
+      "identity": "gcloud-account-2",
+      "name": "google-vertex (account-2)",
+      "settings": { "location": "global", "project": "YOUR_GCP_PROJECT_2" }
+    }
+  },
+  "plugins": [
+    {
+      "package": "./plugins/model-curator",
+      "options": {
+        "allowlists": {
+          "amazon-bedrock": [],
+          "google-vertex": [],
+          "google-vertex-account-1": ["gemini-4-carbon", "gemini-4-hydrogen", "gemini-4-neon"],
+          "google-vertex-account-2": ["claude-haiku-5-5@default", "claude-opus-5-5@default", "claude-sonnet-5-5@default"]
+        },
+        "labels": {
+          "amazon-bedrock": "Bedrock",
+          "google-vertex-account-1": "Vertex AI",
+          "google-vertex-account-2": "Vertex AI",
+          "local-high": "Local",
+          "local-medium": "Local",
+          "local-low": "Local"
+        },
+        "alphabetize": true,
+        "stripRegion": true
+      }
+    }
+  ]
+}
+```
+
 - Models defined in `opencode.json` (`jzaleski/high`, `jzaleski/medium`, `jzaleski/low`) must **not** set `name` if they should be labeled: OpenCode re-applies a configured `name` after plugin transforms, so it always wins. Omit `name` (the model ID is shown and labeled `[Local]`) or write the label into the name yourself
 
 ## Performance Tips
