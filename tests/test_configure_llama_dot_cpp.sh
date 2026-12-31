@@ -194,6 +194,75 @@ assert_exit_code 0 "${status}" "Recovers on configure retry after clearing build
 assert_contains "${output}" "CMake configure failed with existing build cache" "Logs retry notice after configure failure";
 assert_not_exists "${llama1}/build/KEEP_MARKER" "Cleared stale build dir on retry";
 
+# Test 4: Linux/CUDA targets CMAKE_CUDA_ARCHITECTURES across all installed GPUs
+echo "Test 4: Linux/CUDA compiles kernels for all installed GPU compute capabilities";
+cuda_stub_bin="${TEST_TMP_DIR}/cuda-stub-bin";
+mkdir -p "${cuda_stub_bin}";
+cp "${stub_bin}/git" "${stub_bin}/cmake" "${cuda_stub_bin}/";
+cat > "${cuda_stub_bin}/uname" <<'EOF'
+#!/usr/bin/env bash
+if [[ "${1:-}" == "-m" || "${1:-}" == "-p" ]]; then
+  echo "x86_64"
+else
+  echo "Linux"
+fi
+EOF
+cat > "${cuda_stub_bin}/nvidia-smi" <<'EOF'
+#!/usr/bin/env bash
+echo "7.5"
+echo "12.0"
+EOF
+chmod +x "${cuda_stub_bin}/uname" "${cuda_stub_bin}/nvidia-smi";
+
+home_cuda="${TEST_TMP_DIR}/home-cuda";
+llama_cuda="${TEST_TMP_DIR}/llama-cuda";
+mkdir -p "${home_cuda}" "${llama_cuda}/.git";
+cmake_log_cuda="${TEST_TMP_DIR}/cmake-cuda.log";
+: > "${cmake_log_cuda}";
+set +e;
+output=$(
+  HOME="${home_cuda}" EXTENDED_BOOTSTRAP=true LLAMA_CPP_DIR="${llama_cuda}" \
+  NVIDIA_SMI="${cuda_stub_bin}/nvidia-smi" \
+  PATH="${cuda_stub_bin}:${PATH}" STUB_CMAKE_LOG="${cmake_log_cuda}" \
+  "${CONFIGURE_LLAMA}" 2>&1
+);
+status=$?;
+set -e;
+assert_exit_code 0 "${status}" "Exits with code 0 on Linux/CUDA multi-GPU";
+assert_contains "${output}" "Targeting CUDA architectures: 75;120" "Logs combined CUDA architectures";
+assert_contains "$(cat "${cmake_log_cuda}")" "-DGGML_CUDA=ON" "Enables GGML_CUDA";
+assert_contains "$(cat "${cmake_log_cuda}")" "-DCMAKE_CUDA_ARCHITECTURES=75;120" "Passes -DCMAKE_CUDA_ARCHITECTURES=75;120 to CMake";
+
+# Test 5: Invalid/non-numeric nvidia-smi compute_cap output falls back cleanly
+echo "Test 5: invalid nvidia-smi compute_cap falls back without bogus CMAKE_CUDA_ARCHITECTURES";
+cat > "${cuda_stub_bin}/nvidia-smi" <<'EOF'
+#!/usr/bin/env bash
+echo "[N/A]"
+echo "Failed to initialize NVML"
+exit 1
+EOF
+chmod +x "${cuda_stub_bin}/nvidia-smi";
+cmake_log_cuda_bad="${TEST_TMP_DIR}/cmake-cuda-bad.log";
+: > "${cmake_log_cuda_bad}";
+set +e;
+output=$(
+  HOME="${home_cuda}" EXTENDED_BOOTSTRAP=true LLAMA_CPP_DIR="${llama_cuda}" \
+  NVIDIA_SMI="${cuda_stub_bin}/nvidia-smi" \
+  PATH="${cuda_stub_bin}:${PATH}" STUB_CMAKE_LOG="${cmake_log_cuda_bad}" \
+  "${CONFIGURE_LLAMA}" 2>&1
+);
+status=$?;
+set -e;
+assert_exit_code 0 "${status}" "Exits with code 0 when nvidia-smi query fails";
+assert_contains "$(cat "${cmake_log_cuda_bad}")" "-DGGML_CUDA=ON" "Still enables GGML_CUDA";
+if grep -qF -- "-DCMAKE_CUDA_ARCHITECTURES" "${cmake_log_cuda_bad}"; then
+  echo "  [FAIL] Should not pass -DCMAKE_CUDA_ARCHITECTURES on invalid nvidia-smi output";
+  FAILED=$((FAILED + 1));
+else
+  echo "  [PASS] Omits -DCMAKE_CUDA_ARCHITECTURES on invalid nvidia-smi output";
+  PASSED=$((PASSED + 1));
+fi
+
 echo "";
 echo "=== Test Summary ===";
 echo "Passed: ${PASSED}";

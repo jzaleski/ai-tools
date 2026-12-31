@@ -100,6 +100,21 @@ elif [ "${cuda_available}" = "true" ]; then
   cmake_args+=(
     -DGGML_CUDA=ON
   );
+  # Cover every installed GPU so models can straddle GPUs with different
+  # compute capabilities. The default ("native") compiles kernels only for
+  # the GPU that is device 0 at configure time, and splits across any other
+  # GPU then abort with "no kernel image is available for execution".
+  cuda_archs="";
+  nvidia_smi="${NVIDIA_SMI:-"$(command -v nvidia-smi 2>/dev/null || true)"}";
+  if [ -n "${nvidia_smi}" ] && [ -x "${nvidia_smi}" ]; then
+    cuda_archs="$("${nvidia_smi}" --query-gpu=compute_cap --format=csv,noheader 2>/dev/null | awk '/^[[:space:]]*[0-9]+\.[0-9]+[[:space:]]*$/ { gsub(/[[:space:].]/, ""); print }' | sort -nu | paste -sd';' -)";
+  fi
+  if [ -n "${cuda_archs}" ]; then
+    echo "Targeting CUDA architectures: ${cuda_archs}";
+    cmake_args+=(
+      "-DCMAKE_CUDA_ARCHITECTURES=${cuda_archs}"
+    );
+  fi
   num_jobs="$(nproc 2>/dev/null || echo 8)";
 else
   echo "Configuring llama.cpp for CPU...";
