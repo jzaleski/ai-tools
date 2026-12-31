@@ -258,6 +258,7 @@ You can override default settings via environment variables.
 | `PORT` | Network port for the server to listen on | `8080` (`high`/`medium`/`low`/`text`), `8765` (`transcription`) |
 | `MODEL` | Override model path/repo (`high`/`medium`/`low`/`text`) or Whisper model name | derived from quantization (`high`/`medium`/`low`/`text`), `turbo` (`transcription`) |
 | `DEVICE` | Compute device for Whisper transcription (`auto`, `mps`, `cuda`, `cpu`) | `auto` |
+| `GPUS` | Comma-separated GPUs for `llama.cpp` (`-g/--gpus`: index, name substring, or GPU UUID; first is primary); resolved via `nvidia-smi` to `CUDA_VISIBLE_DEVICES` (`all` disables pinning) | unset |
 | `MODELS_DIR` | Directory for downloaded GGUF and Hugging Face (`--vllm` / `--omlx`) models (`${MODELS_DIR}/<namespace>/<model-name>`) | `~/.cache/models` |
 | `CTX_SIZE` | Context window size in tokens | `65536` |
 | `OVERRIDE_TENSOR` | Override tensor buffer placement (`llama-server --override-tensor`) | `per_layer_token_embd.weight=CPU` (`high --family deepseek`), unset elsewhere |
@@ -278,10 +279,12 @@ You can override default settings via environment variables.
 | `OMLX_SKIP_KERNELS` | Set to `true` to skip native custom Metal kernel compilation in `bin/configure-omlx` | unset |
 | `N_GPU_LAYERS` | Number of layers offloaded to GPU | `-1` (all) |
 | `THREADS` | Number of CPU threads to use for inference | `24` (`high`), `8` (others) |
+| `PARALLEL` | Parallel decoding slots (`llama-server --parallel`) | `1` |
+| `FIT` | Auto-fit unset model args to device memory (`llama-server --fit`) | `off` (`high`/`low`/`text`), unset (`medium`) |
 | `TEST_MODEL_URL` | Default base URL override for `bin/test-model` | `http://127.0.0.1:8080/v1` (LLMs), `http://127.0.0.1:8765` (`transcription`) |
 | `TEST_MODEL_<TIER>_URL` | Per-tier URL override for `bin/test-model --all` (`HIGH`, `MEDIUM`, `LOW`, `TEXT`, `TRANSCRIPTION`) | unset (falls back to `TEST_MODEL_URL` / default) |
 
-CLI flags (`-H/--host`, `-p/--port`, `-m/--model`, `-d/--device`) take highest precedence, followed by standard environment variables (`HOST`, `PORT`, `MODEL`, `DEVICE`) and built-in defaults.
+CLI flags (`-H/--host`, `-p/--port`, `-m/--model`, `-d/--device`, `-g/--gpus`) take highest precedence, followed by standard environment variables (`HOST`, `PORT`, `MODEL`, `DEVICE`, `GPUS`) and built-in defaults.
 
 ## Components
 
@@ -324,6 +327,7 @@ bin/run-model --high | --medium | --low | --text | --transcription [options]
 - `--min-p <p>`: Min-p sampling threshold (default: `0.0`).
 - `--jinja / --no-jinja`: Enable or disable Jinja templating (default: enabled).
 - `-fa, --flash-attn [on|off|auto]`: Flash attention mode (default: `on`).
+- `--fit [on|off]` / `--no-fit`: Auto-fit unset model arguments to device memory (default: `off` on `high`, `low`, and `text`; unset on `medium`; or `FIT` env var).
 - `--load-mode <mmap|mlock|auto>`: Memory loading mode (default: `mmap`).
 - `--speculative / --no-speculative`: Speculative decoding (default: enabled as `ngram-mod` for `text` and `draft-mtp` for `high --family glm` and `medium`; opt-in via `--speculative` for `high --family deepseek` and `low`).
 - `--spec-type <type>`: Speculative decoding algorithm (`ngram-mod` or `draft-simple` for `text`, `draft-mtp` for `high`/`medium`/`low`).
@@ -338,6 +342,7 @@ bin/run-model --high | --medium | --low | --text | --transcription [options]
 - `--webui / --no-webui`: Enable or disable `llama-server`'s built-in Llama Chat web UI (default: disabled / `--no-webui`, or `LLAMA_WEBUI=true`).
 - `-v, --verbosity <n>`: Set log verbosity level (default: 3).
 - `-d, --device <device>`: Inference device for Whisper transcription (`auto`, `mps`, `cuda`, `cpu`; default: `auto`).
+- `-g, --gpus <spec[,spec...]>`: Comma-separated GPUs to use for `llama.cpp` (indices, case-insensitive name substrings, or GPU UUIDs; or `GPUS` env var). Resolved via `nvidia-smi` to `CUDA_VISIBLE_DEVICES` in the specified order so only those GPUs are visible and the first becomes device 0 (llama.cpp's default main/primary GPU). Passing `all` leaves `CUDA_VISIBLE_DEVICES` untouched. Exits 1 on empty items, duplicates, ambiguous or unknown specs, missing `nvidia-smi`, or a pre-set conflicting `CUDA_VISIBLE_DEVICES`.
 - `--llama-cpp` (alias `--llama.cpp`): Explicitly select the `llama.cpp` backend (`llama-server` / `llama-cli`; default for `high`, `medium`, `low`, `text`; rejects `transcription`, `--vllm`, and `--omlx`).
 - `--vllm`: Use the vLLM backend for `medium` (`jzaleski/medium`) or `low` (`jzaleski/low`, Linux/CUDA only), serving `--max-model-len 65536`, `--enable-auto-tool-choice`, and `0.0.0.0,::` → `::` dual-stack normalization:
   - **Linux/CUDA (`medium --vllm`, DGX Spark GB10):** defaults to `primitive-ai/Qwen4-35B-A3B-NVFP4A16` with `--gpu-memory-utilization 0.50`, `--enable-prefix-caching`, `--disable-flashinfer-autotune`, NVFP4 KV cache, FP8 indexer, MTP-3 speculative decoding, `qwen4` tool/reasoning parsers, Rust frontend (`VLLM_USE_RUST_FRONTEND=1`), and shared INT4 `lm_head` `--quantization-config`. Explicit `-m Qwen/Qwen4-35B-A3B-FP8` selects official FP8.

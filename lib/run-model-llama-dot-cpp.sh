@@ -7,6 +7,136 @@ repo_root="${repo_root:-"$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"}";
 LLAMA_SERVER="${LLAMA_SERVER:-"$(find_binary llama-server)"}";
 LLAMA_CLI="${LLAMA_CLI:-"$(find_binary llama-cli)"}";
 
+# Resolves a comma-separated GPU spec list (indices, case-insensitive name
+# substrings, or GPU UUIDs) against nvidia-smi and prints an ordered
+# CUDA_VISIBLE_DEVICES UUID list. Only the specified GPUs are included, with the
+# first GPU becoming CUDA device 0 (llama.cpp's default main GPU / primary).
+# Passing "all" (case-insensitive) leaves CUDA_VISIBLE_DEVICES untouched.
+# Exits non-zero on empty list items, duplicate selections, ambiguity, no
+# match, missing nvidia-smi, or a pre-set conflicting CUDA_VISIBLE_DEVICES.
+resolve_gpus() {
+  local raw_specs="${1}";
+  local raw_lower;
+  raw_lower="$(printf '%s' "${raw_specs}" | tr '[:upper:]' '[:lower:]')";
+  if [[ "${raw_lower}" == "all" ]]; then
+    return 0;
+  fi
+
+  if [[ -n "${CUDA_VISIBLE_DEVICES:-}" ]]; then
+    echo "Error: --gpus cannot be combined with a pre-set CUDA_VISIBLE_DEVICES ('${CUDA_VISIBLE_DEVICES}'); unset it to let --gpus select and order the devices." >&2;
+    exit 1;
+  fi
+
+  local nvidia_smi="${NVIDIA_SMI:-"$(find_binary nvidia-smi)"}";
+  if [[ ! -x "${nvidia_smi}" ]]; then
+    echo "Error: nvidia-smi not found; --gpus requires nvidia-smi (run bin/bootstrap)." >&2;
+    exit 1;
+  fi
+
+  local rows;
+  if ! rows="$("${nvidia_smi}" --query-gpu=index,name,uuid --format=csv,noheader 2>/dev/null)"; then
+    echo "Error: nvidia-smi GPU query failed." >&2;
+    exit 1;
+  fi
+
+  local all_indices=();
+  local all_names=();
+  local all_uuids=();
+  local line idx name uuid;
+  while IFS= read -r line; do
+    [[ -z "${line}" ]] && continue;
+    if [[ "${line}" =~ ^[[:space:]]*([0-9]+)[[:space:]]*,[[:space:]]*(.*)[[:space:]]*,[[:space:]]*([^,[:space:]]+)[[:space:]]*$ ]]; then
+      idx="${BASH_REMATCH[1]}";
+      name="${BASH_REMATCH[2]}";
+      name="${name%"${name##*[![:space:]]}"}";
+      uuid="${BASH_REMATCH[3]}";
+      all_indices+=("${idx}");
+      all_names+=("${name}");
+      all_uuids+=("${uuid}");
+    fi
+  done <<< "${rows}";
+
+  if [[ "${#all_uuids[@]}" -eq 0 ]]; then
+    echo "Error: nvidia-smi reported no GPUs." >&2;
+    exit 1;
+  fi
+
+  local specs=();
+  local remaining="${raw_specs}";
+  while true; do
+    if [[ "${remaining}" == *,* ]]; then
+      specs+=("${remaining%%,*}");
+      remaining="${remaining#*,}";
+    else
+      specs+=("${remaining}");
+      break;
+    fi
+  done
+
+  local selected_uuids=();
+  local raw_spec spec spec_lower;
+  for raw_spec in "${specs[@]}"; do
+    spec="${raw_spec#"${raw_spec%%[![:space:]]*}"}";
+    spec="${spec%"${spec##*[![:space:]]}"}";
+    if [[ -z "${spec}" ]]; then
+      echo "Error: --gpus contains an empty GPU specification in '${raw_specs}'." >&2;
+      exit 1;
+    fi
+
+    spec_lower="$(printf '%s' "${spec}" | tr '[:upper:]' '[:lower:]')";
+    local match_count=0;
+    local matched_pos=-1;
+    local i is_match;
+    for i in "${!all_uuids[@]}"; do
+      is_match="false";
+      if [[ "${spec}" =~ ^[0-9]+$ ]]; then
+        if [[ "${all_indices[$i]}" == "${spec}" ]]; then
+          is_match="true";
+        fi
+      else
+        local name_lower uuid_lower;
+        name_lower="$(printf '%s' "${all_names[$i]}" | tr '[:upper:]' '[:lower:]')";
+        uuid_lower="$(printf '%s' "${all_uuids[$i]}" | tr '[:upper:]' '[:lower:]')";
+        if [[ "${name_lower}" == *"${spec_lower}"* || "${uuid_lower}" == *"${spec_lower}"* ]]; then
+          is_match="true";
+        fi
+      fi
+      if [[ "${is_match}" == "true" ]]; then
+        match_count=$((match_count + 1));
+        matched_pos="${i}";
+      fi
+    done
+
+    if [[ "${match_count}" -eq 0 ]]; then
+      echo "Error: --gpus spec '${spec}' does not match any GPU." >&2;
+      exit 1;
+    fi
+    if [[ "${match_count}" -gt 1 ]]; then
+      echo "Error: --gpus spec '${spec}' matches multiple GPUs; use an index or full UUID." >&2;
+      exit 1;
+    fi
+
+    local matched_uuid="${all_uuids[$matched_pos]}";
+    if [[ "${#selected_uuids[@]}" -gt 0 ]]; then
+      local existing;
+      for existing in "${selected_uuids[@]}"; do
+        if [[ "${existing}" == "${matched_uuid}" ]]; then
+          echo "Error: --gpus '${raw_specs}' selects GPU '${all_names[$matched_pos]}' (${matched_uuid}) more than once." >&2;
+          exit 1;
+        fi
+      done
+    fi
+    selected_uuids+=("${matched_uuid}");
+  done
+
+  local joined="${selected_uuids[0]}";
+  local joined_uuid;
+  for joined_uuid in "${selected_uuids[@]:1}"; do
+    joined="${joined},${joined_uuid}";
+  done
+  echo "${joined}";
+}
+
 run_llama_dot_cpp_backend() {
   local hf_repo="";
   local hf_base="";
@@ -106,6 +236,26 @@ run_llama_dot_cpp_backend() {
     fi
   fi
 
+  local extra_has_parallel="false";
+  local extra_has_fit="false";
+  local extra_has_webui="false";
+  if [[ ${#extra_args[@]} -gt 0 ]]; then
+    local extra_arg;
+    for extra_arg in "${extra_args[@]}"; do
+      case "${extra_arg}" in
+        --parallel|--parallel=*|-np|-np=*)
+          extra_has_parallel="true";
+          ;;
+        --fit|--fit=*|-fit|-fit=*)
+          extra_has_fit="true";
+          ;;
+        --webui|--no-webui|--ui|--no-ui)
+          extra_has_webui="true";
+          ;;
+      esac
+    done
+  fi
+
   local cmd_args=(
     --model "${model}"
   );
@@ -129,7 +279,13 @@ run_llama_dot_cpp_backend() {
     --batch-size "${batch_size}"
     --ubatch-size "${ubatch_size}"
     --ctx-size "${ctx_size}"
-    --parallel "${parallel:-1}"
+  );
+
+  if [[ "${extra_has_parallel}" != "true" ]]; then
+    cmd_args+=(--parallel "${parallel:-1}");
+  fi
+
+  cmd_args+=(
     --cache-type-k "${cache_type_k}"
     --cache-type-v "${cache_type_v}"
     --load-mode "${load_mode}"
@@ -143,7 +299,7 @@ run_llama_dot_cpp_backend() {
     cmd_args+=(--lazy-mode "${lazy_mode}");
   fi
 
-  if [[ -n "${fit_mode}" ]]; then
+  if [[ -n "${fit_mode}" && "${extra_has_fit}" != "true" ]]; then
     cmd_args+=(--fit "${fit_mode}");
   fi
 
@@ -222,18 +378,6 @@ run_llama_dot_cpp_backend() {
       cmd_args+=(--slots);
     fi
 
-    local extra_has_webui="false";
-    if [[ ${#extra_args[@]} -gt 0 ]]; then
-      local extra_arg;
-      for extra_arg in "${extra_args[@]}"; do
-        case "${extra_arg}" in
-          --webui|--no-webui|--ui|--no-ui)
-            extra_has_webui="true";
-            ;;
-        esac
-      done
-    fi
-
     if [[ "${extra_has_webui}" != "true" ]]; then
       if [[ "${webui:-false}" == "true" ]]; then
         cmd_args+=(--webui);
@@ -247,6 +391,14 @@ run_llama_dot_cpp_backend() {
     cmd_args+=(--verbosity "${verbosity}");
   fi
 
+  local cuda_devices="";
+  if [[ -n "${gpus}" ]]; then
+    cuda_devices="$(resolve_gpus "${gpus}")";
+    if [[ -n "${cuda_devices}" ]]; then
+      export CUDA_VISIBLE_DEVICES="${cuda_devices}";
+    fi
+  fi
+
   local target_bin="${LLAMA_SERVER}";
   local target_name="llama-server";
   if [[ "${cli_mode}" == "true" ]]; then
@@ -255,7 +407,11 @@ run_llama_dot_cpp_backend() {
   fi
 
   if [[ "${dry_run}" == "true" ]]; then
-    echo "${target_bin}" "${cmd_args[@]}" "${extra_args[@]}";
+    if [[ -n "${cuda_devices}" ]]; then
+      echo "CUDA_VISIBLE_DEVICES='${cuda_devices}'" "${target_bin}" "${cmd_args[@]}" "${extra_args[@]}";
+    else
+      echo "${target_bin}" "${cmd_args[@]}" "${extra_args[@]}";
+    fi
     exit 0;
   fi
 

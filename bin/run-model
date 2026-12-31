@@ -142,6 +142,8 @@ Options:
   --no-jinja                        Disable Jinja templating
   -fa, --flash-attn [on|off|auto]   Flash attention mode (default: on)
   --no-flash-attn                   Disable flash attention
+  --fit [on|off]                    Auto-fit unset model args to device memory (profile default: off for high/low/text, or FIT)
+  --no-fit                          Disable auto-fit heuristic
   --reasoning [on|off|auto]         Enable/configure reasoning (profile default)
   --no-reasoning                    Disable reasoning
   --reasoning-effort <level>        Reasoning effort level (profile default)
@@ -161,6 +163,7 @@ Options:
   --no-webui                        Disable llama-server built-in chat web UI (default)
   -v, --verbosity <n>               Set log verbosity level (default: 3)
   -d, --device <device>             Inference device for transcription: auto, mps, cuda, cpu (default: auto or DEVICE)
+  -g, --gpus <spec[,spec...]>       Comma-separated GPUs for llama.cpp (index, name substring, or UUID; first is primary; or GPUS)
   --dry-run                         Print the command without executing
   --cli                             Run interactive llama-cli instead of llama-server
   --llama-cpp                       Serve 'high', 'medium', 'low', or 'text' via llama.cpp (default LLM backend)
@@ -206,7 +209,7 @@ cache_type_k="";
 cache_type_v="";
 cache_ram="";
 lazy_mode="";
-fit_mode="";
+fit_mode="${FIT:-""}";
 override_tensor="${OVERRIDE_TENSOR:-""}";
 override_tensor_cli="";
 mmproj_required="";
@@ -221,6 +224,7 @@ chat_template_kwargs="";
 chat_template_kwargs_cli="";
 device="${DEVICE:-"auto"}";
 device_cli="";
+gpus="${GPUS:-""}";
 cli_mode="false";
 dry_run="false";
 use_llama_cpp="false";
@@ -406,6 +410,23 @@ while [[ $# -gt 0 ]]; do
       flash_attn="off";
       shift;
       ;;
+    --fit)
+      if [[ -n "${2:-}" && "${2}" =~ ^(on|off)$ ]]; then
+        fit_mode="${2}";
+        shift 2;
+      else
+        fit_mode="on";
+        shift;
+      fi
+      ;;
+    --fit=*)
+      fit_mode="${1#*=}";
+      shift;
+      ;;
+    --no-fit)
+      fit_mode="off";
+      shift;
+      ;;
     -lm|--load-mode)
       if [[ $# -lt 2 ]]; then echo "Error: ${1} requires an argument." >&2; exit 1; fi
       load_mode="${2}";
@@ -559,6 +580,15 @@ while [[ $# -gt 0 ]]; do
     --device=*|-d=*)
       device="${1#*=}";
       device_cli="true";
+      shift;
+      ;;
+    -g|--gpus)
+      if [[ $# -lt 2 ]]; then echo "Error: ${1} requires an argument." >&2; exit 1; fi
+      gpus="${2}";
+      shift 2;
+      ;;
+    --gpus=*|-g=*)
+      gpus="${1#*=}";
       shift;
       ;;
     --dry-run)
@@ -770,6 +800,11 @@ fi
 
 if [[ -n "${thinking_budget}" ]] && ! [[ "${thinking_budget}" =~ ^[0-9]+$ ]]; then
   echo "Error: --thinking-budget must be a non-negative integer (got '${thinking_budget}')." >&2;
+  exit 1;
+fi
+
+if [[ -n "${fit_mode}" && ! "${fit_mode}" =~ ^(on|off)$ ]]; then
+  echo "Error: --fit must be 'on' or 'off' (got '${fit_mode}')." >&2;
   exit 1;
 fi
 

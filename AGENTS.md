@@ -186,6 +186,7 @@ python3 -m unittest discover -s tests         # Whisper server, OpenCode V2 cont
 | `PORT` | Network port | `8080` (`high`/`medium`/`low`/`text`), `8765` (`transcription`) |
 | `MODEL` | Override model path/repo (`high`/`medium`/`low`/`text`) or Whisper model name | derived from quantization (`high`/`medium`/`low`/`text`), `turbo` (`transcription`) |
 | `DEVICE` | Compute device for Whisper transcription (`auto`, `mps`, `cuda`, `cpu`) | `auto` |
+| `GPUS` | Comma-separated GPUs for `llama.cpp` (`-g/--gpus`: index, name substring, or GPU UUID; first is primary); resolved via `nvidia-smi` to `CUDA_VISIBLE_DEVICES` (`all` disables pinning) | unset |
 | `MODELS_DIR` | Directory for downloaded GGUF and Hugging Face (`--vllm` / `--omlx`) models (`${MODELS_DIR}/<namespace>/<model-name>`) | `~/.cache/models` |
 | `CTX_SIZE` | Context window size in tokens | `65536` |
 | `OVERRIDE_TENSOR` | Override tensor buffer placement (`llama-server --override-tensor`) | `per_layer_token_embd.weight=CPU` (`high --family deepseek`), unset elsewhere |
@@ -207,6 +208,7 @@ python3 -m unittest discover -s tests         # Whisper server, OpenCode V2 cont
 | `N_GPU_LAYERS` | Layers offloaded to GPU | `-1` (all) |
 | `THREADS` | CPU threads for inference | `24` (`high`), `8` (others) |
 | `PARALLEL` | Parallel decoding slots (`llama-server --parallel`) | `1` |
+| `FIT` | Auto-fit unset model args to device memory (`llama-server --fit`) | `off` (`high`/`low`/`text`), unset (`medium`) |
 | `WHISPER_WORKERS` | Concurrent Whisper model worker instances (`whisper_server.py --workers`) | `1` |
 | `TEST_MODEL_URL` | Default base URL override for `bin/test-model` | `http://127.0.0.1:8080/v1` (LLMs), `http://127.0.0.1:8765` (`transcription`) |
 | `TEST_MODEL_<TIER>_URL` | Per-tier URL override for `bin/test-model --all` (`HIGH`, `MEDIUM`, `LOW`, `TEXT`, `TRANSCRIPTION`) | unset |

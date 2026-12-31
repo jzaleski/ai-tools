@@ -1159,6 +1159,201 @@ set -e;
 assert_exit_code 1 "${status}" "Rejects transcription --llama-cpp with exit code 1";
 assert_contains "${output}" "--llama-cpp is not supported for 'transcription'" "Error explains --llama-cpp unsupported for transcription";
 
+# --- Test 37: --gpus / GPUS multi-GPU selection & ordering (hermetic via NVIDIA_SMI override) ---
+tmp_smi="$(mktemp)";
+cat > "${tmp_smi}" <<'SMI_EOF'
+#!/usr/bin/env bash
+echo "0, NVIDIA GeForce RTX 2080 Ti, GPU-638f82cf-394c-055f-d613-331d9f914372"
+echo "1, NVIDIA GeForce RTX 5080, GPU-7a416609-4825-25da-81dd-f56397c9c20b"
+echo "2, NVIDIA GeForce RTX 3090, GPU-99999999-1111-2222-3333-444444444444"
+SMI_EOF
+chmod +x "${tmp_smi}";
+
+UUID_2080="GPU-638f82cf-394c-055f-d613-331d9f914372";
+UUID_5080="GPU-7a416609-4825-25da-81dd-f56397c9c20b";
+UUID_3090="GPU-99999999-1111-2222-3333-444444444444";
+
+# Test 37a: single GPU by index restricts CUDA_VISIBLE_DEVICES to only that GPU
+echo "Test 37a: bin/run-model text --gpus 1 --dry-run";
+set +e;
+output=$(NVIDIA_SMI="${tmp_smi}" "${RUN_MODEL}" text --gpus 1 --dry-run 2>&1);
+status=$?;
+set -e;
+assert_exit_code 0 "${status}" "Exits with code 0";
+assert_contains "${output}" "llama-server" "Still builds the llama-server command";
+assert_contains "${output}" "CUDA_VISIBLE_DEVICES='${UUID_5080}'" "Restricts CUDA_VISIBLE_DEVICES to only GPU 1 (RTX 5080)";
+
+# Test 37b: multi-GPU ordered list puts first as primary and excludes unlisted GPUs
+echo "Test 37b: bin/run-model text --gpus 1,0 --dry-run";
+set +e;
+output=$(NVIDIA_SMI="${tmp_smi}" "${RUN_MODEL}" text --gpus 1,0 --dry-run 2>&1);
+status=$?;
+set -e;
+assert_exit_code 0 "${status}" "Exits with code 0";
+assert_contains "${output}" "CUDA_VISIBLE_DEVICES='${UUID_5080},${UUID_2080}'" "Orders GPU 1 primary, GPU 0 secondary";
+assert_not_contains "${output}" "${UUID_3090}" "Excludes unlisted GPU 2";
+
+# Test 37c: name substrings with spaces around commas (case-insensitive)
+echo "Test 37c: bin/run-model text --gpus 'rtx 5080, rtx 2080 ti' --dry-run";
+set +e;
+output=$(NVIDIA_SMI="${tmp_smi}" "${RUN_MODEL}" text --gpus "rtx 5080, rtx 2080 ti" --dry-run 2>&1);
+status=$?;
+set -e;
+assert_exit_code 0 "${status}" "Exits with code 0";
+assert_contains "${output}" "CUDA_VISIBLE_DEVICES='${UUID_5080},${UUID_2080}'" "Matches trimmed name substrings case-insensitively";
+
+# Test 37d: mixed UUID and index spec (-g short flag)
+echo "Test 37d: bin/run-model text -g 'gpu-99999999-...,0' --dry-run";
+set +e;
+output=$(NVIDIA_SMI="${tmp_smi}" "${RUN_MODEL}" text -g "gpu-99999999-1111-2222-3333-444444444444,0" --dry-run 2>&1);
+status=$?;
+set -e;
+assert_exit_code 0 "${status}" "Exits with code 0";
+assert_contains "${output}" "CUDA_VISIBLE_DEVICES='${UUID_3090},${UUID_2080}'" "Matches mixed UUID (case-insensitive) and index";
+
+# Test 37e: GPUS env var honored and CLI overrides GPUS
+echo "Test 37e: GPUS env var and CLI override";
+set +e;
+output=$(GPUS="2,1" NVIDIA_SMI="${tmp_smi}" "${RUN_MODEL}" text --dry-run 2>&1);
+status=$?;
+set -e;
+assert_exit_code 0 "${status}" "GPUS env var exits with code 0";
+assert_contains "${output}" "CUDA_VISIBLE_DEVICES='${UUID_3090},${UUID_5080}'" "GPUS env var selects and orders GPUs";
+
+set +e;
+output=$(GPUS="2,1" NVIDIA_SMI="${tmp_smi}" "${RUN_MODEL}" text --gpus=0 --dry-run 2>&1);
+status=$?;
+set -e;
+assert_exit_code 0 "${status}" "--gpus=0 overrides GPUS env var";
+assert_contains "${output}" "CUDA_VISIBLE_DEVICES='${UUID_2080}'" "CLI --gpus overrides GPUS env var";
+
+# Test 37f: --gpus all leaves CUDA_VISIBLE_DEVICES untouched
+echo "Test 37f: --gpus all leaves CUDA_VISIBLE_DEVICES untouched";
+set +e;
+output=$(GPUS="1" "${RUN_MODEL}" text --gpus all --dry-run 2>&1);
+status=$?;
+set -e;
+assert_exit_code 0 "${status}" "--gpus all exits with code 0";
+assert_not_contains "${output}" "CUDA_VISIBLE_DEVICES" "--gpus all clears GPUS pinning";
+
+# Test 37g: ambiguous name spec is rejected
+echo "Test 37g: bin/run-model text --gpus RTX --dry-run";
+set +e;
+output=$(NVIDIA_SMI="${tmp_smi}" "${RUN_MODEL}" text --gpus "RTX" --dry-run 2>&1);
+status=$?;
+set -e;
+assert_exit_code 1 "${status}" "Rejects ambiguous spec with exit code 1";
+assert_contains "${output}" "matches multiple GPUs" "Error explains ambiguity";
+
+# Test 37h: unknown index and unknown UUID are rejected
+echo "Test 37h: unknown index and unknown UUID rejected";
+set +e;
+output=$(NVIDIA_SMI="${tmp_smi}" "${RUN_MODEL}" text --gpus 1,99 --dry-run 2>&1);
+status=$?;
+set -e;
+assert_exit_code 1 "${status}" "Rejects unknown index in list with exit code 1";
+assert_contains "${output}" "does not match any GPU" "Error explains no match";
+
+set +e;
+output=$(NVIDIA_SMI="${tmp_smi}" "${RUN_MODEL}" text --gpus "GPU-00000000-0000-0000-0000-000000000000" --dry-run 2>&1);
+status=$?;
+set -e;
+assert_exit_code 1 "${status}" "Rejects unknown UUID with exit code 1";
+assert_contains "${output}" "does not match any GPU" "Error explains no match for UUID";
+
+# Test 37i: duplicate GPU selection is rejected
+echo "Test 37i: duplicate GPU selection rejected";
+set +e;
+output=$(NVIDIA_SMI="${tmp_smi}" "${RUN_MODEL}" text --gpus "rtx 5080,1" --dry-run 2>&1);
+status=$?;
+set -e;
+assert_exit_code 1 "${status}" "Rejects duplicate GPU selection with exit code 1";
+assert_contains "${output}" "more than once" "Error explains duplicate GPU";
+
+# Test 37j: empty element in comma-separated list is rejected
+echo "Test 37j: empty element in --gpus list rejected";
+for bad_spec in "1," ",0" "1,,0" ","; do
+  set +e;
+  output=$(NVIDIA_SMI="${tmp_smi}" "${RUN_MODEL}" text --gpus "${bad_spec}" --dry-run 2>&1);
+  status=$?;
+  set -e;
+  assert_exit_code 1 "${status}" "Rejects '${bad_spec}' with exit code 1";
+  assert_contains "${output}" "empty GPU specification" "Error explains empty GPU spec for '${bad_spec}'";
+done
+
+# Test 37k: conflict with pre-set CUDA_VISIBLE_DEVICES is rejected
+echo "Test 37k: CUDA_VISIBLE_DEVICES=... GPUS=1 bin/run-model text --dry-run";
+set +e;
+output=$(CUDA_VISIBLE_DEVICES="GPU-anything" GPUS="1" NVIDIA_SMI="${tmp_smi}" "${RUN_MODEL}" text --dry-run 2>&1);
+status=$?;
+set -e;
+assert_exit_code 1 "${status}" "Rejects conflicting CUDA_VISIBLE_DEVICES with exit code 1";
+assert_contains "${output}" "cannot be combined" "Error explains the conflict";
+
+# Test 37l: missing nvidia-smi is rejected when GPUs are requested
+echo "Test 37l: NVIDIA_SMI=/nonexistent GPUS=1 bin/run-model text --dry-run";
+set +e;
+output=$(NVIDIA_SMI="/nonexistent/nvidia-smi" GPUS="1" "${RUN_MODEL}" text --dry-run 2>&1);
+status=$?;
+set -e;
+assert_exit_code 1 "${status}" "Rejects missing nvidia-smi with exit code 1";
+assert_contains "${output}" "nvidia-smi not found" "Error explains missing nvidia-smi";
+
+# Test 37m: backward compat - no GPUS means no CUDA_VISIBLE_DEVICES pinning
+echo "Test 37m: bin/run-model text --dry-run without GPUS";
+set +e;
+output=$("${RUN_MODEL}" text --dry-run 2>&1);
+status=$?;
+set -e;
+assert_exit_code 0 "${status}" "Exits with code 0";
+assert_not_contains "${output}" "CUDA_VISIBLE_DEVICES" "Leaves CUDA_VISIBLE_DEVICES untouched by default";
+
+rm -f "${tmp_smi}";
+
+# Test 38: --fit / FIT flag and passthrough deduplication for --parallel and --fit
+echo "Test 38: --fit / FIT and passthrough deduplication for --parallel / --fit";
+set +e;
+output=$("${RUN_MODEL}" text --fit on --parallel 4 --dry-run 2>&1);
+status=$?;
+set -e;
+assert_exit_code 0 "${status}" "--fit on --parallel 4 exits with code 0";
+assert_contains "${output}" "--fit on" "Emits --fit on";
+assert_not_contains "${output}" "--fit off" "Does not emit duplicate --fit off";
+assert_contains "${output}" "--parallel 4" "Emits --parallel 4";
+assert_not_contains "${output}" "--parallel 1" "Does not emit duplicate --parallel 1";
+
+set +e;
+output=$(FIT="on" "${RUN_MODEL}" text --no-fit --dry-run 2>&1);
+status=$?;
+set -e;
+assert_exit_code 0 "${status}" "FIT=on --no-fit exits with code 0";
+assert_contains "${output}" "--fit off" "--no-fit overrides FIT=on";
+assert_not_contains "${output}" "--fit on" "Does not emit --fit on when overridden";
+
+set +e;
+output=$("${RUN_MODEL}" --fit text --dry-run 2>&1);
+status=$?;
+set -e;
+assert_exit_code 0 "${status}" "Bare --fit followed by positional purpose exits with code 0";
+assert_contains "${output}" "--fit on" "Bare --fit enables --fit on";
+
+set +e;
+output=$("${RUN_MODEL}" text --fit=invalid --dry-run 2>&1);
+status=$?;
+set -e;
+assert_exit_code 1 "${status}" "Rejects invalid --fit=invalid with exit code 1";
+assert_contains "${output}" "--fit must be 'on' or 'off'" "Error explains valid --fit values";
+
+set +e;
+output=$("${RUN_MODEL}" text --dry-run -- --parallel 4 --fit on 2>&1);
+status=$?;
+set -e;
+assert_exit_code 0 "${status}" "Passthrough -- --parallel 4 --fit on exits with code 0";
+assert_contains "${output}" "--parallel 4" "Preserves passthrough --parallel 4";
+assert_not_contains "${output}" "--parallel 1" "Suppresses default --parallel 1 when passed after --";
+assert_contains "${output}" "--fit on" "Preserves passthrough --fit on";
+assert_not_contains "${output}" "--fit off" "Suppresses default --fit off when passed after --";
+
 echo "";
 echo "=== Test Summary ===";
 echo "Passed: ${PASSED}";
