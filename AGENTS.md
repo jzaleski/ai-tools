@@ -186,7 +186,7 @@ python3 -m unittest discover -s tests         # Whisper server, OpenCode V2 cont
 | `PORT` | Network port | `8080` (`high`/`medium`/`low`/`text`), `8765` (`transcription`) |
 | `MODEL` | Override model path/repo (`high`/`medium`/`low`/`text`) or Whisper model name | derived from quantization (`high`/`medium`/`low`/`text`), `turbo` (`transcription`) |
 | `DEVICE` | Compute device for Whisper transcription (`auto`, `mps`, `cuda`, `cpu`) | `auto` |
-| `GPUS` | Comma-separated GPUs for `llama.cpp` (`-g/--gpus`: index, name substring, or GPU UUID; first is primary); resolved via `nvidia-smi` to `CUDA_VISIBLE_DEVICES` (`all` disables pinning) | unset |
+| `GPUS` | Comma-separated GPUs for `llama.cpp` and `transcription` (`-g/--gpus`: index, name substring, or GPU UUID; first is primary); resolved via `nvidia-smi` to `CUDA_VISIBLE_DEVICES` (`all` disables pinning; for `transcription`, applies when `--device` is `cuda` or `auto`) | unset |
 | `MODELS_DIR` | Directory for downloaded GGUF and Hugging Face (`--vllm` / `--omlx`) models (`${MODELS_DIR}/<namespace>/<model-name>`) | `~/.cache/models` |
 | `CTX_SIZE` | Context window size in tokens | `65536` |
 | `OVERRIDE_TENSOR` | Override tensor buffer placement (`llama-server --override-tensor`) | `per_layer_token_embd.weight=CPU` (`high --family deepseek`), unset elsewhere |

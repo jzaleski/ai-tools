@@ -108,6 +108,136 @@ profile_supports_family() {
   return 1;
 }
 
+# Resolves a comma-separated GPU spec list (indices, case-insensitive name
+# substrings, or GPU UUIDs) against nvidia-smi and prints an ordered
+# CUDA_VISIBLE_DEVICES UUID list. Only the specified GPUs are included, with the
+# first GPU becoming CUDA device 0 (default main/primary GPU).
+# Passing "all" (case-insensitive) leaves CUDA_VISIBLE_DEVICES untouched.
+# Exits non-zero on empty list items, duplicate selections, ambiguity, no
+# match, missing nvidia-smi, or a pre-set conflicting CUDA_VISIBLE_DEVICES.
+resolve_gpus() {
+  local raw_specs="${1}";
+  local raw_lower;
+  raw_lower="$(printf '%s' "${raw_specs}" | tr '[:upper:]' '[:lower:]')";
+  if [[ "${raw_lower}" == "all" ]]; then
+    return 0;
+  fi
+
+  if [[ -n "${CUDA_VISIBLE_DEVICES:-}" ]]; then
+    echo "Error: --gpus cannot be combined with a pre-set CUDA_VISIBLE_DEVICES ('${CUDA_VISIBLE_DEVICES}'); unset it to let --gpus select and order the devices." >&2;
+    exit 1;
+  fi
+
+  local nvidia_smi="${NVIDIA_SMI:-"$(find_binary nvidia-smi)"}";
+  if [[ ! -x "${nvidia_smi}" ]]; then
+    echo "Error: nvidia-smi not found; --gpus requires nvidia-smi (run bin/bootstrap)." >&2;
+    exit 1;
+  fi
+
+  local rows;
+  if ! rows="$("${nvidia_smi}" --query-gpu=index,name,uuid --format=csv,noheader 2>/dev/null)"; then
+    echo "Error: nvidia-smi GPU query failed." >&2;
+    exit 1;
+  fi
+
+  local all_indices=();
+  local all_names=();
+  local all_uuids=();
+  local line idx name uuid;
+  while IFS= read -r line; do
+    [[ -z "${line}" ]] && continue;
+    if [[ "${line}" =~ ^[[:space:]]*([0-9]+)[[:space:]]*,[[:space:]]*(.*)[[:space:]]*,[[:space:]]*([^,[:space:]]+)[[:space:]]*$ ]]; then
+      idx="${BASH_REMATCH[1]}";
+      name="${BASH_REMATCH[2]}";
+      name="${name%"${name##*[![:space:]]}"}";
+      uuid="${BASH_REMATCH[3]}";
+      all_indices+=("${idx}");
+      all_names+=("${name}");
+      all_uuids+=("${uuid}");
+    fi
+  done <<< "${rows}";
+
+  if [[ "${#all_uuids[@]}" -eq 0 ]]; then
+    echo "Error: nvidia-smi reported no GPUs." >&2;
+    exit 1;
+  fi
+
+  local specs=();
+  local remaining="${raw_specs}";
+  while true; do
+    if [[ "${remaining}" == *,* ]]; then
+      specs+=("${remaining%%,*}");
+      remaining="${remaining#*,}";
+    else
+      specs+=("${remaining}");
+      break;
+    fi
+  done
+
+  local selected_uuids=();
+  local raw_spec spec spec_lower;
+  for raw_spec in "${specs[@]}"; do
+    spec="${raw_spec#"${raw_spec%%[![:space:]]*}"}";
+    spec="${spec%"${spec##*[![:space:]]}"}";
+    if [[ -z "${spec}" ]]; then
+      echo "Error: --gpus contains an empty GPU specification in '${raw_specs}'." >&2;
+      exit 1;
+    fi
+
+    spec_lower="$(printf '%s' "${spec}" | tr '[:upper:]' '[:lower:]')";
+    local match_count=0;
+    local matched_pos=-1;
+    local i is_match;
+    for i in "${!all_uuids[@]}"; do
+      is_match="false";
+      if [[ "${spec}" =~ ^[0-9]+$ ]]; then
+        if [[ "${all_indices[$i]}" == "${spec}" ]]; then
+          is_match="true";
+        fi
+      else
+        local name_lower uuid_lower;
+        name_lower="$(printf '%s' "${all_names[$i]}" | tr '[:upper:]' '[:lower:]')";
+        uuid_lower="$(printf '%s' "${all_uuids[$i]}" | tr '[:upper:]' '[:lower:]')";
+        if [[ "${name_lower}" == *"${spec_lower}"* || "${uuid_lower}" == *"${spec_lower}"* ]]; then
+          is_match="true";
+        fi
+      fi
+      if [[ "${is_match}" == "true" ]]; then
+        match_count=$((match_count + 1));
+        matched_pos="${i}";
+      fi
+    done
+
+    if [[ "${match_count}" -eq 0 ]]; then
+      echo "Error: --gpus spec '${spec}' does not match any GPU." >&2;
+      exit 1;
+    fi
+    if [[ "${match_count}" -gt 1 ]]; then
+      echo "Error: --gpus spec '${spec}' matches multiple GPUs; use an index or full UUID." >&2;
+      exit 1;
+    fi
+
+    local matched_uuid="${all_uuids[$matched_pos]}";
+    if [[ "${#selected_uuids[@]}" -gt 0 ]]; then
+      local existing;
+      for existing in "${selected_uuids[@]}"; do
+        if [[ "${existing}" == "${matched_uuid}" ]]; then
+          echo "Error: --gpus '${raw_specs}' selects GPU '${all_names[$matched_pos]}' (${matched_uuid}) more than once." >&2;
+          exit 1;
+        fi
+      done
+    fi
+    selected_uuids+=("${matched_uuid}");
+  done
+
+  local joined="${selected_uuids[0]}";
+  local joined_uuid;
+  for joined_uuid in "${selected_uuids[@]:1}"; do
+    joined="${joined},${joined_uuid}";
+  done
+  echo "${joined}";
+}
+
 print_help() {
   cat << EOF
 Usage: bin/run-model [options] [high|medium|low|text|transcription] [-- <additional args>]
@@ -163,7 +293,7 @@ Options:
   --no-webui                        Disable llama-server built-in chat web UI (default)
   -v, --verbosity <n>               Set log verbosity level (default: 3)
   -d, --device <device>             Inference device for transcription: auto, mps, cuda, cpu (default: auto or DEVICE)
-  -g, --gpus <spec[,spec...]>       Comma-separated GPUs for llama.cpp (index, name substring, or UUID; first is primary; or GPUS)
+  -g, --gpus <spec[,spec...]>       Comma-separated GPUs for llama.cpp or CUDA transcription (index, name substring, or UUID; first is primary; or GPUS)
   --dry-run                         Print the command without executing
   --cli                             Run interactive llama-cli instead of llama-server
   --llama-cpp                       Serve 'high', 'medium', 'low', or 'text' via llama.cpp (default LLM backend)
@@ -225,6 +355,7 @@ chat_template_kwargs_cli="";
 device="${DEVICE:-"auto"}";
 device_cli="";
 gpus="${GPUS:-""}";
+gpus_cli="";
 cli_mode="false";
 dry_run="false";
 use_llama_cpp="false";
@@ -585,10 +716,12 @@ while [[ $# -gt 0 ]]; do
     -g|--gpus)
       if [[ $# -lt 2 ]]; then echo "Error: ${1} requires an argument." >&2; exit 1; fi
       gpus="${2}";
+      gpus_cli="true";
       shift 2;
       ;;
     --gpus=*|-g=*)
       gpus="${1#*=}";
+      gpus_cli="true";
       shift;
       ;;
     --dry-run)

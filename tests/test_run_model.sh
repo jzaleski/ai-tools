@@ -1354,6 +1354,131 @@ assert_not_contains "${output}" "--parallel 1" "Suppresses default --parallel 1 
 assert_contains "${output}" "--fit on" "Preserves passthrough --fit on";
 assert_not_contains "${output}" "--fit off" "Suppresses default --fit off when passed after --";
 
+# --- Test 39: transcription --gpus / GPUS CUDA selection (hermetic via NVIDIA_SMI override) ---
+tmp_whisper_smi="$(mktemp)";
+cat > "${tmp_whisper_smi}" <<'SMI_EOF'
+#!/usr/bin/env bash
+echo "0, NVIDIA GeForce RTX 2080 Ti, GPU-638f82cf-394c-055f-d613-331d9f914372"
+echo "1, NVIDIA GeForce RTX 5080, GPU-7a416609-4825-25da-81dd-f56397c9c20b"
+echo "2, NVIDIA GeForce RTX 3090, GPU-99999999-1111-2222-3333-444444444444"
+SMI_EOF
+chmod +x "${tmp_whisper_smi}";
+
+# Test 39a: transcription with default --device auto and --gpus 1
+echo "Test 39a: bin/run-model transcription --gpus 1 --dry-run";
+set +e;
+output=$(NVIDIA_SMI="${tmp_whisper_smi}" "${RUN_MODEL}" transcription --gpus 1 --dry-run 2>&1);
+status=$?;
+set -e;
+assert_exit_code 0 "${status}" "transcription --gpus 1 --dry-run exits with code 0";
+assert_contains "${output}" "lib/whisper_server.py" "Executes lib/whisper_server.py";
+assert_contains "${output}" "CUDA_VISIBLE_DEVICES='${UUID_5080}'" "Restricts CUDA_VISIBLE_DEVICES to GPU 1 for transcription with default device auto";
+
+# Test 39b: transcription -d cuda --gpus 1,0 --dry-run
+echo "Test 39b: bin/run-model transcription -d cuda -g 1,0 --dry-run";
+set +e;
+output=$(NVIDIA_SMI="${tmp_whisper_smi}" "${RUN_MODEL}" transcription -d cuda -g 1,0 --dry-run 2>&1);
+status=$?;
+set -e;
+assert_exit_code 0 "${status}" "transcription -d cuda -g 1,0 --dry-run exits with code 0";
+assert_contains "${output}" "CUDA_VISIBLE_DEVICES='${UUID_5080},${UUID_2080}'" "Orders GPU 1 primary, GPU 0 secondary for transcription";
+assert_not_contains "${output}" "${UUID_3090}" "Excludes unlisted GPU 2";
+assert_contains "${output}" "--device cuda" "Passes --device cuda to whisper_server.py";
+
+# Test 39c: case-insensitive CUDA and cuda:1 ordinal
+echo "Test 39c: bin/run-model transcription -d CUDA / cuda:1 with --gpus";
+set +e;
+output=$(NVIDIA_SMI="${tmp_whisper_smi}" "${RUN_MODEL}" transcription -d CUDA --gpus "rtx 5080" --dry-run 2>&1);
+status=$?;
+set -e;
+assert_exit_code 0 "${status}" "transcription -d CUDA --gpus 'rtx 5080' exits with code 0";
+assert_contains "${output}" "CUDA_VISIBLE_DEVICES='${UUID_5080}'" "Resolves GPUs for uppercase CUDA";
+
+set +e;
+output=$(NVIDIA_SMI="${tmp_whisper_smi}" "${RUN_MODEL}" transcription -d cuda:1 --gpus 1,0 --dry-run 2>&1);
+status=$?;
+set -e;
+assert_exit_code 0 "${status}" "transcription -d cuda:1 --gpus 1,0 exits with code 0";
+assert_contains "${output}" "CUDA_VISIBLE_DEVICES='${UUID_5080},${UUID_2080}'" "Resolves GPUs for cuda:1";
+
+# Test 39d: GPUS env var, CLI override, and --gpus all for transcription
+echo "Test 39d: GPUS env var, CLI override, and --gpus all for transcription";
+set +e;
+output=$(GPUS="2" NVIDIA_SMI="${tmp_whisper_smi}" "${RUN_MODEL}" transcription -d cuda --dry-run 2>&1);
+status=$?;
+set -e;
+assert_exit_code 0 "${status}" "GPUS=2 transcription -d cuda exits with code 0";
+assert_contains "${output}" "CUDA_VISIBLE_DEVICES='${UUID_3090}'" "Honors GPUS env var for transcription";
+
+set +e;
+output=$(GPUS="2" NVIDIA_SMI="${tmp_whisper_smi}" "${RUN_MODEL}" transcription -d cuda --gpus 0 --dry-run 2>&1);
+status=$?;
+set -e;
+assert_exit_code 0 "${status}" "CLI --gpus overrides GPUS env var for transcription";
+assert_contains "${output}" "CUDA_VISIBLE_DEVICES='${UUID_2080}'" "CLI --gpus overrides GPUS env var";
+
+set +e;
+output=$(GPUS="1" "${RUN_MODEL}" transcription -d cuda --gpus all --dry-run 2>&1);
+status=$?;
+set -e;
+assert_exit_code 0 "${status}" "--gpus all exits with code 0 for transcription";
+assert_not_contains "${output}" "CUDA_VISIBLE_DEVICES" "--gpus all leaves CUDA_VISIBLE_DEVICES untouched";
+
+# Test 39e: non-CUDA device handling (cpu / mps)
+echo "Test 39e: transcription --gpus with non-CUDA devices (cpu / mps)";
+set +e;
+output=$(NVIDIA_SMI="${tmp_whisper_smi}" "${RUN_MODEL}" transcription -d cpu --gpus 1 --dry-run 2>&1);
+status=$?;
+set -e;
+assert_exit_code 1 "${status}" "Rejects explicit --gpus 1 with -d cpu with exit code 1";
+assert_contains "${output}" "cuda" "Error explains --gpus requires cuda or auto device";
+
+set +e;
+output=$(NVIDIA_SMI="${tmp_whisper_smi}" "${RUN_MODEL}" transcription -d mps --gpus 1 --dry-run 2>&1);
+status=$?;
+set -e;
+assert_exit_code 1 "${status}" "Rejects explicit --gpus 1 with -d mps with exit code 1";
+assert_contains "${output}" "cuda" "Error explains --gpus requires cuda or auto device for mps";
+
+set +e;
+output=$("${RUN_MODEL}" transcription -d cpu --gpus all --dry-run 2>&1);
+status=$?;
+set -e;
+assert_exit_code 0 "${status}" "Allows --gpus all with -d cpu with exit code 0";
+assert_not_contains "${output}" "CUDA_VISIBLE_DEVICES" "Leaves CUDA_VISIBLE_DEVICES untouched for -d cpu --gpus all";
+
+set +e;
+output=$(GPUS="1" NVIDIA_SMI="/nonexistent/nvidia-smi" "${RUN_MODEL}" transcription -d cpu --dry-run 2>&1);
+status=$?;
+set -e;
+assert_exit_code 0 "${status}" "Ignores GPUS env var when -d cpu";
+assert_not_contains "${output}" "CUDA_VISIBLE_DEVICES" "Does not set CUDA_VISIBLE_DEVICES when -d cpu";
+
+set +e;
+output=$(GPUS="1" NVIDIA_SMI="/nonexistent/nvidia-smi" "${RUN_MODEL}" transcription -d mps --dry-run 2>&1);
+status=$?;
+set -e;
+assert_exit_code 0 "${status}" "Ignores GPUS env var when -d mps";
+assert_not_contains "${output}" "CUDA_VISIBLE_DEVICES" "Does not set CUDA_VISIBLE_DEVICES when -d mps";
+
+# Test 39f: conflict with pre-set CUDA_VISIBLE_DEVICES and missing nvidia-smi for transcription
+echo "Test 39f: CUDA_VISIBLE_DEVICES conflict and missing nvidia-smi for transcription";
+set +e;
+output=$(CUDA_VISIBLE_DEVICES="GPU-anything" GPUS="1" NVIDIA_SMI="${tmp_whisper_smi}" "${RUN_MODEL}" transcription -d cuda --dry-run 2>&1);
+status=$?;
+set -e;
+assert_exit_code 1 "${status}" "Rejects pre-set CUDA_VISIBLE_DEVICES with exit code 1";
+assert_contains "${output}" "cannot be combined" "Error explains CUDA_VISIBLE_DEVICES conflict";
+
+set +e;
+output=$(NVIDIA_SMI="/nonexistent/nvidia-smi" "${RUN_MODEL}" transcription -d cuda --gpus 1 --dry-run 2>&1);
+status=$?;
+set -e;
+assert_exit_code 1 "${status}" "Rejects missing nvidia-smi for transcription -d cuda --gpus 1";
+assert_contains "${output}" "nvidia-smi not found" "Error explains missing nvidia-smi";
+
+rm -f "${tmp_whisper_smi}";
+
 echo "";
 echo "=== Test Summary ===";
 echo "Passed: ${PASSED}";

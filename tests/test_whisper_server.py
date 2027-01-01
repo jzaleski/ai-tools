@@ -724,6 +724,21 @@ class TestWhisperWorkerPool(unittest.TestCase):
         self.assertEqual(results, {0: (200, "parallel ok"), 1: (200, "parallel ok")})
         self.assertEqual(ws.model_pool.qsize(), 2)
 
+    def test_resolve_worker_device_distributes_across_cuda_gpus(self):
+        self.assertEqual(ws.resolve_worker_device("cuda", 0, 1, 2), "cuda")
+        self.assertEqual(ws.resolve_worker_device("cuda", 0, 2, 1), "cuda")
+        self.assertEqual(ws.resolve_worker_device("cuda", 1, 2, 1), "cuda")
+        self.assertEqual(ws.resolve_worker_device("cuda", 0, 2, 2), "cuda:0")
+        self.assertEqual(ws.resolve_worker_device("cuda", 1, 2, 2), "cuda:1")
+        self.assertEqual(ws.resolve_worker_device("cuda", 0, 4, 2), "cuda:0")
+        self.assertEqual(ws.resolve_worker_device("cuda", 1, 4, 2), "cuda:1")
+        self.assertEqual(ws.resolve_worker_device("cuda", 2, 4, 2), "cuda:0")
+        self.assertEqual(ws.resolve_worker_device("cuda", 3, 4, 2), "cuda:1")
+        self.assertEqual(ws.resolve_worker_device("cuda:1", 0, 2, 2), "cuda:1")
+        self.assertEqual(ws.resolve_worker_device("cuda:1", 1, 2, 2), "cuda:1")
+        self.assertEqual(ws.resolve_worker_device("cpu", 0, 2, 2), "cpu")
+        self.assertEqual(ws.resolve_worker_device("mps", 1, 2, 2), "mps")
+
 
 if __name__ == "__main__":
     unittest.main()

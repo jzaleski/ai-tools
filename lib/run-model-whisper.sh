@@ -38,8 +38,37 @@ run_whisper_backend() {
     cmd_args+=(--workers "${whisper_workers}");
   fi
 
+  local device_lower;
+  device_lower="$(printf '%s' "${device}" | tr '[:upper:]' '[:lower:]')";
+
+  local cuda_devices="";
+  if [[ -n "${gpus}" ]]; then
+    local gpus_lower;
+    gpus_lower="$(printf '%s' "${gpus}" | tr '[:upper:]' '[:lower:]')";
+    if [[ "${gpus_lower}" != "all" ]]; then
+      case "${device_lower}" in
+        cuda|cuda:*|auto)
+          cuda_devices="$(resolve_gpus "${gpus}")";
+          if [[ -n "${cuda_devices}" ]]; then
+            export CUDA_VISIBLE_DEVICES="${cuda_devices}";
+          fi
+          ;;
+        *)
+          if [[ "${gpus_cli:-}" == "true" ]]; then
+            echo "Error: --gpus is only supported when --device is 'cuda' or 'auto' (got '${device}')." >&2;
+            exit 1;
+          fi
+          ;;
+      esac
+    fi
+  fi
+
   if [[ "${dry_run}" == "true" ]]; then
-    echo "${python_bin}" "${whisper_script}" "${cmd_args[@]}" "${extra_args[@]}";
+    if [[ -n "${cuda_devices}" ]]; then
+      echo "CUDA_VISIBLE_DEVICES='${cuda_devices}'" "${python_bin}" "${whisper_script}" "${cmd_args[@]}" "${extra_args[@]}";
+    else
+      echo "${python_bin}" "${whisper_script}" "${cmd_args[@]}" "${extra_args[@]}";
+    fi
     exit 0;
   fi
 

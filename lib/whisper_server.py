@@ -57,6 +57,14 @@ def resolve_device(device: str | None = None) -> str:
     return device_str
 
 
+def resolve_worker_device(
+    base_device: str, worker_index: int, total_workers: int, cuda_device_count: int
+) -> str:
+    if base_device == "cuda" and total_workers > 1 and cuda_device_count > 1:
+        return f"cuda:{worker_index % cuda_device_count}"
+    return base_device
+
+
 def parse_hosts(host_str: str | None) -> list[str]:
     if not host_str:
         return ["127.0.0.1"]
@@ -472,9 +480,13 @@ def main():
         model = whisper.load_model(current_model_name, device=current_device)
         model_pool = None
     else:
+        cuda_count = torch.cuda.device_count() if current_device == "cuda" else 0
         pool = queue.Queue()
         for idx in range(current_workers):
-            inst = whisper.load_model(current_model_name, device=current_device)
+            worker_device = resolve_worker_device(
+                current_device, idx, current_workers, cuda_count
+            )
+            inst = whisper.load_model(current_model_name, device=worker_device)
             if idx == 0:
                 model = inst
             pool.put((inst, threading.Lock()))
